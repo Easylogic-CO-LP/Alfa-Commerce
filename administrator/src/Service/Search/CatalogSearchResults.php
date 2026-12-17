@@ -75,18 +75,26 @@ final class CatalogSearchResults
         public readonly ?string $redirect = null,
         /**
          * Whether the handle belongs to this response alone ({@see SearchResult::$responseSpecific}):
-         * the endpoint then sends no-store (2.2.0).
+         * the endpoint then sends no-store.
          *
          * @since 2.2.0
          */
         public readonly bool $responseSpecific = false,
         /**
-         * The order the products are shown in (2.2.0): the items model's shownOrder() for this read, `relevance`
+         * The order the products are shown in: the items model's shownOrder() for this read, `relevance`
          * unless a sort was set on it.
          *
          * @since 2.2.0
          */
         public readonly string $order = ResultSetContext::RELEVANCE,
+        /**
+         * Whether the products' search could not read every product: the shop's search index does not hold some of
+         * them yet and more of them wait than one search reads directly ({@see SearchResult::$partial}). A surface says
+         * so beside the results.
+         *
+         * @since 3.0.0
+         */
+        public readonly bool $partial = false,
     ) {
         foreach ($this->sections as $section) {
             if (!$section instanceof CatalogSearchSection) {

@@ -56,7 +56,7 @@ class PriceCalculator
         // The fence lives here and not only on calculateBatch(), because the
         // catalogue PRICE INDEX reaches this method with an array:
         // PriceIndexSyncService prices a whole (currency, place, usergroup,
-        // date) segment with calculate($group['items'], 1, $context). Silently
+        // date) segment with calculate($items, $openingQuantities, $context). Silently
         // applying one operator's negotiated price to every item of a segment
         // would write it into #__alfa_items_price_index and serve it to every
         // shopper: the leak the custom-price contract forbids by name.
@@ -133,12 +133,32 @@ class PriceCalculator
             $quantity,
             $selection,
             $data->getPricesFor($itemId),
-            $data->getDiscountsFor($itemId),
+            $this->unitDiscounts($data, $itemId, $selection->combinationId),
             $data->getTaxesFor($itemId),
             $comboRows,
             $context,
             $price,
         );
+    }
+
+    /**
+     * The discount rules a unit takes: its combination's own switch when it has one (1 the rules as their scope matched
+     * them, even while the product is excluded; 0 none), else the product's (its switch applied by the loader); of
+     * those, the ones that take in the unit (a rule naming other variants does not, nor one whose exception names it).
+     * The collection resolves it ({@see PriceDataCollection::getUnitDiscountsFor()}), as the prices editor's preview
+     * does.
+     *
+     * @param PriceDataCollection $data The loaded data.
+     * @param int $itemId The product.
+     * @param int $combinationId The combination; 0 for the product itself.
+     *
+     * @return object[]
+     *
+     * @since  3.0.0
+     */
+    private function unitDiscounts(PriceDataCollection $data, int $itemId, int $combinationId): array
+    {
+        return $data->getUnitDiscountsFor($itemId, $combinationId > 0 ? $this->loader->combinationDiscountSwitch($combinationId) : null, max(0, $combinationId));
     }
 
     /**
@@ -239,8 +259,8 @@ class PriceCalculator
         $results = [];
 
         foreach ($itemIds as $itemId) {
-            // normalizeQuantities() names every id: a map with a whole quantity of at least 1, or it refused the map
-            // (2.2.1); a single quantity given for all is taken as at least 1.
+            // normalizeQuantities() names every id: a map with a whole quantity of at least 1, or it refused the map;
+            // a single quantity given for all is taken as at least 1.
             $quantity = max(1, (int) $quantities[$itemId]);
             $selection = $selections[$itemId] ?? null;
 
@@ -250,7 +270,7 @@ class PriceCalculator
                     $quantity,
                     $selection,
                     $data->getPricesFor($itemId),
-                    $data->getDiscountsFor($itemId),
+                    $this->unitDiscounts($data, $itemId, $selection->combinationId),
                     $data->getTaxesFor($itemId),
                     $comboRowsByItem[$itemId] ?? [],
                     $context,
@@ -267,6 +287,71 @@ class PriceCalculator
                 $data->getTaxesFor($itemId),
                 $context,
             );
+        }
+
+        return $results;
+    }
+
+    /**
+     * Price every unit of many products in one pass (the price index): a unit is the product itself (0) or one of its
+     * combinations. The base data loads once for the products and the price rows of every combination once; the product
+     * is priced from its own rows, each combination by the same path a chosen combination takes
+     * ({@see self::computeVariantFromData()}), so the index holds what the card, the product page and the cart charge.
+     *
+     * @param array<int, int[]> $units Combination ids by product id; 0 in a list, or an empty list, prices the product itself.
+     * @param int|int[] $quantities A single quantity for all, or a per-id map.
+     * @param PriceContext $context Pricing context.
+     *
+     * @return array<int, array<int, PriceResult>> Results by product id, then by combination id (0 for the product).
+     *
+     * @since  3.0.0
+     */
+    public function calculateUnits(array $units, $quantities, PriceContext $context): array
+    {
+        $itemIds = array_values(array_map('intval', array_keys($units)));
+
+        if ($itemIds === []) {
+            return [];
+        }
+
+        $quantities = $this->normalizeQuantities($itemIds, $quantities);
+        $data = $this->loader->loadBatch($itemIds, $context);
+        $combinationIds = $units === [] ? [] : array_values(array_filter(array_merge(...array_values(array_map('array_values', $units)))));
+        $rows = $combinationIds !== [] ? $this->loader->loadCombinationPriceRowsFor($itemIds, $combinationIds, $context) : [];
+        $results = [];
+
+        foreach ($units as $itemId => $combinations) {
+            $itemId = (int) $itemId;
+            $quantity = max(1, (int) $quantities[$itemId]);
+
+            foreach ($combinations === [] ? [0] : $combinations as $combinationId) {
+                $combinationId = (int) $combinationId;
+
+                // The product itself, from its own price rows.
+                if ($combinationId === 0) {
+                    $results[$itemId][0] = $this->calculator->compute(
+                        $itemId,
+                        $quantity,
+                        $data->getPricesFor($itemId),
+                        $data->getDiscountsFor($itemId),
+                        $data->getTaxesFor($itemId),
+                        $context,
+                    );
+
+                    continue;
+                }
+
+                $results[$itemId][$combinationId] = $this->computeVariantFromData(
+                    $itemId,
+                    $quantity,
+                    new VariantSelection(combinationId: $combinationId),
+                    $data->getPricesFor($itemId),
+                    $this->unitDiscounts($data, $itemId, $combinationId),
+                    $data->getTaxesFor($itemId),
+                    $rows[$combinationId] ?? [],
+                    $context,
+                );
+            }
         }
 
         return $results;
@@ -318,7 +403,20 @@ class PriceCalculator
         // Nothing shifts the price -> feed the base rows straight to the engine, so
         // a combination's (or the item's) OWN sale/override renders exactly like
         // the main product: strikethrough base, - sale amount, savings percent.
+        // When no row applies, the engine says so itself on this path too.
         if ($adjustRow === null && $optionDeltas === [] && $contributions === []) {
+            return $this->calculator->compute($itemId, $quantity, $baseRows, $discounts, $taxes, $context, $price);
+        }
+
+        // NO BASE, NO PRICE. The base is chosen here, from the combination's price rows else the item's. When
+        // none applies, a combination's adjust, an option's delta or a contribution shifts nothing: the product is not
+        // priced, and the engine says so from the rows themselves. With an operator's explicit price and no row, the
+        // line is the operator's price and the deltas price nothing. Only a contribution that states it supplies the
+        // whole price (PriceContribution::$suppliesBase) prices a product with no row.
+        $winningRow = $this->calculator->selectBaseRow($baseRows, $quantity, $context->groupDistances());
+        $suppliesBase = array_filter($contributions, static fn (PriceContribution $contribution): bool => $contribution->suppliesBase) !== [];
+
+        if ($winningRow === null && !$suppliesBase) {
             return $this->calculator->compute($itemId, $quantity, $baseRows, $discounts, $taxes, $context, $price);
         }
 
@@ -345,10 +443,8 @@ class PriceCalculator
         // The list figure is the SAME delta applied to the un-discounted base,
         // so the sale still renders as it does without a delta (strikethrough
         // base, minus the sale amount) rather than silently losing it.
-        $winningRow = $this->calculator->selectBaseRow($baseRows, $quantity, $context->groupDistances());
         $wasSale = $winningRow !== null
             && isset($winningRow->override_value)
-            && $winningRow->override_value !== null
             && $winningRow->override_value !== '';
 
         $listNet = $net;
@@ -452,7 +548,7 @@ class PriceCalculator
         }
 
         foreach ($contributions as $contribution) {
-            $moves[] = [$contribution->operation, $contribution->amount, $contribution->target, ['kind' => 'contribution', 'code' => $contribution->code, 'label' => $contribution->label, 'source' => $contribution->source]];
+            $moves[] = [$contribution->operation, $contribution->amount, $contribution->target, ['kind' => 'contribution', 'code' => $contribution->code, 'label' => $contribution->label, 'source' => $contribution->source, 'field_id' => $contribution->fieldId]];
         }
 
         foreach ($moves as [$operation, $stored, $target, $line]) {
@@ -574,7 +670,7 @@ class PriceCalculator
      * Expand a quantity argument into a per-product-id quantity map.
      *
      * @param int[] $productIds The product ids.
-     * @param int|int[] $quantities A single quantity for all ids, or a per-id map that names every id (2.2.1: a map
+     * @param int|int[] $quantities A single quantity for all ids, or a per-id map that names every id (a map
      *                              that lacks one is refused, {@see self::mappedQuantity()}).
      *
      * @return array The quantity map keyed by product id.
@@ -596,10 +692,9 @@ class PriceCalculator
     }
 
     /**
-     * The quantity a per-product map gives one product (2.2.1): a whole number of at least 1. A map that names no
+     * The quantity a per-product map gives one product: a whole number of at least 1. A map that names no
      * such quantity for it (none, 0, a negative one, a fraction, or not a number) is the caller's mistake: refused with
-     * the product named, never priced at a quantity the caller did not ask for (2.2.0 met a TypeError in calculate(),
-     * priced 1 in calculateBatch(), and priced 2.5 as 2).
+     * the product named, never priced at a quantity the caller did not ask for.
      *
      * @param array $quantities The per-product-id quantity map.
      * @param int $productId The product.

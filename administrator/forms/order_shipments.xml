@@ -60,7 +60,8 @@
              join table, so a line stays on offer while any of it is still
              unshipped and can go on a second parcel too. The "xN" shown is
              what is AVAILABLE, not what was ordered.
-             Processed by saveOrderShipment() -> assignItemsToShipment() -->
+             Written with the parcel, or the parcel is not written: OrderModel::saveOrderShipment() ->
+             ShipmentLedger::create() or update() -> assignItems() -->
         <field
                 name="items" type="orderItems"
                 input_id="id_order"
@@ -78,14 +79,14 @@
         <!-- Shipping cost tax included. Both costs are amounts of the order's
              money exactly as typed: each input steps by the order's smallest
              unit, and one finer than the order's currency is refused, never
-             rounded. -->
+             rounded. Empty reads as 0, except where the method's shipping tax
+             follows the order's items: the figure is then worked out. -->
         <field
                 name="shipping_cost_tax_incl"
                 type="orderMoney"
                 label="COM_ALFA_COST_TAX_INCL"
-                description=""
+                description="COM_ALFA_COST_TAX_INCL_DESC"
                 min="0"
-                default="0"
                 required="false"
                 validate="orderMoney"
                 sign="nonnegative"
@@ -106,7 +107,9 @@
 
         <!-- The VAT rate the charge was taxed at, frozen with the amounts. A
              taxed charge (cost including tax above the cost excluding it)
-             states it; the shipment is refused without it. -->
+             states it; the shipment is refused without it. Empty reads as 0,
+             except where the method's shipping tax follows the order's items:
+             the rate is then worked out. -->
         <field
                 name="shipping_tax_rate"
                 type="number"
@@ -114,7 +117,6 @@
                 description="COM_ALFA_SHIPPING_TAX_RATE_DESC"
                 step="0.001"
                 min="0"
-                default="0"
                 required="false"
         />
 
@@ -141,10 +143,10 @@
         <!-- Package weight -->
         <field
                 name="weight"
-                type="number"
+                type="decimal"
+                validate="decimal"
                 label="COM_ALFA_WEIGHT"
                 description=""
-                step="0.001"
                 min="0"
                 default="0"
                 required="false"

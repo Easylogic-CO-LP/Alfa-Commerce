@@ -75,27 +75,8 @@ class DocumentsModel extends AlfaListModel
      */
     protected function getStoreId($id = '')
     {
-        // Serialise EVERY filter into the cache identity, including filters a plugin
-        // declared through onAlfaAdminListFilters, which a hand-enumerated list would
-        // silently omit (stale cache + the contract's list phases skipping re-runs).
-        // Same discipline as the orders grid.
-        $filters = [];
-
-        // toArray(), not (array): the model State keeps LITERAL dotted keys, so an
-        // object cast returns its protected properties and matches nothing.
-        foreach ($this->getState()->toArray() as $key => $value) {
-            if (str_starts_with((string) $key, 'filter.')) {
-                $filters[$key] = \is_array($value) ? implode(',', $value) : (string) $value;
-            }
-        }
-
-        ksort($filters);
-
-        foreach ($filters as $key => $value) {
-            $id .= ':' . $key . '=' . $value;
-        }
-
-        return parent::getStoreId($id);
+        // Every filter of the state goes into the identity, nested ones as JSON.
+        return parent::getStoreId(AlfaHelper::listStoreId($id, $this->getState()->toArray()));
     }
 
     /**
@@ -121,7 +102,7 @@ class DocumentsModel extends AlfaListModel
     /**
      * Build the list query: documents + series code.
      *
-     * @return \Joomla\Database\DatabaseQuery
+     * @return \Joomla\Database\QueryInterface
      *
      * @since  2.0.0
      */
@@ -142,12 +123,18 @@ class DocumentsModel extends AlfaListModel
         // offset and land invoices in the wrong month, which on a fiscal list is a
         // reporting error, not a cosmetic one. (a.issue_date is the UTC instant; it
         // is not what a period filter should ask about.)
+        //
+        // The REST API asks in UTC (filter.date_zone), as every date it publishes is: its bounds are read against
+        // the UTC instant a.issue_date, a day being the UTC day, so a client never needs the shop's time zone.
+        $utc = AlfaHelper::boundsZone(stated: $this->getState('filter.date_zone'));
+
         AlfaHelper::applyDateRange(
             query:        $query,
-            column:       'a.issue_date_local',
+            column:       $utc === null ? 'a.issue_date_local' : 'a.issue_date',
             localStart:   (string) $this->getState('filter.date_start', ''),
             localEnd:     (string) $this->getState('filter.date_end', ''),
-            convertToUtc: false,
+            convertToUtc: $utc !== null,
+            zone:         $utc,
         );
 
         $docType = (string) $this->getState('filter.doc_type', '');
@@ -179,18 +166,30 @@ class DocumentsModel extends AlfaListModel
             } elseif (stripos($search, 'order:') === 0) {
                 $query->where('a.id_order = ' . (int) substr($search, 6));
             } else {
-                $like = $db->quote('%' . $db->escape($search, true) . '%');
-                $query->where(
-                    '(a.number_formatted LIKE ' . $like
-                    . ' OR a.buyer_name LIKE ' . $like
-                    . ' OR a.buyer_vat_number LIKE ' . $like . ')',
-                );
+                // By keys, never a scan of every document: the number as counted (a number typed alone), the printed
+                // number, the buyer's VAT number and the buyer's name, each by its beginning on its own key; their
+                // union names the documents.
+                $term = trim($search);
+                $begins = $db->quote($db->escape($term, true) . '%');
+                $documents = $db->quoteName('#__alfa_documents');
+                $parts = [];
+
+                foreach (['number_formatted', 'buyer_vat_number', 'buyer_name'] as $column) {
+                    $parts[] = 'SELECT ' . $db->quoteName('id') . ' FROM ' . $documents . ' WHERE ' . $db->quoteName($column) . ' LIKE ' . $begins;
+                }
+
+                if (preg_match('/^\d{1,10}$/', $term) === 1) {
+                    $parts[] = 'SELECT ' . $db->quoteName('id') . ' FROM ' . $documents . ' WHERE ' . $db->quoteName('number') . ' = ' . (int) $term;
+                }
+
+                $query->where($db->quoteName('a.id') . ' IN (SELECT ' . $db->quoteName('found.id') . ' FROM (' . implode(' UNION ', $parts) . ') AS ' . $db->quoteName('found') . ')');
             }
         }
 
         $orderCol = $this->state->get('list.ordering', 'a.id');
         $orderDirn = $this->state->get('list.direction', 'DESC');
         $query->order($db->quoteName($orderCol) . ' ' . (strtoupper((string) $orderDirn) === 'DESC' ? 'DESC' : 'ASC'));
+        $this->orderByKeyLast($query, (string) $orderCol, (string) $orderDirn);
 
         return $query;
     }

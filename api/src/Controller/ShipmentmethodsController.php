@@ -26,7 +26,10 @@ use Joomla\CMS\MVC\Controller\ApiController;
  */
 class ShipmentmethodsController extends ApiController
 {
-    use HasApiGuards;
+    use HasApiGuards, ConfirmsMethodLists {
+        ConfirmsMethodLists::displayItem insteadof HasApiGuards;
+        HasApiGuards::displayItem as private guardedDisplayItem;
+    }
 
     /**
      * The content type of the item.
@@ -66,6 +69,7 @@ class ShipmentmethodsController extends ApiController
     {
         return [
             'categories',
+            'excluded_categories',
             'manufacturers',
             'places',
             'users',
@@ -83,6 +87,8 @@ class ShipmentmethodsController extends ApiController
      */
     public function displayList()
     {
+        $this->boundListPage();
+
         $apiFilterInfo = $this->input->get('filter', [], 'array');
 
         if (\array_key_exists('search', $apiFilterInfo)) {
@@ -107,7 +113,7 @@ class ShipmentmethodsController extends ApiController
     }
 
     /**
-     * A shipping method is deleted from the trash only, as the administrator's list of shipping methods deletes it (2.2.1).
+     * A shipping method is deleted from the trash only, as the administrator's list of shipping methods deletes it.
      *
      * @since  2.2.1
      */

@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Inventory;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Service\Order\ItemFieldsSnapshot;
@@ -24,7 +25,7 @@ use Throwable;
 /**
  * A stock command named a unit the kernel cannot move stock for.
  *
- * Thrown by receive() and adjust() for every unit that is not a tracked stock unit,
+ * Thrown by adjust() for every unit that is not a tracked stock unit,
  * by the identity check taken under the unit's row locks, and by the commands that
  * need a tracked unit when its tracking changed while they waited for the lock.
  * Nothing is written when this is thrown.
@@ -115,19 +116,42 @@ final class InventoryUnitException extends RuntimeException
     {
         self::loadAdministratorStrings();
 
-        return Text::sprintf(
+        return Text::sprintf('COM_ALFA_INVENTORY_UNIT_REFUSED', $this->unitLabel(), Text::_($this->reasonKey()));
+    }
+
+    /**
+     * The refusal as a notification's parameter ({@see NotificationText}): the language key of
+     * {@see self::operatorMessage()} with its values, so each reader and the notice's snapshot say it in one language.
+     *
+     * @return array{k: string, a: list<mixed>}
+     *
+     * @since  3.0.0
+     */
+    public function noticeText(): array
+    {
+        return NotificationText::key(
             'COM_ALFA_INVENTORY_UNIT_REFUSED',
-            $this->unitLabel(),
-            Text::_(match ($this->reason) {
-                self::NOT_TRACKED => 'COM_ALFA_COMBI_STOCK_REASON_UNTRACKED',
-                self::COMBINATION_GONE => 'COM_ALFA_COMBI_STOCK_REASON_GONE',
-                self::COMBINATION_ARCHIVED => 'COM_ALFA_COMBI_STOCK_REASON_ARCHIVED',
-                self::ITEM_BEARS_COMBINATIONS => 'COM_ALFA_ITEM_STOCK_REASON_VARIANTS_OWN',
-                self::ITEM_GONE => 'COM_ALFA_ITEM_STOCK_REASON_GONE',
-                self::ITEM_ARCHIVED => 'COM_ALFA_ITEM_STOCK_REASON_ARCHIVED',
-                default => 'COM_ALFA_INVENTORY_UNIT_REASON_OTHER',
-            }),
+            self::labelText(itemId: $this->itemId, combinationId: $this->combinationId),
+            NotificationText::key($this->reasonKey()),
         );
+    }
+
+    /**
+     * The language key of why the unit's stock did not change.
+     *
+     * @since  3.0.0
+     */
+    private function reasonKey(): string
+    {
+        return match ($this->reason) {
+            self::NOT_TRACKED => 'COM_ALFA_COMBI_STOCK_REASON_UNTRACKED',
+            self::COMBINATION_GONE => 'COM_ALFA_COMBI_STOCK_REASON_GONE',
+            self::COMBINATION_ARCHIVED => 'COM_ALFA_COMBI_STOCK_REASON_ARCHIVED',
+            self::ITEM_BEARS_COMBINATIONS => 'COM_ALFA_ITEM_STOCK_REASON_VARIANTS_OWN',
+            self::ITEM_GONE => 'COM_ALFA_ITEM_STOCK_REASON_GONE',
+            self::ITEM_ARCHIVED => 'COM_ALFA_ITEM_STOCK_REASON_ARCHIVED',
+            default => 'COM_ALFA_INVENTORY_UNIT_REASON_OTHER',
+        };
     }
 
     /**
@@ -320,7 +344,7 @@ final class InventoryUnitException extends RuntimeException
                     . ' ON ovr.field_id = f.id AND ovr.item_id = ' . $itemId,
                 )
                 ->where($db->quoteName('cv.combination_id') . ' = ' . $combinationId)
-                ->order('COALESCE(ovr.ordering, f.ordering) ASC, f.ordering ASC, v.ordering ASC'),
+                ->order('COALESCE(ovr.ordering, f.ordering) ASC, f.ordering ASC, f.id ASC, v.ordering ASC, v.id ASC'),
         )->loadColumn() ?: []);
     }
 
@@ -341,7 +365,7 @@ final class InventoryUnitException extends RuntimeException
             }
         } catch (Throwable $e) {
             Log::add(
-                entry:    'Stock unit refusal: the administrator strings could not be loaded: ' . $e->getMessage(),
+                entry:    'Stock unit refusal: the administrator strings could not be loaded: ' . ErrorText::of($e),
                 priority: Log::WARNING,
                 category: 'com_alfa.inventory',
             );

@@ -12,7 +12,10 @@ namespace Alfa\Component\Alfa\Site\View\Manufacturer;
 // No direct access
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Site\Helper\ContentPrepare;
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Site\View\HtmlView as BaseHtmlView;
 use Exception;
 use Joomla\CMS\Factory;
@@ -56,7 +59,7 @@ class HtmlView extends BaseHtmlView
             throw new Exception(Text::_('JGLOBAL_RESOURCE_NOT_FOUND'), 404);
         }
 
-        $this->params = $app->getParams('com_alfa');
+        $this->params = PageParams::of($app);
 
         // Alternative main layout: explicit menu/request layout wins, otherwise the
         // menu-merged params (menu item, then global config) decide.
@@ -71,6 +74,10 @@ class HtmlView extends BaseHtmlView
 
         $this->_prepareDocument();
 
+        // The manufacturer's description runs the site's content plugins on its page, once in the request, as a
+        // product's texts do on theirs; the page's meta description was made from it as written, above.
+        $this->item->desc = ContentPrepare::text(text: (string) ($this->item->desc ?? ''), context: ContentPrepare::MANUFACTURER_CONTEXT);
+
         parent::display($tpl);
     }
 
@@ -84,7 +91,7 @@ class HtmlView extends BaseHtmlView
      */
     protected function _prepareDocument()
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $menus = $app->getMenu();
         $title = null;
 
@@ -114,18 +121,15 @@ class HtmlView extends BaseHtmlView
 
         $this->getDocument()->setTitle($title);
 
-        // Meta Description: item-level overrides menu-level
+        // Meta Description: the manufacturer's own, else made from its description as written, the content plugins'
+        // tokens taken out (AlfaHelper::metaDescription()); else the menu item's.
         $metaDescription = $this->params->get('menu-meta_description', '');
+        $fromText = AlfaHelper::metaDescription(text: (string) ($this->item->desc ?? ''));
 
         if (!empty($this->item->meta_desc)) {
             $metaDescription = $this->item->meta_desc;
-        } elseif (!empty($this->item->desc)) {
-            $metaDescription = AlfaHelper::cleanContent(
-                html: $this->item->desc,
-                removeTags: true,
-                removeScripts: true,
-                removeIsolatedPunctuation: false,
-            );
+        } elseif ($fromText !== '') {
+            $metaDescription = $fromText;
         }
 
         if (!empty($metaDescription)) {

@@ -14,13 +14,19 @@ namespace Alfa\Component\Alfa\Api\Model;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel as AdminOrderModel;
+use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
+use Alfa\Component\Alfa\Administrator\Service\Order\LineChoices;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderCoupons;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderFacts;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderFulfillment;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderPartRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderSource;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxPart;
 
 /**
  * API Order model: the admin model with the edit-view enrichment mapped to
@@ -28,32 +34,52 @@ use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
  *
  * Admin getItem() wraps every total in Money objects under edit-view names
  * (total_products_tax_incl, total_paid_tax_incl = the grand total, ...) which
- * the JSON:API serializer cannot render; this model flattens them so a single
- * order reads exactly like a list row, plus item-only detail.
+ * the JSON:API serializer cannot render; this model's REST answer,
+ * getApiItem(), flattens them so a single order reads exactly like a list row,
+ * plus item-only detail. getItem() stays the administrator's: the save, its
+ * change history and every other method of the order model read the order as
+ * the order screen loads it.
  *
  * @since  2.0.0
  */
-class OrderModel extends AdminOrderModel
+class OrderModel extends AdminOrderModel implements AnswersItem
 {
     use ProjectsMoney;
 
     /**
-     * Orders created through the API are API orders.
+     * An order created through the API takes the source its client names (its channel, for example base), checked by
+     * {@see OrderSource::ofClient()}, and is api when the client names none.
      *
      * The parent writes 'admin' for its own form controller; this class IS the
      * API client, so overriding here needs no application probe and no change
      * to forms/order.xml.
      *
+     * @param array $data The creation's validated data.
+     *
+     * @throws OrderPartRefusedException When the source sent is not in its shape, or is one core writes for its own
+     *                                   orders.
      *
      * @since  2.0.0
      */
-    protected function newOrderSource(): string
+    protected function newOrderSource(array $data): string
     {
-        return 'api';
+        return OrderSource::ofClient(value: $data['source'] ?? null);
     }
 
     /**
-     * Get the order with API-consumable scalar totals and status names.
+     * A PATCH changes what it sends: a detail field it leaves out keeps its value. Without this the details a
+     * PATCH sent replaced the order's delivery record whole, so a city sent alone left a record with only the city, and
+     * a guest order whose name was sent without the e-mail lost its customer e-mail.
+     *
+     * @since  3.0.0
+     */
+    protected function keepsOmittedDetails(): bool
+    {
+        return true;
+    }
+
+    /**
+     * The order as the REST API answers it: API-consumable scalar totals and status names.
      *
      * @param int|null $pk The record id.
      *
@@ -66,9 +92,9 @@ class OrderModel extends AdminOrderModel
      *
      * @since  2.0.0
      */
-    public function getItem($pk = null)
+    public function getApiItem($pk = null)
     {
-        $item = parent::getItem($pk);
+        $item = $this->getItem($pk);
 
         if (!$item || empty($item->id)) {
             return $item;
@@ -194,7 +220,7 @@ class OrderModel extends AdminOrderModel
         $item->conversion_rate = self::decimal(value: $item->conversion_rate ?? null);
 
         // How far the order has gone out, by the derivation the orders list reads, so one order and the list answer
-        // it alike (2.2.1).
+        // it alike.
         $fulfillment = OrderFulfillment::forOrder(orderId: (int) $item->id);
         $item->fulfillment_status = $fulfillment->status;
         $item->fulfillment_percentage = PublishedDecimal::percent((float) $fulfillment->percentage);
@@ -211,8 +237,8 @@ class OrderModel extends AdminOrderModel
 
     /**
      * Project the order's child collections, the same detail the back-office
-     * order screen shows: lines, payments, shipments, contributions, history
-     * and the buyer's addresses.
+     * order screen shows: lines, payments, disputes, coupons, shipments,
+     * contributions, history and the buyer's addresses.
      *
      * Everything is flattened to scalars. The raw rows are unusable on the
      * wire for two separate reasons:
@@ -221,7 +247,7 @@ class OrderModel extends AdminOrderModel
      *   Money objects (private properties, no JsonSerializable), so they would
      *   serialise to {} with a 200 and no error.
      *
-     *   SECRETS: OrderModel::getItem() hangs the whole payment/shipment METHOD
+     *   SECRETS: the administrator's getItem() hangs the whole payment/shipment METHOD
      *   record off each row as ->params (and on ->selected_payment /
      *   ->selected_shipment), which carries the gateway merchant id, API key
      *   and client secret. Those are dropped here and never rendered.
@@ -239,12 +265,13 @@ class OrderModel extends AdminOrderModel
         // one unit rule's fixed Auto form from the line's own quantity and
         // totals; the agreed custom rate is the rate itself, as data.
         $rate = fn ($value): ?array => $this->rate(value: $value, currency: $currency);
-        $unit = fn ($value, $lineTotal, $quantity, $customRate = null): ?array => $this->unit(
+        $unit = fn ($value, $stored, $lineTotal, $quantity, $customRate = null): ?array => $this->unit(
             value: $value,
             lineTotal: $lineTotal,
             quantity: $quantity,
             rate: $customRate,
             currency: $currency,
+            stored: $stored,
         );
 
         $rows = static fn ($v): array => \is_array($v) ? array_values($v) : [];
@@ -257,9 +284,8 @@ class OrderModel extends AdminOrderModel
                 'name' => \is_string($l->name ?? null) ? $l->name : '',
                 'sku' => $l->sku ?? '',
                 'quantity' => isset($l->quantity) ? (float) $l->quantity : null,
-                'quantity_removed' => isset($l->quantity_removed) ? (float) $l->quantity_removed : null,
-                'unit_price_tax_incl' => $unit($l->unit_price_tax_incl ?? null, $l->total_price_tax_incl ?? null, $l->quantity ?? 0, $l->custom_unit_price_tax_incl ?? null),
-                'unit_price_tax_excl' => $unit($l->unit_price_tax_excl ?? null, $l->total_price_tax_excl ?? null, $l->quantity ?? 0),
+                'unit_price_tax_incl' => $unit($l->unit_price_tax_incl ?? null, $l->stated_unit_tax_incl ?? null, $l->total_price_tax_incl ?? null, $l->quantity ?? 0, $l->custom_unit_price_tax_incl ?? null),
+                'unit_price_tax_excl' => $unit($l->unit_price_tax_excl ?? null, $l->stated_unit_tax_excl ?? null, $l->total_price_tax_excl ?? null, $l->quantity ?? 0),
                 'total_price_tax_incl' => $amount($l->total_price_tax_incl ?? null),
                 'total_price_tax_excl' => $amount($l->total_price_tax_excl ?? null),
                 // The line's stated pricing instructions, as the order-line
@@ -271,7 +297,16 @@ class OrderModel extends AdminOrderModel
                 'manual_discount_percent' => self::decimal(value: $l->manual_discount_percent),
                 'manual_discount_scope' => (string) $l->manual_discount_scope,
                 'tax_rate' => self::decimal(value: $l->tax_rate ?? null),
-                'id_document' => isset($l->id_document) ? (int) $l->id_document : null,
+                // What the customer chose on the line, every choice: value is empty for a field whose plugin says
+                // nothing of it, in_name is true where the line's name says the choice already.
+                'choices' => array_map(static fn (object $choice): array => [
+                    'id_item_field' => $choice->id_item_field,
+                    'id_item_field_value' => $choice->id_item_field_value,
+                    'label' => $choice->label,
+                    'value' => $choice->value,
+                    'price_impact_tax_incl' => self::decimal(value: $choice->impact_amount),
+                    'in_name' => $choice->in_name,
+                ], LineChoices::of(line: $l)),
             ],
             $rows($item->items ?? null),
         );
@@ -286,33 +321,108 @@ class OrderModel extends AdminOrderModel
                 'amount' => $amount($p->amount ?? null),
                 'conversion_rate' => self::decimal(value: $p->conversion_rate ?? null),
                 'refund_type' => $p->refund_type ?? null,
-                // The reason staff gave for a refund, as the order screen shows it (2.2.1).
+                // The reason staff gave for a refund, as the order screen shows it.
                 'refund_reason' => $p->refund_reason ?? null,
                 'note' => $p->note ?? null,
                 'id_document' => isset($p->id_document) ? (int) $p->id_document : null,
-                // When the payment was recorded: the row's own time column (2.2.1; the table has no `created`, which
-                // this entry published as null until then).
+                // When the payment was recorded: the row's own time column (the table has no
+                // `created`).
                 'added' => $p->added ?? null,
             ],
             $rows($item->payments ?? null),
         );
 
+        // The order's card disputes, each with what its rows book: amounts as decimal text, dates UTC.
+        $decimal = static fn ($value): ?string => $value === null ? null : PublishedDecimal::decimal((string) $value);
+        $item->disputes = array_map(
+            static fn (object $d): array => [
+                'id' => (int) $d->id,
+                'id_payment' => (int) $d->id_payment,
+                'state' => (string) $d->state,
+                'outcome' => $d->outcome,
+                'stage' => (int) $d->stage,
+                'source' => (string) $d->source,
+                'amount' => $d->amount === null || $currency === null ? null : PublishedDecimal::money(money: Money::of((string) $d->amount, $currency)),
+                'currency' => $currency?->getCode(),
+                'stated_amount' => $decimal($d->stated_amount),
+                'stated_currency' => (string) $d->stated_currency,
+                'reason' => (string) $d->reason_code,
+                'reason_text' => (string) $d->reason_text,
+                'reference' => $d->reference,
+                'provider_link' => (string) $d->provider_link,
+                'evidence_due_by' => $d->evidence_due_by,
+                'evidence_sent_at' => $d->evidence_sent_at,
+                'fee' => $decimal($d->fee_amount),
+                'fee_currency' => $d->fee_currency,
+                'fee_returned' => $decimal($d->fee_returned),
+                'waits_for' => $d->waits_for,
+                'booked' => $d->booked,
+                'created' => $d->created,
+                'modified' => $d->modified,
+                'decided_at' => $d->decided_at,
+            ],
+            DisputeLedger::forOrder(orderId: (int) ($item->id ?? 0)),
+        );
+
+        // The coupons on the order, each by the id its removal takes (DELETE .../coupons/:couponId): the code, the
+        // rule's name and class, whether it ships free, and what it takes off with and without tax.
+        $item->coupons = array_map(
+            static fn (object $c): array => [
+                'id' => (int) $c->id_order_cart_rule,
+                'id_cart_rule' => (int) $c->id_cart_rule,
+                'code' => (string) $c->code,
+                'name' => (string) $c->name,
+                'discount_class' => (string) $c->discount_class,
+                'free_shipping' => (int) $c->free_shipping === 1,
+                'value_tax_incl' => $amount($c->value_tax_incl),
+                'value_tax_excl' => $amount($c->value_tax_excl),
+            ],
+            OrderCoupons::onOrder(orderId: (int) ($item->id ?? 0))->coupons,
+        );
+
+        // Each parcel's lines, read for the order's parcels in one statement.
+        $parcelLines = ShipmentLedger::itemQuantitiesOfOrder(orderId: (int) ($item->id ?? 0));
+
         $item->shipments = array_map(
             static fn ($s): array => [
                 'id' => (int) ($s->id ?? 0),
                 'id_shipment_method' => isset($s->id_shipment_method) ? (int) $s->id_shipment_method : null,
+                // Where the parcel stands (pending, shipped, delivered, cancelled, on_hold, returned), the method's name
+                // as the parcel froze it, the carrier, when it went out and arrived, and the order lines it carries with
+                // the units of each, under the names the parcel's write takes: a cancelled parcel is told
+                // from an open one without a second read.
+                'status' => $s->status ?? null,
+                'shipment_method_name' => $s->shipment_method_name ?? null,
+                'carrier_name' => $s->carrier_name ?? null,
+                'shipped' => $s->shipped ?? null,
+                'delivered' => $s->delivered ?? null,
+                'items' => array_map(
+                    static fn (int $lineId, int $quantity): array => ['id_order_item' => $lineId, 'quantity' => $quantity],
+                    array_keys($parcelLines[(int) ($s->id ?? 0)] ?? []),
+                    array_values($parcelLines[(int) ($s->id ?? 0)] ?? []),
+                ),
                 'tracking_number' => $s->tracking_number ?? null,
                 'shipping_cost_tax_incl' => $amount($s->shipping_cost_tax_incl ?? null),
                 'shipping_cost_tax_excl' => $amount($s->shipping_cost_tax_excl ?? null),
                 // The VAT rate the charge was taxed at, as its exact decimal text.
                 'shipping_tax_rate' => self::decimal(value: $s->shipping_tax_rate ?? null),
                 // What the costs were derived from (tax_included, tax_excluded or carrier_stated), and the tax rates the
-                // charge was calculated with, in the order they apply, each with the name of its rule (2.2.1).
+                // charge was calculated with, in the order they apply, each with the name of its rule.
                 'shipping_charge_basis' => $s->shipping_charge_basis ?? null,
                 'shipping_tax_chain' => isset($s->shipping_tax_chain) ? ShipmentLedger::chainEntries(stored: (string) $s->shipping_tax_chain) : null,
+                // How the charge's tax was decided (fixed, proportional or highest), and, for a charge split over several
+                // rates, each part: its rate, the name of its rule, the items' net it was split by, its net and its tax,
+                // as exact decimal texts. [] when the charge is at one rate (its chain says it).
+                'shipping_tax_mode' => $s->shipping_tax_mode ?? null,
+                'shipping_tax_parts' => $currency === null || !isset($s->shipping_tax_parts)
+                    ? null
+                    : array_map(
+                        static fn (ShippingTaxPart $part): array => $part->toArray(),
+                        ShippingTaxPart::listOf(value: (string) $s->shipping_tax_parts, currency: $currency) ?? [],
+                    ),
                 'weight' => isset($s->weight) ? (float) $s->weight : null,
-                // When the parcel was recorded: the row's own time column (2.2.1; the table has no `note` and no
-                // `created`, which this entry published as null until then).
+                // When the parcel was recorded: the row's own time column (the table has no `note` and no
+                // `created`).
                 'added' => $s->added ?? null,
             ],
             $rows($item->shipments ?? null),
@@ -321,22 +431,60 @@ class OrderModel extends AdminOrderModel
         $item->contributions = array_map(
             static fn ($c): array => [
                 'id' => (int) ($c->id ?? 0),
+                // What the charge is: a plugin's own code, or payment_fee for the payment method's fee.
+                'code' => (string) ($c->code ?? ''),
                 'name' => $c->name ?? '',
                 'amount_tax_incl' => $amount($c->amount_tax_incl ?? null),
                 'amount_tax_excl' => $amount($c->amount_tax_excl ?? null),
+                'tax_amount' => $amount($c->tax_amount ?? null),
+                'tax_rate' => self::decimal(value: $c->tax_rate ?? null),
             ],
             $rows($item->contributions ?? null),
         );
 
-        $item->history = array_map(
-            static fn ($h): array => [
-                'id' => (int) ($h->id ?? 0),
-                'id_order_status' => isset($h->id_order_status) ? (int) $h->id_order_status : null,
-                'created' => $h->created ?? null,
-                'created_by' => isset($h->created_by) ? (int) $h->created_by : null,
-            ],
-            $rows($item->history ?? null),
-        );
+        $statuses = AlfaHelper::getOrderStatuses();
+
+        // The history the customer may see, newest first: each status change with the note to the customer it
+        // carried and whether the customer was e-mailed about it, and each status e-mail staff sent again, with its
+        // note. Nothing else of the timeline: not the internal note or its saves, not a change's internal note, not
+        // who on staff did it, not a plugin's or a task's record.
+        $item->history = array_values(array_filter(array_map(
+            static function ($h) use ($statuses): ?array {
+                $context = \is_string($h->context ?? null) && $h->context !== '' ? json_decode($h->context, true) : null;
+                $context = \is_array($context) ? $context : [];
+                $event = (string) ($h->event ?? '');
+                $status = static fn (mixed $id): ?array => $id === null ? null : [
+                    'id' => (int) $id,
+                    'name' => (string) ($statuses[(int) $id]->name ?? ''),
+                ];
+                $note = \is_string($context['note_to_customer'] ?? null) && $context['note_to_customer'] !== '' ? $context['note_to_customer'] : null;
+
+                if ($event === 'order.status_changed') {
+                    return [
+                        'id' => (int) ($h->id ?? 0),
+                        'kind' => 'status_change',
+                        'created' => $h->created ?? null,
+                        'from_status' => $status($context['old_status'] ?? null),
+                        'to_status' => $status($context['new_status'] ?? ($h->id_order_status ?? null)),
+                        'note' => $note,
+                        'customer_emailed' => \is_bool($context['customer_emailed'] ?? null) ? $context['customer_emailed'] : null,
+                    ];
+                }
+
+                if ($event === 'order.email_resent' && str_starts_with((string) ($context['text']['key'] ?? ''), 'COM_ALFA_ORDER_TASK_EMAIL_AGAIN')) {
+                    return [
+                        'id' => (int) ($h->id ?? 0),
+                        'kind' => 'status_email_again',
+                        'created' => $h->created ?? null,
+                        'status' => $status($h->id_order_status ?? null),
+                        'note' => $note,
+                    ];
+                }
+
+                return null;
+            },
+            $this->getOrderActivityByEvents((int) $item->id, ['order.status_changed', 'order.email_resent']),
+        )));
 
         // Buyer identity: this is a back-office endpoint, so the delivery and
         // invoice addresses belong here, but only as flat scalars.

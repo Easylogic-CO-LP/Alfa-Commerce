@@ -47,6 +47,8 @@ class JsonApiView extends BaseApiView
         'id_order',
         'id_shipment',
         'id_corrects',
+        // The document this one replaced through Void & Replace; null for any other.
+        'id_replaces',
 
         // Frozen identities. These are the snapshot as it stood at issue time,
         // NOT a live join; the customer may have changed their details since.

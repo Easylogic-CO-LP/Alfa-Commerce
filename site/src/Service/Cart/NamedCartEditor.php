@@ -14,6 +14,7 @@ use Alfa\Component\Alfa\Administrator\Service\Cart\CartResolution;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartTakeover;
 use Alfa\Component\Alfa\Site\Service\Pricing\CustomPriceCommand;
+use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Joomla\CMS\Document\HtmlDocument;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\User\User;
@@ -90,7 +91,17 @@ final class NamedCartEditor
         $lineId = (int) $cart->lines->add($command);
 
         if ($lineId <= 0) {
-            return new CartAddResult(false, 0, null, 0, 0);
+            // The cart already holds the available quantity: said with its
+            // figure and what the cart holds, as the storefront's add says it.
+            $limit = $cart->lines->stockLimit();
+
+            if ($limit === null) {
+                return new CartAddResult(false, 0, null, 0, 0);
+            }
+
+            $state = $cart->hydrator->current();
+
+            return new CartAddResult(false, 0, null, $state->itemCount(), $state->quantity(), stockLimit: $limit);
         }
 
         $again = $this->cart();
@@ -103,7 +114,8 @@ final class NamedCartEditor
             line: $line,
             itemCount: $state->itemCount(),
             quantity: $state->quantity(),
-            grandTotal: $again->computation->totals()->grandTotal(),
+            grandTotal: static fn (): Money => $again->computation->totals()->grandTotal(),
+            stockLimit: $cart->lines->stockLimit(),
         );
     }
 
@@ -158,12 +170,8 @@ final class NamedCartEditor
         $cart = $this->cart();
         $cartId = $cart->hydrator->current()->identity()->cartId;
 
-        if ($command->mutates()) {
-            $source = CartTakeover::sourceOf($cartId);
-
-            if ($source === null || !CartTakeover::mayPriceCustom(actor: $actor, cartId: $cartId, source: $source)) {
-                throw new RuntimeException(Text::_('COM_ALFA_ACCESS_CARTS_CUSTOMPRICE_DENIED'), 403);
-            }
+        if ($command->mutates() && !CartTakeover::mayPriceCustomCart(actor: $actor, cartId: $cartId)) {
+            throw new RuntimeException(Text::_('COM_ALFA_ACCESS_CARTS_CUSTOMPRICE_DENIED'), 403);
         }
 
         [$done, $previous, $next] = $cart->lines->setCustomPrice($lineId, $command);

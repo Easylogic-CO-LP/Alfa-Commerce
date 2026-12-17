@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Event\Card;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Card\AdminCard;
+use Alfa\Component\Alfa\Administrator\Card\AttentionTile;
 use Alfa\Component\Alfa\Administrator\Card\DashboardSurface;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use InvalidArgumentException;
@@ -27,7 +28,7 @@ use Joomla\CMS\Event\AbstractEvent;
  * second path and no hard-coded card, so the route a plugin's card takes is
  * exercised on every dashboard load.
  *
- * A card is its owner plus its id (2.2.0): every way in takes the contributing
+ * A card is its owner plus its id: every way in takes the contributing
  * plugin as group.element first (core's own cards as core.com_alfa), checked for
  * its shape only, attribution and never an authorisation. Nothing is stamped
  * by the collector, so a broken contributor's half-made cards stay its own.
@@ -47,6 +48,12 @@ class CollectCardsEvent extends AbstractEvent
      * @since  2.0.0
      */
     private array $cards = [];
+
+    /**
+     * @var AttentionTile[]
+     * @since  3.0.0
+     */
+    private array $tiles = [];
 
     /**
      * The screen being built: `dashboard` today, any admin view that hosts cards
@@ -69,7 +76,7 @@ class CollectCardsEvent extends AbstractEvent
     /**
      * Full width, above everything.
      *
-     * @param string $contributor The contributing plugin, group.element (2.2.0; attribution, never an authorisation).
+     * @param string $contributor The contributing plugin, group.element (attribution, never an authorisation).
      * @param string $id Stable id, unique within the contributor.
      * @param string $title Language key for the heading.
      *
@@ -85,7 +92,7 @@ class CollectCardsEvent extends AbstractEvent
     /**
      * The row of figures.
      *
-     * @param string $contributor The contributing plugin, group.element (2.2.0; attribution, never an authorisation).
+     * @param string $contributor The contributing plugin, group.element (attribution, never an authorisation).
      * @param string $id Stable id, unique within the contributor.
      * @param string $title Language key for the heading.
      *
@@ -101,7 +108,7 @@ class CollectCardsEvent extends AbstractEvent
     /**
      * The wide column.
      *
-     * @param string $contributor The contributing plugin, group.element (2.2.0; attribution, never an authorisation).
+     * @param string $contributor The contributing plugin, group.element (attribution, never an authorisation).
      * @param string $id Stable id, unique within the contributor.
      * @param string $title Language key for the heading.
      *
@@ -117,7 +124,7 @@ class CollectCardsEvent extends AbstractEvent
     /**
      * The narrow column beside it.
      *
-     * @param string $contributor The contributing plugin, group.element (2.2.0; attribution, never an authorisation).
+     * @param string $contributor The contributing plugin, group.element (attribution, never an authorisation).
      * @param string $id Stable id, unique within the contributor.
      * @param string $title Language key for the heading.
      *
@@ -133,7 +140,7 @@ class CollectCardsEvent extends AbstractEvent
     /**
      * Full width at the end.
      *
-     * @param string $contributor The contributing plugin, group.element (2.2.0; attribution, never an authorisation).
+     * @param string $contributor The contributing plugin, group.element (attribution, never an authorisation).
      * @param string $id Stable id, unique within the contributor.
      * @param string $title Language key for the heading.
      *
@@ -150,7 +157,7 @@ class CollectCardsEvent extends AbstractEvent
      * Place a card on a named surface, owned by the plugin that names itself. The typed helpers above are the
      * readable way in; this is the same door when the surface is held in a variable.
      *
-     * @param string $contributor The contributing plugin, group.element (2.2.0; attribution, never an authorisation).
+     * @param string $contributor The contributing plugin, group.element (attribution, never an authorisation).
      * @param DashboardSurface $surface Where it goes.
      * @param string $id Stable id, unique within the contributor.
      * @param string $title Language key for the heading.
@@ -172,6 +179,49 @@ class CollectCardsEvent extends AbstractEvent
         $this->cards[] = $card;
 
         return $card;
+    }
+
+    /**
+     * A tile of the Dashboard's attention strip, owned by the plugin that names itself: what it reads, who sees it, its
+     * place and how it reads its result are declared on the tile ({@see AttentionTile}). Core's tiles are declared
+     * here too, so the way a plugin's tile takes is the way every Dashboard draws its strip.
+     *
+     * @param string $contributor The contributing plugin, group.element (attribution, never an authorisation).
+     * @param string $id Stable id, unique within the contributor.
+     *
+     * @return AttentionTile The tile, for chaining.
+     *
+     * @throws InvalidArgumentException When the contributor is not group.element.
+     *
+     * @since  3.0.0
+     */
+    public function attention(string $contributor, string $id): AttentionTile
+    {
+        $tile = new AttentionTile(owner: PluginId::of($contributor)->key(), id: $id);
+        $this->tiles[] = $tile;
+
+        return $tile;
+    }
+
+    /**
+     * Every attention tile complete enough to be drawn (it reads a stored result and says how), the first one an owner
+     * declared of an id.
+     *
+     * @return list<AttentionTile>
+     *
+     * @since  3.0.0
+     */
+    public function tiles(): array
+    {
+        $tiles = [];
+
+        foreach ($this->tiles as $tile) {
+            if ($tile->isValid()) {
+                $tiles[$tile->key()] ??= $tile;
+            }
+        }
+
+        return array_values($tiles);
     }
 
     /**

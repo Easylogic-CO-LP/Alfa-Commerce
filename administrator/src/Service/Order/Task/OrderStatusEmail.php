@@ -11,6 +11,9 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order\Task;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Background\BackgroundWork;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
@@ -20,6 +23,7 @@ use Alfa\Component\Alfa\Administrator\Service\Task\TaskRun;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskSettlement;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskSettleRecorder;
+use Joomla\CMS\Factory;
 use Throwable;
 
 /**
@@ -33,8 +37,10 @@ use Throwable;
  * so a copy of a shop kept with mail off sends nothing late. An order's e-mails go in the order they were written
  * (the sequence order.email), and each names the status it was made for.
  *
- * Who an e-mail reached outlives its task (2.2.0): a done run writes 'order.email_sent' on the order's timeline in the
- * transaction that settles it, and a failed or held run's record lists the recipients already sent.
+ * Who an e-mail reached outlives its task: a done run writes 'order.email_sent' on the order's timeline in the
+ * transaction that settles it, and a failed or held run's record lists the recipients already sent. An administrator
+ * recipient that can no longer log in to the administrator is not sent the order's details: the run writes
+ * 'order.email_skipped' naming it once, before anything is sent.
  *
  * @since  2.1.4
  */
@@ -75,29 +81,100 @@ class OrderStatusEmail extends OrderTaskHandler implements TaskSettleRecorder
             staffAction: TaskPolicy::ACTION_RESEND,
             attention: 'danger',
             sequence: self::SEQUENCE,
+            sendsMail: true,
         );
+    }
+
+    /**
+     * Send the status e-mail again, asked by staff on the order screen: a new single of this handler for the order's
+     * current status, carrying the operator's note to the customer. The customer is told whatever the status says
+     * (that is what was asked), and the staff the status tells get theirs; the order is read as it stands when the
+     * single runs. The ask is recorded on the order's history in the operator's name, then the single is written,
+     * both in one transaction: the e-mail's own records follow the ask, and the single runs once the transaction has
+     * committed, at once when none was open.
+     *
+     * @param int $orderId The order.
+     * @param int $statusId Its current status.
+     * @param string $note The note to the customer; '' for none.
+     * @param int $userId Who asked.
+     *
+     * @return int The single's id.
+     *
+     * @throws Throwable When the record or the single could not be written (nothing was sent).
+     *
+     * @since  3.0.0
+     */
+    public static function sendAgain(int $orderId, int $statusId, string $note, int $userId): int
+    {
+        $note = trim($note);
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $db->transactionStart(true);
+
+        try {
+            $task = BackgroundWork::core()->task(self::NAME)->about('order', $orderId)->with([
+                'status' => $statusId,
+                'customer' => true,
+                'customer_asked' => true,
+                'note' => $note,
+            ])->enqueue()->id;
+
+            $what = self::text('COM_ALFA_ORDER_TASK_STATUS_EMAIL', ['status' => $statusId]);
+            $text = $note === ''
+                ? self::text('COM_ALFA_ORDER_TASK_EMAIL_AGAIN', $what, $task)
+                : self::text('COM_ALFA_ORDER_TASK_EMAIL_AGAIN_NOTE', $what, $task, $note);
+
+            OrderModel::logOrderActivityStrict(
+                orderId: $orderId,
+                event: 'order.email_resent',
+                summary: self::english(text: $text),
+                context: ['task' => $task, 'handler' => self::NAME, 'text' => $text] + ($note !== '' ? ['note_to_customer' => $note] : []),
+                actorId: $userId,
+            );
+
+            TransactionState::commitLevel($db);
+        } catch (Throwable $e) {
+            TransactionState::rollBackLevel(db: $db, failure: $e);
+
+            throw $e;
+        }
+
+        return $task;
     }
 
     /**
      * {@inheritdoc}
      *
-     * @since  2.1.4
+     * @since  3.0.0
      */
-    public function run(TaskRun $run): void
+    protected function work(TaskRun $run): void
     {
         $failed = [];
         $unknown = [];
         $off = [];
+        $what = $this->what($run->payload());
 
         try {
             EmailService::deliverForStatus(
                 orderId: $run->subjectId(),
                 statusId: (int) ($run->payload()['status'] ?? 0),
-                // false for a change made silent for the customer (2.2.1); a single written before 2.2.1 carries no
-                // such key and tells the customer, as it did when it was written.
+                // false for a change made silent for the customer; a single that carries no such key tells
+                // the customer.
                 customer: ($run->payload()['customer'] ?? true) !== false,
+                // Staff asked for the customer's e-mail (the order screen's tick, or sending it again): the customer
+                // is told whatever the status says; the note they typed goes into the e-mail.
+                customerAsked: !empty($run->payload()['customer_asked']),
+                note: (string) ($run->payload()['note'] ?? ''),
                 attempt: static fn (string $unit): bool => $run->shouldAttempt(unit: $unit),
-                outcome: static function (string $unit, string $outcome, string $error) use ($run, &$failed, &$unknown, &$off): void {
+                outcome: static function (string $unit, string $outcome, string $error) use ($run, $what, &$failed, &$unknown, &$off): void {
+                    if ($outcome === EmailService::OUTCOME_SKIPPED) {
+                        // Not sent by the shop's rule: said on the order's history, then settled, so neither a retry
+                        // nor a resend says it again. The error is how the recipient is named.
+                        self::recordSkipped(orderId: $run->subjectId(), taskId: $run->id(), what: $what, recipient: $error);
+                        $run->unit(unit: $unit, outcome: TaskRun::DONE);
+
+                        return;
+                    }
+
                     $run->unit(unit: $unit, outcome: match ($outcome) {
                         EmailService::OUTCOME_SENT => TaskRun::DONE,
                         EmailService::OUTCOME_UNKNOWN => TaskRun::UNKNOWN,
@@ -117,17 +194,17 @@ class OrderStatusEmail extends OrderTaskHandler implements TaskSettleRecorder
             throw $e;
         } catch (OrderCurrencyException $e) {
             // No e-mail states an amount of an order that names no currency: a retry meets the same refusal.
-            throw TaskFailure::failed(message: $e->getMessage(), previous: $e);
+            throw TaskFailure::failed(message: ErrorText::of($e), previous: $e);
         } catch (Throwable $e) {
             // Raised before any recipient was sent to: nothing was delivered.
-            throw TaskFailure::retry(message: $e->getMessage(), previous: $e);
+            throw TaskFailure::retry(message: ErrorText::of($e), previous: $e);
         }
 
         if ($unknown !== []) {
             throw TaskFailure::unknown(message: 'Handed over with no answer: ' . implode(', ', $unknown) . '.');
         }
 
-        // A final failure at once (s68): never retried by itself, so nothing goes out late once mail is on.
+        // A final failure at once: never retried by itself, so nothing goes out late once mail is on.
         if ($off !== []) {
             throw TaskFailure::failed(message: self::MAIL_OFF . ', so nothing was sent to ' . implode(', ', $off) . '. Resend it once mail is on.');
         }
@@ -159,14 +236,61 @@ class OrderStatusEmail extends OrderTaskHandler implements TaskSettleRecorder
             return;
         }
 
-        $text = self::text('COM_ALFA_ORDER_TASK_EMAIL_SENT', $this->what($settlement->payload), $settlement->taskId, self::sentList(sent: $sent));
+        // With the note the e-mail carried, so the history says what the customer was told and when.
+        $note = trim((string) ($settlement->payload['note'] ?? ''));
+        $text = $note === ''
+            ? self::text('COM_ALFA_ORDER_TASK_EMAIL_SENT', $this->what($settlement->payload), $settlement->taskId, self::sentList(sent: $sent))
+            : self::text('COM_ALFA_ORDER_TASK_EMAIL_SENT_NOTE', $this->what($settlement->payload), $settlement->taskId, self::sentList(sent: $sent), $note);
         OrderModel::logOrderActivityStrict(
             orderId: $settlement->subjectId,
             event: 'order.email_sent',
             summary: self::english(text: $text),
-            context: ['task' => $settlement->taskId, 'handler' => $settlement->handler, 'sent' => $sent, 'text' => $text],
+            context: ['task' => $settlement->taskId, 'handler' => $settlement->handler, 'sent' => $sent, 'text' => $text]
+                + ($note !== '' ? ['note_to_customer' => $note] : []),
             actorId: 0,
         );
+    }
+
+    /**
+     * The order's history line of an administrator recipient the e-mail was not sent to because it can no longer log in
+     * to the administrator: 'order.email_skipped', naming the recipient. A write that fails throws before anything is
+     * sent, and the run is tried again.
+     *
+     * @param int $orderId The order.
+     * @param int $taskId The e-mail's task.
+     * @param array $what The e-mail, as a text.
+     * @param string $recipient How the recipient is named.
+     *
+     * @since  3.0.0
+     */
+    private static function recordSkipped(int $orderId, int $taskId, array $what, string $recipient): void
+    {
+        $text = self::text('COM_ALFA_ORDER_TASK_EMAIL_SKIPPED', $what, $taskId, $recipient);
+        OrderModel::logOrderActivityStrict(
+            orderId: $orderId,
+            event: 'order.email_skipped',
+            summary: self::english(text: $text),
+            context: ['task' => $taskId, 'handler' => self::NAME, 'skipped' => $recipient, 'text' => $text],
+            actorId: 0,
+        );
+    }
+
+    /**
+     * The units the e-mail was sent to: never the unit of a recipient it was not sent to (EmailService::UNIT_SKIPPED),
+     * which its history records settled.
+     *
+     * @param list<array<string, mixed>> $history The task's history.
+     *
+     * @return list<array{unit: string, at: string}>
+     *
+     * @since  3.0.0
+     */
+    protected static function sentUnits(array $history): array
+    {
+        return array_values(array_filter(
+            parent::sentUnits(history: $history),
+            static fn (array $one): bool => !str_starts_with($one['unit'], EmailService::UNIT_SKIPPED),
+        ));
     }
 
     /**

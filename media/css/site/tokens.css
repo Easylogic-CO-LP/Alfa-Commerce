@@ -1,4 +1,9 @@
 /**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
  * Alfa Commerce: the storefront palette.
  *
  * Every Alfa extension paints from these tokens and declares none of its own
@@ -32,6 +37,11 @@
     --alfa-success-color: #15803d;
     --alfa-warning-color: #b45309;
     --alfa-info-color: #1d4ed8;
+    /* A payment or shipping method's image beside its title: the height it is held to. */
+    --alfa-method-image-height: 2rem;
+    /* The frame around the product page's payment and shipping block and the lines between its rows: the
+       hairline, unless a template says otherwise. Follows the dark cut through the hairline. */
+    --alfa-methods-frame: var(--alfa-hairline);
     /* A panel lifted off the page (a product card, a summary box) and the text
        on it. Both are needed: a card that keeps a white background on a dark page
        is the one thing a colour scheme cannot paper over. */
@@ -51,6 +61,9 @@
        merchant who wants green sale tags should not have to restyle errors. */
     --alfa-sale-bg: #c0392b;
     --alfa-sale-color: #ffffff;
+    /* Every other label (New, the shop's labels, a product's own) without colours of its own. */
+    --alfa-label-bg: #111827;
+    --alfa-label-color: #ffffff;
     --alfa-hairline: #e2e2e2;
     /* Square by default, so nothing about the current look changes. A template
        sets this once and every storefront control follows it, instead of the
@@ -80,11 +93,13 @@
     --alfa-scheme: light;
 }
 
-/* alfa-dark-cut
+/* dark-cut
    The dark half of the palette, so the storefront does not depend on one template
-   for it. Every extension that reads --alfa-* follows this without containing a
-   dark value of its own, which is the point: one place to change, and the cart,
-   the filters and the item page cannot drift apart.
+   for it. Every extension that reads --alfa-* follows this: one place to change, and
+   the shop's pages cannot drift apart. A module with colour settings of its own has
+   a dark block too, under the same selectors, reading these tokens first: it keeps a
+   colour chosen for the module's light page off the dark page, and its literals,
+   the same as these values, serve where this file is not loaded.
 
    Gated on the page SAYING it is dark, never on the device alone. A visitor whose
    laptop is dark, on a template with no dark mode, must not get a dark cart panel
@@ -113,6 +128,8 @@
     --alfa-muted-color: #9ca3af;
     --alfa-selected: #93c5fd;
     --alfa-hairline: #374151;
+    --alfa-label-bg: #e5e7eb;
+    --alfa-label-color: #111827;
     --alfa-scheme: dark;
 }
 
@@ -133,6 +150,8 @@
         --alfa-muted-color: #9ca3af;
         --alfa-selected: #93c5fd;
         --alfa-hairline: #374151;
+        --alfa-label-bg: #e5e7eb;
+        --alfa-label-color: #111827;
         --alfa-scheme: dark;
     }
 }
@@ -141,20 +160,21 @@
    When a module wants its own dark colours
 
    Inheriting the palette is the default, not a rule. A module whose colours are
-   genuinely its own (the enterprise search's gold, a brand accent) overrides its
-   own tokens under the same two selectors, and nothing else in the storefront moves:
+   genuinely its own (a brand accent, a background of its own) overrides its own
+   tokens under the same two selectors, and nothing else in the storefront moves.
+   With `.my-module` standing for the module's own class:
 
        :is(:root[data-theme="dark"],
-           :root[data-theme-default="dark"]:not([data-theme])) .alfa-es {
-           --alfa-es-bg: #0b1020;
-           --alfa-es-accent: #f0c674;
+           :root[data-theme-default="dark"]:not([data-theme])) .my-module {
+           --my-module-bg: #0b1020;
+           --my-module-accent: #f0c674;
        }
 
        @media (prefers-color-scheme: dark) {
            :is(:root[data-theme="auto"],
-               :root[data-theme-default="auto"]:not([data-theme])) .alfa-es {
-               --alfa-es-bg: #0b1020;
-               --alfa-es-accent: #f0c674;
+               :root[data-theme-default="auto"]:not([data-theme])) .my-module {
+               --my-module-bg: #0b1020;
+               --my-module-accent: #f0c674;
            }
        }
 
@@ -163,6 +183,6 @@
    a visitor who asked for light, which is the bug this shape exists to prevent.
 
    The same two selectors are how a MERCHANT retints one module in dark without
-   touching the others; scope to `.mod-alfa-cart`, or to a single instance's
-   `.mod-alfa-filters-146`, and only that module follows.
+   touching the others; scope them to that module's class, or to the class of a
+   single instance of it, and only that module follows.
    */

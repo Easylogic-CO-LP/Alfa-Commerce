@@ -15,6 +15,30 @@
             <option value="">JOPTION_SELECT_PUBLISHED</option>
         </field>
 
+        <!-- Featured or not: the star of the list. -->
+        <field name="featured"
+               type="list"
+               label="COM_ALFA_FILTER_FEATURED"
+               onchange="this.form.submit();"
+               validate="options"
+        >
+            <option value="">COM_ALFA_FILTER_SELECT_FEATURED</option>
+            <option value="1">COM_ALFA_FEATURED_YES</option>
+            <option value="0">COM_ALFA_FEATURED_NO</option>
+        </field>
+
+        <!-- Who sees it: everyone, only some customers or user groups, or one user group, by the catalogue's own rule
+             (CatalogAccessPolicy::audienceCondition()), the very lists the tag under each name names. -->
+        <field name="audience"
+               type="usergrouplist"
+               label="COM_ALFA_FILTER_AUDIENCE"
+               onchange="this.form.submit();"
+        >
+            <option value="">COM_ALFA_FILTER_AUDIENCE_ANY</option>
+            <option value="everyone">COM_ALFA_FILTER_AUDIENCE_EVERYONE</option>
+            <option value="restricted">COM_ALFA_FILTER_AUDIENCE_RESTRICTED</option>
+        </field>
+
         <!-- Stock position, with the dashboard's definitions (ItemsModel::applyStockFilter):
              its "Running low" and "Out of stock" tiles land here. -->
         <field name="stock"
@@ -51,6 +75,100 @@
                onchange="this.form.submit();"
         />
 
+        <field name="label"
+               type="model"
+               model="labels"
+               column_value="id"
+               column_text="name"
+               orderBy="a.ordering"
+               multiple="true"
+               label="COM_ALFA_TITLE_LABELS"
+               hint="COM_ALFA_FILTER_SELECT_LABEL"
+               layout="joomla.form.field.list-fancy-select"
+               onchange="this.form.submit();"
+        />
+
+        <!-- The products one discount rule reaches today, by the reach's own condition (RuleReach): the rule form's
+             Reach list reads this filter, so its count and this list are the same set. -->
+        <field name="discount"
+               type="model"
+               model="discounts"
+               column_value="id"
+               column_text="name"
+               label="COM_ALFA_FILTER_DISCOUNT_REACH"
+               layout="joomla.form.field.list-fancy-select"
+               onchange="this.form.submit();"
+        >
+            <option value="">COM_ALFA_FILTER_SELECT_DISCOUNT_REACH</option>
+        </field>
+
+        <!-- The published products a page section's categories reach (PageSectionRecords::reachSql()): the section form's
+             Shown on count links here, so its count and this list are the same set. -->
+        <field name="page_section"
+               type="pagesections"
+               label="COM_ALFA_FILTER_PAGE_SECTION"
+               layout="joomla.form.field.list-fancy-select"
+               onchange="this.form.submit();"
+        >
+            <option value="">COM_ALFA_FILTER_SELECT_PAGE_SECTION</option>
+        </field>
+
+        <!-- The products limited to shipping methods (ItemMethods::productSql): those whose own list, or a
+             variant's, names one of the chosen methods; with the second filter, those limited to the chosen methods
+             alone, those whose list holds no published method, or those whose list holds no published method besides
+             the chosen ones (what unpublishing them would leave with none). Every method is listed, whatever its
+             state: the ones being looked for are often unpublished or in the trash. A shipping method's delete and
+             unpublish link here. -->
+        <field name="shipment"
+               type="model"
+               model="shipments"
+               column_value="id"
+               column_text="name"
+               multiple="true"
+               label="COM_ALFA_FILTER_ITEM_SHIPMENTS"
+               hint="COM_ALFA_FILTER_ITEM_SHIPMENTS"
+               layout="joomla.form.field.list-fancy-select"
+               onchange="this.form.submit();"
+        />
+
+        <field name="shipment_list"
+               type="list"
+               label="COM_ALFA_FILTER_ITEM_SHIPMENT_LIST"
+               validate="options"
+               onchange="this.form.submit();"
+        >
+            <option value="">COM_ALFA_FILTER_ITEM_SHIPMENT_LIST_ANY</option>
+            <option value="only">COM_ALFA_FILTER_ITEM_SHIPMENT_LIST_ONLY</option>
+            <option value="none">COM_ALFA_FILTER_ITEM_SHIPMENT_LIST_NONE</option>
+            <option value="leaving">COM_ALFA_FILTER_ITEM_SHIPMENT_LIST_LEAVING</option>
+        </field>
+
+        <!-- The products limited to payment methods, as the shipping ones above: a payment method's delete and
+             unpublish link here. -->
+        <field name="payment"
+               type="model"
+               model="payments"
+               column_value="id"
+               column_text="name"
+               multiple="true"
+               label="COM_ALFA_FILTER_ITEM_PAYMENTS"
+               hint="COM_ALFA_FILTER_ITEM_PAYMENTS"
+               layout="joomla.form.field.list-fancy-select"
+               onchange="this.form.submit();"
+        />
+
+        <field name="payment_list"
+               type="list"
+               label="COM_ALFA_FILTER_ITEM_PAYMENT_LIST"
+               validate="options"
+               onchange="this.form.submit();"
+        >
+            <option value="">COM_ALFA_FILTER_ITEM_PAYMENT_LIST_ANY</option>
+            <option value="only">COM_ALFA_FILTER_ITEM_PAYMENT_LIST_ONLY</option>
+            <option value="none">COM_ALFA_FILTER_ITEM_PAYMENT_LIST_NONE</option>
+            <option value="leaving">COM_ALFA_FILTER_ITEM_PAYMENT_LIST_LEAVING</option>
+        </field>
+
         <!-- Item-field facets (Size, Color, ...)
              The SAME field type and the SAME filter[fields][<id>][] contract the
              storefront uses, in admin scope: values come from the projection, so
@@ -62,7 +180,7 @@
         <field name="fields"
                type="Itemfieldsfilter"
                scope="admin"
-               label="COM_ALFA_FILTER_FIELDS_LBL"
+               label="COM_ALFA_FILTER_ITEMFIELDS_LBL"
         />
 
     </fields>
@@ -71,19 +189,19 @@
 
         <field name="fullordering"
                type="list"
-               label="COM_ALFA_LIST_FULL_ORDERING"
+               label="JGLOBAL_SORT_BY"
                description="COM_ALFA_LIST_FULL_ORDERING_DESC"
                onchange="this.form.submit();"
                default="a.id DESC"
         >
             <option value="">JGLOBAL_SORT_BY</option>
-            <option value="a.state ASC">COM_ALFA_STATE_ASC</option><option value="a.state DESC">COM_ALFA_STATE_DESC</option><option value="a.ordering ASC">COM_ALFA_ORDERING_ASC</option><option value="a.ordering DESC">COM_ALFA_ORDERING_DESC</option><option value="name ASC">COM_ALFA_NAME_ASC</option><option value="name DESC">COM_ALFA_NAME_DESC</option><option value="a.id ASC">COM_ALFA_ID_ASC</option><option value="a.id DESC">COM_ALFA_ID_DESC</option><option value="a.sku ASC">COM_ALFA_SKU_ASC</option><option value="a.sku DESC">COM_ALFA_SKU_DESC</option><option value="a.stock ASC">COM_ALFA_STOCK_ASC</option><option value="a.stock DESC">COM_ALFA_STOCK_DESC</option>
+            <option value="a.state ASC">JSTATUS_ASC</option><option value="a.state DESC">JSTATUS_DESC</option><option value="a.featured ASC">JFEATURED_ASC</option><option value="a.featured DESC">JFEATURED_DESC</option><option value="a.ordering ASC">JGRID_HEADING_ORDERING_ASC</option><option value="a.ordering DESC">JGRID_HEADING_ORDERING_DESC</option><option value="name ASC">JGLOBAL_NAME_ASC</option><option value="name DESC">JGLOBAL_NAME_DESC</option><option value="a.id ASC">JGRID_HEADING_ID_ASC</option><option value="a.id DESC">JGRID_HEADING_ID_DESC</option><option value="a.sku ASC">COM_ALFA_ITEMS_SORT_SKU_ASC</option><option value="a.sku DESC">COM_ALFA_ITEMS_SORT_SKU_DESC</option><option value="a.stock ASC">COM_ALFA_ITEMS_SORT_STOCK_ASC</option><option value="a.stock DESC">COM_ALFA_ITEMS_SORT_STOCK_DESC</option>
 
         </field>
 
        <field name="limit"
                type="limitbox"
-               label="COM_ALFA_LIST_LIMIT"
+               label="JGLOBAL_LIST_LIMIT"
                description="COM_ALFA_LIST_LIMIT_DESC"
                class="input-mini"
                default="25"

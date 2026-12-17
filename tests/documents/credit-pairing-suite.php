@@ -1,0 +1,1343 @@
+<?php
+
+/**
+ * Which credit document corrects which sales document is stated on the credit type.
+ *
+ * WHY THIS EXISTS. When an order changes after a document was issued, Alfa
+ * issues the correcting document by itself and has to choose its TYPE. It
+ * used to look for a credit type whose alias contained the corrected type's
+ * alias and otherwise took the first credit type in the list, so a retail
+ * receipt was corrected by a credit INVOICE; an order with no sales document
+ * got the first sales type, whoever the buyer was. The owner's ruling
+ * (w27-correction-document-type, option A, 2026-10-05): a credit type
+ * declares the sales types it corrects (credit receipt: retail receipt;
+ * credit invoice: invoice); the automatic correction takes the credit type
+ * paired with the corrected document's type, and none paired is refused with
+ * the reason and nothing numbered; an added amount on an order with no sales
+ * document takes the type the shop's own automatic-issue rules choose for it
+ * (by buyer), and is refused when they choose none. Nothing falls back to the
+ * first type in the list. A merchant sets the pairing on the type's form, a
+ * plugin that provides types declares it, and the correction screen names the
+ * type it will issue before the operator confirms.
+ *
+ * THE ARMS. [DP1] a declared pairing is stored, by both provider routes, and
+ * read back · [DP2] the registry refuses a pairing that breaks its rule ·
+ * [DP3] the built-in pairing, in the install data and the live registry ·
+ * [DP4] ★ a retail receipt is corrected by the credit receipt · [DP5] an
+ * invoice by the credit invoice · [DP6] ★ a fixture pairing is followed, and
+ * the correction issues on that type's own series · [DP7] ★ a sales type no
+ * credit type corrects is refused by name, nothing numbered · [DP8] ★ two
+ * credit types paired with one sales type: refused by name · [DP9] a disabled
+ * credit type corrects nothing · [DP10] w15's refusal of a credit type that
+ * needs a tax number the corrected document did not freeze (a pin) · [DP11] ★
+ * an added amount on an order with no sales document takes the type the
+ * rules of the shop's statuses choose for its buyer · [DP12] ★ and is refused
+ * when they choose none or disagree · [DP13] ★ an order whose sales documents
+ * are of two types is refused · [DP14] an order with one sales type keeps it
+ * · [DP15] ★ the correction screen names the type and its series, and shows a
+ * refusal in words · [DP16] ★ the form shows and saves the pairing of a type
+ * of the merchant's own · [DP18] no product code of core decides a type from
+ * the first of a list · [T0] the fixture types sort after every shop type ·
+ * [T1] every table of the shop's holds the rows it held, read by its prefix,
+ * and no statement of the run named a table outside its prefix. 2026-10-05 (DOC-CORRECTS, after the
+ * build): a core test may not name the optional Returns plugin, so its half
+ * is the plugin's own rma-credit-pairing suite.
+ *
+ * FIX PASS, 2026-10-05 (verification of DOC-CORRECTS; owner decisions R2 and
+ * provider-declared pairings): [DP19] a credit type set to correct the type
+ * but disabled is named · [DP20] a missing default series names the type by
+ * its label · [DP21] the modal's strategy row says the refusal, never
+ * "available" · [DP22] an added amount on a disabled sales type is refused by
+ * name · [DP23] a provider's type corrects what its provider declares: shown
+ * read-only, kept against a post, restored by a re-registration; a type of
+ * the merchant's own is the merchant's · [DP24] a sales type is not deleted
+ * while a credit type is set to correct it · [DP11]/[DP12] re-authored for
+ * R2: the rules of every published status, by buyer, and a voided sales
+ * document does not decide the type.
+ *
+ * FIXTURES. Every type this run registers sorts after the shop's types and
+ * is paired only with this run's own types; the documents of a core type are
+ * issued on series of this run's own that are never the default, and a
+ * proposal on a shop series is previewed only, never issued. The types, the
+ * series, the orders, their documents, the run's product, its Super User,
+ * the two buyers the R2 arms place for and an address for each order are
+ * rows of the run's tables (THE RUN). The status rules the R2 arms read exist
+ * only inside one transaction that is rolled back: the statuses the run laid
+ * are blanked there and statuses of this run published there, and after the
+ * rollback every one is read again on the second connection and must hold
+ * the rules it held before. A fixture whose create fails stops the run; only
+ * positive ids are recorded.
+ *
+ * THE RUN. The suite runs whole on tables of its own (harness IsolatedRun),
+ * started before anything reads the database: every table an order reaches
+ * under the run's prefix, laid from the shop's definition with its keys, the
+ * configuration with the shop's rows (the user groups among them), the
+ * accounts, the addresses and the orders empty; Joomla's other tables empty.
+ * A statement that names a table outside the run's prefix is refused and
+ * counted, and one that writes a table of the shop's is refused by the
+ * default seal (harness DefaultSeal). The run's drop takes every row, the one
+ * end there is.
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+PHP_SAPI === 'cli' or exit;
+
+define('_JEXEC', 1);
+define('JPATH_BASE', getcwd());
+\defined('JDEBUG') or \define('JDEBUG', false);
+
+$_SERVER['HTTP_HOST'] = 'alfa.demosites.gr';
+$_SERVER['REQUEST_URI'] = '/';
+$_SERVER['SCRIPT_NAME'] = '/index.php';
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_SERVER['HTTPS'] = 'on';
+$_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+
+require_once JPATH_BASE . '/includes/defines.php';
+require_once JPATH_BASE . '/includes/framework.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SourceFile.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnShop.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnStatuses.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/IsolatedRun.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnProduct.php';
+
+use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
+use Alfa\Component\Alfa\Administrator\Service\Document\DocumentDraft;
+use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
+use Alfa\Component\Alfa\Administrator\Service\Document\IncrementalCorrection;
+use Alfa\Component\Alfa\Administrator\Service\Document\OrderItemLines;
+use Alfa\Component\Alfa\Administrator\Service\DocumentTypes\DocumentTypeRegistry;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
+use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
+use Joomla\CMS\Factory;
+use Joomla\CMS\Form\Form;
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\Session\Session;
+use Joomla\CMS\User\User;
+use Joomla\CMS\User\UserFactoryInterface;
+use Joomla\Session\SessionInterface;
+
+$container = Factory::getContainer();
+$container->alias('session', 'session.cli')
+    ->alias('JSession', 'session.cli')
+    ->alias(Session::class, 'session.cli')
+    ->alias(SessionInterface::class, 'session.cli');
+
+// A status change or an order can hand a message to the mailer: none leaves.
+MailOff::engage();
+
+// The site application, as the suites that render the admin screens run:
+// its template is found from this working directory.
+// The run, before anything reads the database: every table an order reaches under a prefix of its own, laid from the
+// shop's definition with its keys (harness IsolatedRun), the configuration with the shop's rows, the rest empty;
+// Joomla's other tables empty. The configuration names the run's prefix from here.
+$isolated = IsolatedRun::start(docroot: JPATH_ROOT, installed: true, word: 'zcreditpair', settings: []);
+$isolated->heldOrders();
+$isolated->siteTables();
+$sitePrefix = (string) IsolatedRun::site();
+
+$app = $container->get(\Joomla\CMS\Application\SiteApplication::class);
+Factory::$application = $app;
+$app->loadLanguage();
+$app->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
+$app->getLanguage()->load('com_alfa', JPATH_SITE);
+$app->createExtensionNamespaceMap();
+$app->loadDocument();
+$app->loadIdentity(new User(0));
+
+define('JPATH_COMPONENT', JPATH_SITE . '/components/com_alfa');
+define('JPATH_COMPONENT_SITE', JPATH_SITE . '/components/com_alfa');
+define('JPATH_COMPONENT_ADMINISTRATOR', JPATH_ADMINISTRATOR . '/components/com_alfa');
+
+Form::addFormPath(JPATH_ADMINISTRATOR . '/components/com_alfa/forms');
+Form::addFieldPath(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Field');
+
+foreach (['media/com_alfa/joomla.asset.json', 'media/system/joomla.asset.json', 'media/vendor/joomla.asset.json'] as $assetRegistry) {
+    $app->getDocument()->getWebAssetManager()->getRegistry()->addRegistryFile($assetRegistry);
+}
+
+$db = $container->get('DatabaseDriver');
+$p  = $db->getPrefix();
+
+// 2026-10-05 (SUITE-HAZARD-2): the statuses are silenced for [DP11]-[DP12] in the run's own statuses table, never in
+// the shop's, inside a transaction that is rolled back (tests/harness/OwnRows.php).
+require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/OwnRows.php';
+
+// A SECOND CONNECTION: the run's tables as committed (its prefix the run's).
+$oracle = BackgroundTables::second();
+// Every table of the shop's and its files, before the run's first row, by the shop's own prefix (BackgroundTables):
+// [T1] compares it at the end.
+$census = static fn (): array => BackgroundTables::census(db: $oracle, prefix: $sitePrefix);
+$censusBefore = $census();
+
+$pass = 0;
+$fail = 0;
+$skip = 0;
+
+$check = static function (string $what, $got, $want) use (&$pass, &$fail): void {
+    if ($got === $want) {
+        $pass++;
+        echo "  ok   {$what}\n";
+
+        return;
+    }
+
+    $fail++;
+    echo "  FAIL {$what}\n";
+    echo '       got:  ', var_export($got, true), "\n";
+    echo '       want: ', var_export($want, true), "\n";
+};
+
+$skipped = static function (string $what, string $why) use (&$skip): void {
+    $skip++;
+    echo "  skip {$what}\n       {$why}\n";
+};
+
+/** What a call answers, or what it threw: an arm reads either, never dies of it. */
+$try = static function (callable $call) {
+    try {
+        return $call();
+    } catch (\Throwable $e) {
+        return 'THROWN ' . $e::class . ': ' . $e->getMessage();
+    }
+};
+
+$unit  = 10 ** Currency::getDefault()->getDecimalPlaces();
+$minor = static fn ($v): int => (int) round((float) $v * $unit);
+
+echo "Credit pairing — each credit type states which sales types it corrects\n", str_repeat('=', 74), "\n\n";
+
+$run = substr(bin2hex(random_bytes(4)), 0, 8);
+$provider = 'alfa-tests.creditpairing';
+$state = [
+    'orders' => [], 'userinfo' => [], 'documents' => [], 'series' => [], 'types' => [], 'typeIds' => [],
+    'users' => [], 'merchantTypes' => [],
+];
+$seriesCodes = [];
+$torn = false;
+
+/** Record an id the run created: only a positive one, or the run stops before anything else. */
+$record = static function (string $bucket, $id, string $what) use (&$state): int {
+    $id = (int) $id;
+
+    if ($id <= 0) {
+        throw new \RuntimeException("fixture {$what} was not created (id {$id}): the run stops here.");
+    }
+
+    $state[$bucket][] = $id;
+
+    return $id;
+};
+
+try {
+    // ══ THE RUN'S ROWS ═════════════════════════════════════════════════════════
+    // Its Super User; the two buyers of [DP11]/[DP12]; the address of each order, one an arm: rows of the run's tables,
+    // as every row the run writes.
+    $superId = OwnShop::superUser($db, 'credit-pairing');
+
+    $makeUser = static function (string $who, array $groups) use ($db, $p, $run, $record): int {
+        $user = (object) [
+            'name' => "Credit Pairing {$who} {$run}", 'username' => 'dcpair_' . $who . '_' . $run,
+            'email' => 'dcpair.' . $who . '.' . $run . '@example.test', 'password' => '', 'block' => 1,
+            'sendEmail' => 0, 'registerDate' => gmdate('Y-m-d H:i:s'), 'activation' => '', 'params' => '{}',
+        ];
+        $db->insertObject('#__users', $user, 'id');
+        $userId = $record('users', $user->id ?? 0, 'user ' . $who);
+
+        foreach ($groups as $groupId) {
+            $db->setQuery("INSERT INTO `{$p}user_usergroup_map` (user_id, group_id) VALUES ({$userId}, " . (int) $groupId . ')')->execute();
+        }
+
+        return $userId;
+    };
+
+    $registered = 2;
+    $business = 3;
+    $groupsExist = (int) $oracle->setQuery("SELECT COUNT(*) FROM `{$p}usergroups` WHERE id IN ({$registered}, {$business})")->loadResult() === 2;
+
+    if (!$groupsExist) {
+        throw new \RuntimeException('the usergroups Registered (2) and Author (3) these rules name do not exist here: the run stops.');
+    }
+
+    $consumerId = $makeUser('consumer', [$registered]);
+    $businessId = $makeUser('business', [$registered, $business]);
+
+    $addressOf = [];
+
+    foreach (['rr', 'in', 'a', 'n', 'd', 't', 'w', 's', 'y', 'guest', 'consumer', 'business', 'voided', 'mixed', 'kept'] as $arm) {
+        $address = (object) [
+            'id_user' => 0,
+            'name'    => "Credit Pairing {$arm} {$run}",
+            'email'   => 'creditpairing.' . strtolower($arm) . '.' . $run . '@example.test',
+        ];
+        $db->insertObject('#__alfa_user_info', $address, 'id');
+        $record('userinfo', $address->id ?? 0, 'address ' . $arm);
+        $addressOf[$arm] = $address;
+    }
+
+    // ══ FIXTURE TYPES FIRST: DocumentHelper caches the registry on first read ══
+    $shopTypes = [];
+
+    foreach ($oracle->setQuery("SELECT alias, quantity_pool FROM `{$p}alfa_document_types` ORDER BY ordering ASC, id ASC")->loadAssocList() ?: [] as $shopType) {
+        $shopTypes[(string) $shopType['alias']] = (string) $shopType['quantity_pool'];
+    }
+
+    $afterShopTypes = 1 + (int) $oracle->setQuery("SELECT MAX(ordering) FROM `{$p}alfa_document_types`")->loadResult();
+    $ns = 'dcpair' . $run;
+    $sA = $ns . '.sales_a';           // paired with cA (array route)
+    $sN = $ns . '.sales_n';           // paired with nothing
+    $sD = $ns . '.sales_d';           // paired with cD1 and cD2
+    $sT = $ns . '.sales_t';           // paired with cT, which needs a buyer tax number
+    $sX = $ns . '.sales_x';           // paired with cX1 and the disabled cX2
+    $sF = $ns . '.sales_f';           // the form arms' sales type
+    $sM1 = $ns . '.sales_m1';
+    $sM2 = $ns . '.sales_m2';
+    $sS = $ns . '.sales_s';           // paired with cS, which has no series
+    $sW = $ns . '.sales_w';           // paired only with the disabled cW
+    $sY = $ns . '.sales_y';           // disabled after its document was issued
+    $sZ = $ns . '.sales_z';           // disabled, and chosen by a rule
+    $sV = $ns . '.sales_v';           // paired with cV, a provider's type
+    $sU = $ns . '.sales_u';           // paired with nothing and referenced by nothing
+    $cA = $ns . '.credit_a';
+    $cD1 = $ns . '.credit_d1';
+    $cD2 = $ns . '.credit_d2';        // declared through the fluent builder
+    $cT = $ns . '.sales_t_credit';    // its alias holds sT's: the alias rule found it too
+    $cX1 = $ns . '.credit_x1';
+    $cX2 = $ns . '.credit_x2';
+    $cF = $ns . '.credit_f';          // declares no pairing
+    $cM = $ns . '.credit_m';          // corrects sM2, sM1, sM1: stored once, sorted
+    $cS = $ns . '.credit_s';
+    $cW = $ns . '.credit_w';
+    $cV = $ns . '.credit_v';
+    $mC = $ns . '.merchant_credit';   // a type of the merchant's own: no provider
+    $mS = $ns . '.merchant_sales';
+    $registry = new DocumentTypeRegistry();
+    $declared = [];
+
+    $definition = static fn (string $alias, string $family, bool $taxId = false): array => [
+        'alias'                 => $alias,
+        'family'                => $family,
+        'quantity_pool'         => $family,
+        'shows_prices'          => 1,
+        'movement_mode'         => $family === DocumentHelper::FAMILY_SALES ? 'optional' : 'none',
+        'requires_original'     => $family === DocumentHelper::FAMILY_SALES ? 'no' : 'required',
+        'requires_buyer_tax_id' => $taxId ? 1 : 0,
+        'stock_effect'          => DocumentHelper::STOCK_EFFECT_NONE,
+        'ordering'              => $afterShopTypes,
+    ];
+
+    /** Register one type; a pairing the registry does not take is recorded, and the type registered without it. */
+    $register = static function (array $definition, ?array $corrects) use ($registry, $provider, &$state, &$declared, $record): void {
+        $alias = (string) $definition['alias'];
+        $declared[$alias] = '';
+
+        try {
+            $row = $registry->register(
+                definition: $corrects === null ? $definition : $definition + ['corrects' => $corrects],
+                provider: $provider,
+                providerVersion: '1.0.0',
+            );
+        } catch (\Throwable $e) {
+            $declared[$alias] = $e->getMessage();
+            $row = $registry->register(definition: $definition, provider: $provider, providerVersion: '1.0.0');
+        }
+
+        $record('typeIds', $row->id ?? 0, 'type ' . $alias);
+        $state['types'][] = $alias;
+    };
+
+    foreach ([$sA, $sN, $sD, $sT, $sX, $sF, $sM1, $sM2, $sS, $sW, $sY, $sZ, $sV, $sU] as $alias) {
+        $register($definition($alias, DocumentHelper::FAMILY_SALES), null);
+    }
+
+    $register($definition($cA, DocumentHelper::FAMILY_CREDIT), [$sA]);
+    $register($definition($cD1, DocumentHelper::FAMILY_CREDIT), [$sD]);
+    $register($definition($cT, DocumentHelper::FAMILY_CREDIT, true), [$sT]);
+    $register($definition($cX1, DocumentHelper::FAMILY_CREDIT), [$sX]);
+    $register($definition($cX2, DocumentHelper::FAMILY_CREDIT), [$sX]);
+    $register($definition($cF, DocumentHelper::FAMILY_CREDIT), null);
+    $register($definition($cM, DocumentHelper::FAMILY_CREDIT), [$sM2, $sM1, $sM1, ' ']);
+    $register($definition($cS, DocumentHelper::FAMILY_CREDIT), [$sS]);
+    $register($definition($cW, DocumentHelper::FAMILY_CREDIT), [$sW]);
+    $register($definition($cV, DocumentHelper::FAMILY_CREDIT), [$sV]);
+
+    // The fluent route a provider is told to use.
+    $declared[$cD2] = '';
+
+    try {
+        $fluent = $registry->type($cD2)
+            ->family(DocumentHelper::FAMILY_CREDIT)
+            ->pool(DocumentHelper::POOL_CREDIT)
+            ->movement('none')
+            ->requiresOriginal('required')
+            ->stockEffect(DocumentHelper::STOCK_EFFECT_NONE)
+            ->ordering($afterShopTypes)
+            ->corrects($sD)
+            ->register($provider, '1.0.0');
+    } catch (\Throwable $e) {
+        $declared[$cD2] = $e->getMessage();
+        $fluent = $registry->register(definition: $definition($cD2, DocumentHelper::FAMILY_CREDIT), provider: $provider, providerVersion: '1.0.0');
+    }
+
+    $record('typeIds', $fluent->id ?? 0, 'type ' . $cD2);
+    $state['types'][] = $cD2;
+
+    // Two types of the merchant's own: no provider registered them, so no
+    // provider's sync reaches them. The credit one corrects sF.
+    foreach ([[$mS, DocumentHelper::FAMILY_SALES, ''], [$mC, DocumentHelper::FAMILY_CREDIT, $sF]] as [$alias, $family, $corrects]) {
+        $row = (object) [
+            'alias' => $alias, 'family' => $family, 'quantity_pool' => $family, 'shows_prices' => 1,
+            'movement_mode' => 'none', 'corrects' => $corrects, 'requires_buyer_tax_id' => 0, 'stock_effect' => DocumentHelper::STOCK_EFFECT_NONE,
+            'default_layout' => '', 'icon' => '', 'color' => '', 'ordering' => $afterShopTypes, 'state' => 1, 'is_core' => 0,
+            'provider' => '', 'provider_version' => '', 'created' => gmdate('Y-m-d H:i:s'),
+        ];
+
+        try {
+            $db->insertObject('#__alfa_document_types', $row, 'id');
+        } catch (\Throwable $e) {
+            // Before this unit's column existed: the row without it.
+            unset($row->corrects);
+            $db->insertObject('#__alfa_document_types', $row, 'id');
+        }
+
+        $record('merchantTypes', $row->id ?? 0, 'merchant type ' . $alias);
+        $state['types'][] = $alias;
+    }
+
+    // Disabled by the merchant before the registry is read: two credit types
+    // and a sales type a rule names. And a SALES type row that carries a
+    // pairing written past the registry, which refuses one: only a credit
+    // type corrects.
+    foreach ([$cX2, $cW, $sZ] as $alias) {
+        $db->setQuery("UPDATE `{$p}alfa_document_types` SET state = 0 WHERE alias = " . $db->quote($alias))->execute();
+    }
+
+    $strayPairing = $try(static fn () => $db->setQuery(
+        "UPDATE `{$p}alfa_document_types` SET corrects = " . $db->quote($sN) . ' WHERE alias = ' . $db->quote($sM1)
+    )->execute());
+
+    // ══ [DP2] the registry refuses a pairing that breaks its rule ══════════
+    $refusal = static function (array $definition) use ($registry, $provider, $db, $p): array {
+        $message = '';
+
+        try {
+            $registry->register(definition: $definition, provider: $provider, providerVersion: '1.0.0');
+        } catch (\Throwable $e) {
+            $message = $e->getMessage();
+        }
+
+        return [
+            'row'     => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_document_types` WHERE alias = " . $db->quote((string) $definition['alias']))->loadResult(),
+            'message' => $message,
+        ];
+    };
+
+    $badSales = $refusal($definition($ns . '.bad_sales', DocumentHelper::FAMILY_SALES) + ['corrects' => [$sA]]);
+    $badTarget = $refusal($definition($ns . '.bad_target', DocumentHelper::FAMILY_CREDIT) + ['corrects' => [DocumentHelper::TYPE_DELIVERY_NOTE]]);
+    $badUnknown = $refusal($definition($ns . '.bad_unknown', DocumentHelper::FAMILY_CREDIT) + ['corrects' => [$ns . '.nowhere']]);
+    $badParams = $refusal($definition($ns . '.bad_params', DocumentHelper::FAMILY_CREDIT) + ['params' => ['corrects' => [$sA]]]);
+
+    $check('[DP2] the registry refuses, and writes nothing for: a sales type that declares what it corrects, a credit type naming a type that is not a sales type or that does not exist, and a pairing hidden in params',
+        [
+            'sales_type'  => [$badSales['row'], str_contains($badSales['message'], 'only a credit type corrects')],
+            'not_sales'   => [$badTarget['row'], str_contains($badTarget['message'], "'core.delivery_note' is not one")],
+            'unknown'     => [$badUnknown['row'], str_contains($badUnknown['message'], "'{$ns}.nowhere' is not one")],
+            'in_params'   => [$badParams['row'], str_contains($badParams['message'], "semantics never live in params ('corrects'")],
+        ],
+        ['sales_type' => [0, true], 'not_sales' => [0, true], 'unknown' => [0, true], 'in_params' => [0, true]]);
+
+    // ══ [DP1] a declared pairing is stored and read back ═══════════════════
+    $stored = static fn (string $alias) => $db->setQuery("SELECT corrects FROM `{$p}alfa_document_types` WHERE alias = " . $db->quote($alias))->loadResult();
+    $storedNow = static fn (string $alias) => $try(static fn () => $stored($alias));
+
+    $check('[DP1] ★ a provider\'s declared pairing is stored on the credit type, by the array route and by the fluent ->corrects(), once and sorted, and DocumentHelper reads it back',
+        [
+            'taken'    => array_filter($declared, static fn (string $error): bool => $error !== ''),
+            'stored'   => $try(static fn (): array => [$stored($cA), $stored($cD1), $stored($cD2), $stored($cM), $stored($cF), $stored($sA)]),
+            'read'     => $try(static fn (): array => [DocumentHelper::correctedTypes($cA), DocumentHelper::correctedTypes($cM), DocumentHelper::correctedTypes($sA)]),
+        ],
+        [
+            'taken'    => [],
+            'stored'   => [$sA, $sD, $sD, $sM1 . ',' . $sM2, '', ''],
+            'read'     => [[$sA], [$sM1, $sM2], []],
+        ]);
+
+    // ══ [T0] the fixture types sort after every shop type ══════════════════
+    $position = array_flip(array_keys(DocumentHelper::typeRows()));
+    $runTypes = $state['types'];
+
+    $check('[T0] while this run is on, every type it registers sorts after every type the shop has, the first credit and sales types are the shop\'s, and no alias of the run carries the name of a shop type',
+        [
+            'non_vacuous' => [\count($runTypes), \in_array(DocumentHelper::POOL_CREDIT, $shopTypes, true), \in_array(DocumentHelper::POOL_SALES, $shopTypes, true)],
+            'after_shop'  => min(PHP_INT_MAX, ...array_map(static fn (string $alias): int => $position[$alias] ?? -1, $runTypes))
+                > max(-1, ...array_map(static fn (string $alias): int => $position[$alias] ?? -1, array_keys($shopTypes))),
+            'first'       => [\in_array(DocumentHelper::creditTypes()[0] ?? '', $runTypes, true), \in_array(DocumentHelper::salesTypes()[0] ?? '', $runTypes, true)],
+            'named'       => array_values(array_filter($runTypes, static fn (string $alias): bool => array_filter(
+                array_keys($shopTypes),
+                static fn (string $shop): bool => str_contains($alias, str_replace('core.', '', $shop)),
+            ) !== [])),
+        ],
+        ['non_vacuous' => [27, true, true], 'after_shop' => true, 'first' => [false, false], 'named' => []]);
+
+    if (!DocumentHelper::isIssuerEnabled()) {
+        $skipped('[DP3]-[DP24]', 'documents_issuer is not com_alfa on this site');
+
+        throw new \RuntimeException('skip');
+    }
+
+    // ══ [DP3] the built-in pairing ══════════════════════════════════════════
+    $install = (string) file_get_contents(JPATH_ADMINISTRATOR . '/components/com_alfa/sql/install.mysql.utf8.sql');
+
+    $check('[DP3] ★ the built-in pairing: the install data gives the credit invoice the invoice and the credit receipt the retail receipt, the live registry holds the same, and the pairing answers each built-in sales type with its own credit type',
+        [
+            'install' => [
+                (bool) preg_match('/`movement_mode`[^\n]*\n\s*`corrects` varchar\(1000\) NOT NULL DEFAULT \'\'/', $install),
+                // Re-authored 2026-10-09 (UNINSTALL-KEEP): the seed rows are SELECTs of a
+                // guarded INSERT ... SELECT now, each with its id, no longer VALUES tuples.
+                (bool) preg_match("/SELECT \d+, 'core\.credit_invoice',[^\n]*'core\.invoice',/", $install),
+                (bool) preg_match("/SELECT \d+, 'core\.credit_receipt',[^\n]*'core\.retail_receipt',/", $install),
+            ],
+            'live'    => $try(static fn (): array => [
+                $stored(DocumentHelper::TYPE_CREDIT_INVOICE),
+                $stored(DocumentHelper::TYPE_CREDIT_RECEIPT),
+                $stored(DocumentHelper::TYPE_INVOICE),
+                $stored(DocumentHelper::TYPE_RETAIL_RECEIPT),
+            ]),
+            'paired'  => $try(static fn (): array => [
+                DocumentHelper::pairedCreditType(DocumentHelper::TYPE_INVOICE)->alias,
+                DocumentHelper::pairedCreditType(DocumentHelper::TYPE_RETAIL_RECEIPT)->alias,
+                DocumentHelper::pairedCreditType(DocumentHelper::TYPE_DELIVERY_NOTE)->paired,
+            ]),
+        ],
+        [
+            'install' => [true, true, true],
+            'live'    => [DocumentHelper::TYPE_INVOICE, DocumentHelper::TYPE_RETAIL_RECEIPT, '', ''],
+            'paired'  => [DocumentHelper::TYPE_CREDIT_INVOICE, DocumentHelper::TYPE_CREDIT_RECEIPT, []],
+        ]);
+
+    // ══ the fixture shop: an identity, series, orders ═══════════════════════
+    // The orders' line is a product of the run's own, made from nothing the shop holds: unpublished and tracking no
+    // stock, so no storefront lists it and no line of the run reaches a shop product.
+    $itemId = OwnProduct::make(db: $db, tag: 'cpr' . bin2hex(random_bytes(4)), columns: ['state' => 0]);
+    // The orders stand in a quiet status of the run's own (tests/harness/OwnStatuses.php), in the run's status tables,
+    // never in one of the shop's.
+    $quietStatus = OwnStatuses::make($db, 'credit-pairing quiet');
+
+    if ($superId <= 0 || $itemId <= 0 || $quietStatus <= 0) {
+        $skipped('[DP4]-[DP24]', 'this install lacks a Super User, an item or a status that issues nothing');
+
+        throw new \RuntimeException('skip');
+    }
+
+    $super = $container->get(UserFactoryInterface::class)->loadUserById($superId);
+    $app->loadIdentity($super);
+    $language = DocumentHelper::defaultLanguageTag();
+
+    /** A series of this run: the default of a fixture type, or a non-default one of a core type. */
+    $makeSeries = static function (string $docType, string $tag, bool $default) use ($db, $run, &$seriesCodes, $record): int {
+        $code = 'DP' . $tag . strtoupper($run);
+        $seriesCodes[] = $code;
+        $row = (object) [
+            'doc_type' => $docType, 'code' => $code, 'title' => 'credit pairing fixture ' . $run,
+            'prefix' => $code . '-', 'padding' => 4, 'next_number' => 1, 'year_scoped' => 0,
+            'current_year' => null, 'seller_name' => 'Credit Pairing Fixture Seller', 'is_default' => $default ? 1 : 0,
+            'state' => 1, 'created' => gmdate('Y-m-d H:i:s'), 'created_by' => 0, 'modified_by' => 0,
+        ];
+        $db->insertObject('#__alfa_document_series', $row, 'id');
+
+        return $record('series', $row->id ?? 0, 'series ' . $code);
+    };
+
+    $series = [];
+
+    // cS and cW have no series: cS's correction finds none, cW's is refused first.
+    foreach ([
+        $sA => 'SA', $sN => 'SN', $sD => 'SD', $sT => 'ST', $sS => 'SS', $sW => 'SW', $sY => 'SY',
+        $cA => 'CA', $cD1 => 'CD', $cD2 => 'CE', $cT => 'CT',
+    ] as $alias => $tag) {
+        $series[$alias] = $makeSeries($alias, $tag, true);
+    }
+
+    $series[DocumentHelper::TYPE_INVOICE] = $makeSeries(DocumentHelper::TYPE_INVOICE, 'IN', false);
+    $series[DocumentHelper::TYPE_RETAIL_RECEIPT] = $makeSeries(DocumentHelper::TYPE_RETAIL_RECEIPT, 'RR', false);
+
+    /** A disposable order with one line, at its arm's address; a customer account makes it a known buyer's. */
+    $makeOrder = static function (string $arm, float $qty, int $userId = 0)
+    use ($itemId, $quietStatus, $run, $record, $addressOf): array {
+        $address = $addressOf[$arm] ?? throw new \RuntimeException("no address was made for the order of arm {$arm} before the seal: the run stops here.");
+        $addressId = (int) $address->id;
+
+        $created = OrderCreator::create(draft: [
+            'id_user'             => $userId,
+            'customer_name'       => (string) $address->name,
+            'customer_email'      => (string) $address->email,
+            'customer_is_guest'   => $userId > 0 ? 0 : 1,
+            'id_order_status'     => $quietStatus,
+            'id_address_delivery' => $addressId,
+            'id_address_invoice'  => $addressId,
+            'source'              => 'admin',
+            'created_by'          => 0,
+            'actor_name'          => 'Credit pairing suite',
+            'deduct_stock'        => false,
+            'lines'               => [[
+                'id_item'              => $itemId,
+                'quantity'             => $qty,
+                'name'                 => json_encode(['en_gb' => "Credit Pairing {$arm}"], JSON_UNESCAPED_UNICODE),
+                'sku'                  => 'DCP-' . strtoupper($arm) . '-' . $run,
+                'unit_price_tax_excl'  => 10.00,
+                'unit_price_tax_incl'  => 12.40,
+                'total_price_tax_excl' => 10.00 * $qty,
+                'total_price_tax_incl' => 12.40 * $qty,
+                'tax_rate'             => 24.0,
+            ]],
+        ]);
+
+        $orderId = $record('orders', $created->orderId ?? 0, 'order ' . $arm);
+        $lineId = (int) ($created->lineIds[0] ?? 0);
+
+        if ($lineId <= 0) {
+            throw new \RuntimeException("fixture order {$arm} has no line: the run stops here.");
+        }
+
+        return [$orderId, $lineId];
+    };
+
+    /** Issue a sales document of a type on a series of this run, for some units. */
+    $issueSales = static function (int $orderId, int $lineId, float $qty, string $docType, int $seriesId)
+    use ($language, $record): object {
+        $document = DocumentIssuer::issue([
+            'doc_type'   => $docType,
+            'id_order'   => $orderId,
+            'id_series'  => $seriesId,
+            'language'   => $language,
+            'buyer_name' => 'Credit Pairing Buyer',
+            'lines'      => DocumentDraft::lines(
+                orderId:     $orderId,
+                docType:     $docType,
+                picks:       [$lineId => ['selected' => 1, 'quantity' => $qty]],
+                chargePicks: ['shipping' => [], 'fees' => [], 'rules' => []],
+                correctsId:  0,
+                language:    $language,
+            ),
+        ], true, false);
+        $record('documents', $document->id ?? 0, 'document of ' . $docType);
+
+        return $document;
+    };
+
+    /** Edit the order line's quantity, as an ordinary order save would; one line of this run only. */
+    $setQuantity = static function (int $lineId, float $qty) use ($db, $p): void {
+        if ($lineId <= 0) {
+            throw new \RuntimeException('no order line to edit: the run stops here.');
+        }
+
+        $db->setQuery(
+            "UPDATE `{$p}alfa_order_items` SET quantity = {$qty}, total_price_tax_excl = " . (10.00 * $qty)
+            . ', total_price_tax_incl = ' . (12.40 * $qty) . ' WHERE id = ' . $lineId
+        )->execute();
+    };
+
+    /**
+     * The counters a misdirected correction could move, as this process
+     * sees them: the default series of every shop type, and every series
+     * of this run (all in this process's copy of the series).
+     */
+    $watched = array_values(array_unique(array_merge($state['series'], array_filter(array_map(
+        static fn (string $alias): int => (int) DocumentHelper::defaultSeriesId($alias),
+        array_keys($shopTypes),
+    )))));
+    $counters = static fn (): array => array_map('intval', $db->setQuery(
+        "SELECT id, next_number FROM `{$p}alfa_document_series` WHERE id IN (" . implode(',', $watched) . ') ORDER BY id'
+    )->loadAssocList('id', 'next_number') ?: []);
+
+    $docCount = static fn (int $orderId): int => (int) $db->setQuery(
+        "SELECT COUNT(*) FROM `{$p}alfa_documents` WHERE id_order = " . $orderId
+    )->loadResult();
+
+    /** The type a proposal would issue: its draft's, or the one a missing series names. */
+    $typeOf = static fn (object $proposal): string => (string) ($proposal->draft['doc_type'] ?? ($proposal->doc_type ?? ''));
+
+    /** A credit for one unit of a document of the order, proposed after the line went from 2 to 1. */
+    $creditCase = static function (string $arm, string $docType, int $seriesId) use ($makeOrder, $issueSales, $setQuantity): array {
+        [$orderId, $lineId] = $makeOrder($arm, 2);
+        $document = $issueSales($orderId, $lineId, 2, $docType, $seriesId);
+        $setQuantity($lineId, 1);
+
+        return [$orderId, $lineId, $document];
+    };
+
+    // ══ [DP4] a retail receipt is corrected by the credit receipt ══════════
+    [$orderR, , $receiptR] = $creditCase('rr', DocumentHelper::TYPE_RETAIL_RECEIPT, $series[DocumentHelper::TYPE_RETAIL_RECEIPT]);
+    $proposalR = IncrementalCorrection::propose($orderR, (int) $receiptR->id, $super);
+    $receiptSeries = DocumentHelper::defaultSeriesId(DocumentHelper::TYPE_CREDIT_RECEIPT);
+
+    $check('[DP4] ★ a retail receipt is corrected by the CREDIT RECEIPT — previewed on its own series where the shop has one, refused for want of one where it has none — never by the credit invoice',
+        ['type' => $typeOf($proposalR), 'answer' => [$proposalR->available, $proposalR->reason]],
+        [
+            'type'   => DocumentHelper::TYPE_CREDIT_RECEIPT,
+            'answer' => $receiptSeries === null ? [false, 'no_series'] : [true, ''],
+        ]);
+
+    // ══ [DP5] an invoice is corrected by the credit invoice ═════════════════
+    [$orderI, , $invoiceI] = $creditCase('in', DocumentHelper::TYPE_INVOICE, $series[DocumentHelper::TYPE_INVOICE]);
+    $proposalI = IncrementalCorrection::propose($orderI, (int) $invoiceI->id, $super);
+    $invoiceSeries = DocumentHelper::defaultSeriesId(DocumentHelper::TYPE_CREDIT_INVOICE);
+
+    $check('[DP5] an invoice is corrected by the CREDIT INVOICE, on its own series',
+        ['type' => $typeOf($proposalI), 'answer' => [$proposalI->available, $proposalI->reason]],
+        [
+            'type'   => DocumentHelper::TYPE_CREDIT_INVOICE,
+            'answer' => $invoiceSeries === null ? [false, 'no_series'] : [true, ''],
+        ]);
+
+    // ══ [DP6] a fixture pairing is followed, and issued on its own series ══
+    [$orderA, , $saleA] = $creditCase('a', $sA, $series[$sA]);
+    $proposalA = IncrementalCorrection::propose($orderA, (int) $saleA->id, $super);
+
+    // [DP15]'s screen is read while this proposal is still to be issued.
+    $factory = $app->bootComponent('com_alfa')->getMVCFactory();
+    $app->getSession()->set('session.counter', 2);
+
+    $render = static function (string $viewName, string $layout, array $query, ?object $model = null) use ($app, $factory): string {
+        foreach ($query as $key => $value) {
+            $app->getInput()->set($key, $value);
+        }
+
+        $app->getMessageQueue(true);
+        $app->getDocument()->setToolbar(
+            'toolbar',
+            Factory::getContainer()->get(\Joomla\CMS\Toolbar\ToolbarFactoryInterface::class)->createToolbar('toolbar'),
+        );
+
+        $view = $factory->createView($viewName, 'Administrator', 'Html', ['base_path' => JPATH_COMPONENT_ADMINISTRATOR]);
+        $view->setModel($model ?? $factory->createModel($viewName, 'Administrator', ['ignore_request' => true]), true);
+        $view->setDocument($app->getDocument());
+        $view->setLayout($layout);
+
+        $html = '';
+        $level = ob_get_level();
+        ob_start();
+
+        try {
+            $view->display();
+            $html = (string) ob_get_contents();
+        } catch (\Throwable $e) {
+            $html = '!!RAISED ' . $e::class . ': ' . $e->getMessage() . '!!';
+        } finally {
+            while (ob_get_level() > $level) {
+                ob_end_clean();
+            }
+
+            foreach (array_keys($query) as $key) {
+                $app->getInput()->set($key, null);
+            }
+        }
+
+        return $html;
+    };
+
+    $xpathOf = static function (string $html): \DOMXPath {
+        $page = new \DOMDocument();
+        $page->loadHTML('<?xml encoding="utf-8" ?>' . $html, LIBXML_NOERROR | LIBXML_NOWARNING);
+
+        return new \DOMXPath($page);
+    };
+
+    $screenA = $render('Order', 'edit_correction', ['id_order' => $orderA, 'id_source' => (int) $saleA->id]);
+
+    $countersA = $counters();
+    $issuedA = null;
+
+    // Issued only on this run's own type and series: a proposal on any other
+    // type would draw a number from a shop series.
+    if (($proposalA->draft['doc_type'] ?? '') === $cA && (int) ($proposalA->draft['id_series'] ?? 0) === $series[$cA]) {
+        $issuedA = IncrementalCorrection::issue($orderA, (int) $saleA->id, (string) $proposalA->fingerprint, $super)->issued;
+
+        if ((int) ($issuedA->id ?? 0) > 0) {
+            $record('documents', $issuedA->id, 'credit of ' . $cA);
+        }
+    }
+
+    $movedA = [];
+
+    foreach ($counters() as $seriesId => $next) {
+        if ($next !== ($countersA[$seriesId] ?? $next)) {
+            $movedA[] = (int) $seriesId;
+        }
+    }
+
+    $check('[DP6] ★ a document of a sales type paired with one credit type is corrected by THAT type, on that type\'s own series, and issuing it moves that series\' counter alone',
+        [
+            'proposed' => [$typeOf($proposalA), $proposalA->available, (int) ($proposalA->draft['id_series'] ?? 0)],
+            'issued'   => $issuedA === null ? null : [(string) $issuedA->doc_type, (int) $issuedA->id_series, (int) $issuedA->id_corrects, $minor($issuedA->total_tax_incl)],
+            'counters' => $issuedA === null ? null : $movedA,
+        ],
+        [
+            'proposed' => [$cA, true, $series[$cA]],
+            'issued'   => [$cA, $series[$cA], (int) $saleA->id, 1240],
+            'counters' => [$series[$cA]],
+        ]);
+
+    // ══ [DP7] a sales type no credit type corrects: refused by name ════════
+    [$orderN, , $saleN] = $creditCase('n', $sN, $series[$sN]);
+    $countersN = $counters();
+    $docsN = $docCount($orderN);
+    $proposalN = IncrementalCorrection::propose($orderN, (int) $saleN->id, $super);
+    // The confirmation path too. It is confirmed with no fingerprint: it
+    // re-derives the proposal and must refuse for the pairing before any
+    // number is drawn, while a proposal that were available could only be
+    // refused as changed, never issued onto a shop series.
+    $issueN = IncrementalCorrection::issue($orderN, (int) $saleN->id, '', $super);
+    $nameN = "Order #{$orderN}, document {$saleN->number_formatted} (Sales N)";
+
+    $check('[DP7] ★ a document of a sales type that no credit type corrects is REFUSED by name — the order, the document and its type — before anything is drafted: the confirmation issues nothing and no series counter moves',
+        [
+            'proposal' => [$proposalN->available, $proposalN->reason, $proposalN->detail, $proposalN->draft, $proposalN->fingerprint],
+            'issue'    => [$issueN->issued, $issueN->proposal->reason],
+            'numbered' => [$counters() === $countersN, $docCount($orderN) - $docsN],
+            'sentence' => Text::_('COM_ALFA_CORRECTION_REASON_NO_CREDIT_TYPE') !== 'COM_ALFA_CORRECTION_REASON_NO_CREDIT_TYPE',
+        ],
+        [
+            'proposal' => [false, 'no_credit_type', $nameN, null, ''],
+            'issue'    => [null, 'no_credit_type'],
+            'numbered' => [true, 0],
+            'sentence' => true,
+        ]);
+
+    // ══ [DP8] two credit types paired with one sales type: refused ═════════
+    [$orderD, , $saleD] = $creditCase('d', $sD, $series[$sD]);
+    $countersD = $counters();
+    $proposalD = IncrementalCorrection::propose($orderD, (int) $saleD->id, $super);
+    $issueD = IncrementalCorrection::issue($orderD, (int) $saleD->id, '', $super);
+
+    $check('[DP8] ★ a document of a sales type that TWO credit types correct is refused by name, naming both, and nothing is numbered — neither is taken because it comes first',
+        [
+            'proposal' => [$proposalD->available, $proposalD->reason, $proposalD->detail],
+            'issue'    => [$issueD->issued, $issueD->proposal->reason],
+            'numbered' => $counters() === $countersD,
+            'paired'   => $try(static fn (): array => (array) DocumentHelper::pairedCreditType($sD)),
+        ],
+        [
+            'proposal' => [false, 'credit_type_ambiguous', "Order #{$orderD}, document {$saleD->number_formatted} (Sales D). Credit types set to correct it: Credit D1, Credit D2"],
+            'issue'    => [null, 'credit_type_ambiguous'],
+            'numbered' => true,
+            'paired'   => ['alias' => '', 'paired' => [$cD1, $cD2], 'disabled' => []],
+        ]);
+
+    // ══ [DP9] a disabled credit type corrects nothing ══════════════════════
+    $check('[DP9] a credit type the merchant disabled corrects nothing: the one enabled type paired with the sales type answers alone; and a sales type row carrying a pairing corrects nothing either',
+        [
+            'disabled' => $try(static fn (): array => (array) DocumentHelper::pairedCreditType($sX)),
+            'stray'    => [$strayPairing === true, $try(static fn (): array => (array) DocumentHelper::pairedCreditType($sN))],
+        ],
+        [
+            'disabled' => ['alias' => $cX1, 'paired' => [$cX1], 'disabled' => [$cX2]],
+            'stray'    => [true, ['alias' => '', 'paired' => [], 'disabled' => []]],
+        ]);
+
+    // ══ [DP10] w15: the frozen buyer lacks the tax number the type needs ═══
+    [$orderT, , $saleT] = $creditCase('t', $sT, $series[$sT]);
+    $proposalT = IncrementalCorrection::propose($orderT, (int) $saleT->id, $super);
+
+    $check('[DP10] (pin) a credit type that needs a buyer tax number the corrected document did not freeze is refused as before: the buyer is corrected by Void & Replace first',
+        [$proposalT->available, $proposalT->reason, $proposalT->detail],
+        [false, IncrementalCorrection::REASON_BUYER_INSUFFICIENT, 'Missing: Tax/VAT number']);
+
+    // ══ [DP19] the only paired credit type is disabled: named ═════════════
+    [$orderW, , $saleW] = $creditCase('w', $sW, $series[$sW]);
+    $countersW = $counters();
+    $proposalW = IncrementalCorrection::propose($orderW, (int) $saleW->id, $super);
+    $issueW = IncrementalCorrection::issue($orderW, (int) $saleW->id, '', $super);
+
+    $check('[DP19] ★ a document whose type is corrected only by a credit type the merchant disabled is refused with that cause: the sentence says the type is disabled and the detail names it — not "none is set" — and nothing is numbered',
+        [
+            'proposal' => [$proposalW->available, $proposalW->reason, $proposalW->detail],
+            'issue'    => [$issueW->issued, $issueW->proposal->reason],
+            'numbered' => $counters() === $countersW,
+            'sentence' => str_contains(Text::_('COM_ALFA_CORRECTION_REASON_CREDIT_TYPE_DISABLED'), 'is disabled'),
+        ],
+        [
+            'proposal' => [false, 'credit_type_disabled', "Order #{$orderW}, document {$saleW->number_formatted} (Sales W). Set to correct it, but disabled: Credit W"],
+            'issue'    => [null, 'credit_type_disabled'],
+            'numbered' => true,
+            'sentence' => true,
+        ]);
+
+    // ══ [DP20] no default series: the type named by its label ═════════════
+    [$orderS, , $saleS] = $creditCase('s', $sS, $series[$sS]);
+    $countersS = $counters();
+    $proposalS = IncrementalCorrection::propose($orderS, (int) $saleS->id, $super);
+
+    $check('[DP20] ★ a correction whose type has no published default series is refused naming the type by its label, never its alias, and the sentence says to create or publish a series for it; nothing is numbered',
+        [
+            'proposal' => [$proposalS->available, $proposalS->reason, $proposalS->detail, $proposalS->doc_type ?? null],
+            'numbered' => $counters() === $countersS,
+            'sentence' => [
+                str_contains(Text::_('COM_ALFA_CORRECTION_REASON_NO_SERIES'), 'Create a numbering series for it'),
+                str_contains(Text::_('COM_ALFA_CORRECTION_REASON_NO_SERIES'), 'Document Series'),
+            ],
+        ],
+        [
+            'proposal' => [false, 'no_series', 'Document type: Credit S', $cS],
+            'numbered' => true,
+            'sentence' => [true, true],
+        ]);
+
+    // ══ [DP21] the modal's strategy row says the refusal ══════════════════
+    $strategyRow = static function (int $orderId, int $sourceId) use ($render, $xpathOf): ?string {
+        $row = $xpathOf($render('Order', 'edit_correction', ['id_order' => $orderId, 'id_source' => $sourceId]))
+            ->query('//tr[@data-strategy="incremental"]')->item(0);
+
+        return $row === null ? null : trim((string) preg_replace('/\s+/', ' ', $row->textContent));
+    };
+    $available = Text::_('COM_ALFA_STRATEGY_AVAILABLE');
+    $rows = [
+        'no_credit_type'        => $strategyRow($orderN, (int) $saleN->id),
+        'credit_type_ambiguous' => $strategyRow($orderD, (int) $saleD->id),
+        'credit_type_disabled'  => $strategyRow($orderW, (int) $saleW->id),
+        'no_series'             => $strategyRow($orderS, (int) $saleS->id),
+    ];
+
+    $check('[DP21] ★ under a refusal of the type or its series, the correction modal\'s "Correct the difference" row says why, in the refusal\'s own sentence, and never "available"',
+        array_map(
+            static fn (?string $row): ?array => $row === null ? null : [str_contains($row, $available)],
+            $rows,
+        ) + ['sentences' => array_map(
+            static fn (string $reason, ?string $row): bool => $row !== null
+                && str_contains($row, trim((string) preg_replace('/\s+/', ' ', Text::_('COM_ALFA_CORRECTION_REASON_' . strtoupper($reason))))),
+            array_keys($rows),
+            $rows,
+        )],
+        [
+            'no_credit_type' => [false], 'credit_type_ambiguous' => [false], 'credit_type_disabled' => [false], 'no_series' => [false],
+            'sentences' => [true, true, true, true],
+        ]);
+
+    // ══ [DP22] an added amount on a sales type the merchant disabled ═══════
+    [$orderY, $lineY] = $makeOrder('y', 1);
+    $saleY = $issueSales($orderY, $lineY, 1, $sY, $series[$sY]);
+    $setQuantity($lineY, 2);
+    // Disabled after its document was issued; this request reads the row as
+    // the next request will (the registry is read once per request).
+    $db->setQuery("UPDATE `{$p}alfa_document_types` SET state = 0 WHERE alias = " . $db->quote($sY))->execute();
+    DocumentHelper::typeRow($sY)->state = 0;
+    $countersY = $counters();
+    $proposalY = IncrementalCorrection::propose($orderY, 0, $super);
+
+    $check('[DP22] ★ an added amount on an order whose sales type was disabled after its document was issued is refused by name — the order and the type — not in the issuer\'s words, and nothing is numbered',
+        [
+            'proposal' => [$proposalY->available, $proposalY->direction, $proposalY->reason, $proposalY->detail],
+            'jargon'   => str_contains((string) $proposalY->detail, 'DocumentIssuer'),
+            'numbered' => [$counters() === $countersY, $docCount($orderY)],
+        ],
+        [
+            'proposal' => [false, IncrementalCorrection::DIRECTION_POSITIVE, 'sales_type_disabled', "Order #{$orderY}: Sales Y"],
+            'jargon'   => false,
+            'numbered' => [true, 1],
+        ]);
+
+    // ══ [DP11]/[DP12] an order with no sales document, by buyer ════════════
+    // 2026-10-05 (DOC-CORRECTS fix pass, owner decision R2): "the type the
+    // shop's own automatic-issue rules choose for that order (receipt or
+    // invoice, by buyer)" is the rules of EVERY published status applied to
+    // the order's buyer: one type is taken; none, or two that disagree, is
+    // refused by name. The build's arms read the rules of the order's current
+    // status on unpublished statuses; they are re-authored here. A buyer is a
+    // guest, a consumer (an account in Registered) or a business buyer (an
+    // account in Registered and Author, Author being the business group of
+    // these rules). The rules exist only inside a transaction rolled back.
+    // The two buyers are made with the run's other real rows, before the seal.
+    [$orderGuest, ] = $makeOrder('guest', 1);
+    [$orderConsumer, ] = $makeOrder('consumer', 1, $consumerId);
+    [$orderBusiness, ] = $makeOrder('business', 1, $businessId);
+    // The order's only sales document is voided: it does not set the type.
+    [$orderVoided, $lineVoided] = $makeOrder('voided', 1);
+    $voided = $issueSales($orderVoided, $lineVoided, 1, $sA, $series[$sA]);
+    DocumentIssuer::void(documentId: (int) $voided->id, reason: 'credit pairing suite ' . $run . ': the only sales document is voided', actorId: $superId);
+
+    $receipt = DocumentHelper::TYPE_RETAIL_RECEIPT;
+    $invoice = DocumentHelper::TYPE_INVOICE;
+    $byBuyer = [
+        ['usergroups' => [(string) $business], 'series' => $invoice],
+        ['usergroups' => [], 'series' => $receipt],
+    ];
+    $shopRules = static fn (): array => array_map(
+        static fn (array $row): string => (string) $row['rules'],
+        $oracle->setQuery(
+            "SELECT id, COALESCE(issues_doc_rules, '') AS rules FROM `{$p}alfa_orders_statuses` WHERE state = 1 ORDER BY id"
+        )->loadAssocList('id') ?: [],
+    );
+    /** What a proposal answers: the type it would issue when it is not refused for its type, else the refusal. */
+    $answer = static function (int $orderId) use ($super, $typeOf): array {
+        $proposal = IncrementalCorrection::propose($orderId, 0, $super);
+
+        return \in_array($proposal->reason, ['', 'no_series'], true)
+            ? [$proposal->direction, $typeOf($proposal)]
+            : [$proposal->direction, $proposal->reason, $proposal->detail];
+    };
+    $rulesBefore = $shopRules();
+    $answers = [];
+    $db->transactionStart();
+
+    try {
+        // Every published status the run laid issues nothing, inside this
+        // transaction only; the statuses of this run carry the rules.
+        OwnRows::update($db, 'alfa_orders_statuses', ['issues_doc_rules' => null], ['state' => 1]);
+        $check('[SH1] every published status of the run\'s tables issues nothing, inside this transaction', (int) $db->setQuery(
+            "SELECT COUNT(*) FROM `#__alfa_orders_statuses` WHERE state = 1 AND COALESCE(issues_doc_rules, '') <> ''",
+        )->loadResult(), 0);
+        // A status of the run's own (OwnStatuses), in the run's tables, issuing by the rules given; these are written
+        // inside the transaction and go with it.
+        $publish = static fn (?array $rules, int $published = 1): int => OwnStatuses::make($db, 'credit-pairing rules ' . $run, [
+            'issues_doc_rules' => $rules === null ? null : (string) json_encode($rules), 'state' => $published, 'stock_operation' => 1,
+        ]);
+        $setRules = static function (int $statusId, ?array $rules) use ($db): void {
+            if ($statusId <= 0) {
+                throw new \RuntimeException('no status of this run to set rules on: the run stops here.');
+            }
+
+            OwnRows::update($db, 'alfa_orders_statuses', ['issues_doc_rules' => $rules === null ? null : (string) json_encode($rules)], ['id' => $statusId]);
+        };
+
+        $first = $publish($byBuyer);
+        $second = $publish(null);
+        // An unpublished status is never entered: its rules choose nothing.
+        $publish([['usergroups' => [], 'series' => $invoice]], 0);
+        $answers['A'] = [
+            'guest'    => $answer($orderGuest),
+            'consumer' => $answer($orderConsumer),
+            'business' => $answer($orderBusiness),
+            'voided'   => $answer($orderVoided),
+        ];
+
+        // A second status issues an invoice to every account in Registered.
+        $setRules($second, [['usergroups' => [(string) $registered], 'series' => $invoice]]);
+        $answers['B'] = [
+            'guest'    => $answer($orderGuest),
+            'consumer' => $answer($orderConsumer),
+            'business' => $answer($orderBusiness),
+        ];
+
+        $setRules($first, null);
+        $setRules($second, null);
+        $answers['none'] = ['guest' => $answer($orderGuest)];
+
+        $setRules($first, [['usergroups' => [], 'series' => $sZ]]);
+        $answers['disabled'] = ['guest' => $answer($orderGuest)];
+    } finally {
+        $db->transactionRollback();
+    }
+
+    // The statuses the run laid hold the rules they held before, read on the
+    // second connection: the changes above were rolled back.
+    $rulesAfter = $shopRules();
+    $moved = array_keys(array_filter(
+        $rulesBefore,
+        static fn (string $rules, int $id): bool => ($rulesAfter[$id] ?? null) !== $rules,
+        ARRAY_FILTER_USE_BOTH,
+    ));
+    $check('[SH1] the statuses the run laid hold the rules they held before, read on the second connection', $moved, []);
+
+    $positive = IncrementalCorrection::DIRECTION_POSITIVE;
+    $label = static fn (string $alias): string => DocumentHelper::typeLabel($alias);
+    $receiptLabel = $label($receipt);
+    $invoiceLabel = $label($invoice);
+
+    $check('[DP11] ★ an added amount on an order with NO sales document takes the type the rules of the shop\'s published statuses choose for its buyer — a guest and a consumer a retail receipt, a business buyer an invoice — and neither a voided sales document nor an unpublished status decides it; the shop\'s rules are untouched after',
+        ['answers' => $answers['A'], 'shop_rules_untouched' => $moved],
+        [
+            'answers' => [
+                'guest'    => [$positive, $receipt],
+                'consumer' => [$positive, $receipt],
+                'business' => [$positive, $invoice],
+                'voided'   => [$positive, $receipt],
+            ],
+            'shop_rules_untouched' => [],
+        ]);
+
+    $check('[DP12] ★ and is REFUSED by name when two statuses disagree for the buyer (a consumer: a receipt by one, an invoice by the other), when no status\'s rules choose a type, and when they choose a disabled type; a buyer they agree for keeps the type',
+        ['B' => $answers['B'], 'none' => $answers['none'], 'disabled' => $answers['disabled']],
+        [
+            'B'        => [
+                'guest'    => [$positive, $receipt],
+                'consumer' => [$positive, 'sales_rules_disagree', "Order #{$orderConsumer}: {$receiptLabel}, {$invoiceLabel}"],
+                'business' => [$positive, $invoice],
+            ],
+            'none'     => ['guest' => [$positive, 'no_sales_type', "Order #{$orderGuest}"]],
+            'disabled' => ['guest' => [$positive, 'sales_type_disabled', "Order #{$orderGuest}: Sales Z"]],
+        ]);
+
+    // ══ [DP13] two sales types on one order: refused ═══════════════════════
+    [$orderM, $lineM] = $makeOrder('mixed', 2);
+    $mixedA = $issueSales($orderM, $lineM, 1, $sA, $series[$sA]);
+    $mixedN = $issueSales($orderM, $lineM, 1, $sN, $series[$sN]);
+    $setQuantity($lineM, 3);
+    $proposalM = IncrementalCorrection::propose($orderM, 0, $super);
+
+    $check('[DP13] ★ an order whose sales documents are of TWO types is refused by name, both documents named — the first one found is not taken',
+        [$proposalM->available, $proposalM->direction, $proposalM->reason, $proposalM->detail],
+        [false, IncrementalCorrection::DIRECTION_POSITIVE, 'sales_type_ambiguous',
+            "Order #{$orderM}: {$mixedN->number_formatted} (Sales N); {$mixedA->number_formatted} (Sales A)"]);
+
+    // ══ [DP14] one sales type on the order: kept ═══════════════════════════
+    [$orderK, $lineK] = $makeOrder('kept', 1);
+    $issueSales($orderK, $lineK, 1, $sA, $series[$sA]);
+    $setQuantity($lineK, 2);
+    $proposalK = IncrementalCorrection::propose($orderK, 0, $super);
+
+    $check('[DP14] an order with sales documents of ONE type keeps it for the added amount, whatever the statuses\' rules would choose',
+        [$proposalK->direction, $typeOf($proposalK), $proposalK->available, $minor($proposalK->preview->totals->incl ?? 0)],
+        [IncrementalCorrection::DIRECTION_POSITIVE, $sA, true, 1240]);
+
+    // ══ [DP15] the correction screen names the type and its series ════════
+    $pathA = $xpathOf($screenA);
+    $line = $pathA->query('//p[@data-correction-type]')->item(0);
+    $screenN = $render('Order', 'edit_correction', ['id_order' => $orderN, 'id_source' => (int) $saleN->id]);
+    $pathN = $xpathOf($screenN);
+    $alert = $pathN->query('//div[contains(@class,"alert")]')->item(0);
+
+    $check('[DP15] ★ before the operator confirms, the correction screen names the type it will issue and its series; a refused correction shows the reason in words, with the order, the document and its type, and no such line',
+        [
+            'named'   => !$line instanceof \DOMElement ? null : [
+                $line->getAttribute('data-correction-type'),
+                $line->getElementsByTagName('strong')->item(0)?->textContent,
+                str_contains($line->textContent, 'DPCA' . strtoupper($run) . ' (credit pairing fixture ' . $run . ')'),
+            ],
+            'refused' => $alert === null ? null : [
+                str_contains(preg_replace('/\s+/', ' ', $alert->textContent), Text::_('COM_ALFA_CORRECTION_REASON_NO_CREDIT_TYPE')),
+                str_contains($alert->textContent, $nameN),
+            ],
+            'no_line' => $pathN->query('//p[@data-correction-type]')->length,
+        ],
+        [
+            'named'   => [$cA, 'Credit A', true],
+            'refused' => [true, true],
+            'no_line' => 0,
+        ]);
+
+    // ══ [DP16] the form of a type of the merchant's own ════════════════════
+    // 2026-10-05 (DOC-CORRECTS fix pass, owner decision on open point 5): a
+    // type a provider registered corrects what its provider declares; only a
+    // type of the merchant's own is edited on the form. The build's arms
+    // edited a provider's type; they edit the merchant's here, and [DP23]
+    // holds the provider's.
+    $typeId = static fn (string $alias): int => (int) $db->setQuery(
+        "SELECT id FROM `{$p}alfa_document_types` WHERE alias = " . $db->quote($alias)
+    )->loadResult();
+    $formOf = static function (string $alias) use ($factory, $typeId, $render): string {
+        $model = $factory->createModel('Documenttype', 'Administrator', ['ignore_request' => true]);
+        $model->setState('documenttype.id', $typeId($alias));
+
+        return $render('Documenttype', 'edit', [], $model);
+    };
+    $save = static function (array $data) use ($app, $factory): array {
+        $app->getInput()->post->set('jform', $data);
+        $model = $factory->createModel('Documenttype', 'Administrator', ['ignore_request' => true]);
+        $saved = false;
+
+        try {
+            $saved = (bool) $model->save($data);
+            $error = (string) $model->getError();
+        } catch (\Throwable $e) {
+            $error = 'THROWN ' . $e->getMessage();
+        } finally {
+            $app->getInput()->post->set('jform', []);
+        }
+
+        return [$saved, $error];
+    };
+
+    $formM = $xpathOf($formOf($mC));
+    $select = $formM->query('//select[@name="jform[corrects][]"]')->item(0);
+    $emptyFirst = $formM->query('//input[@type="hidden" and @name="jform[corrects][]" and @value=""]/following::select[@name="jform[corrects][]"]')->length;
+    $options = [];
+
+    if ($select instanceof \DOMElement) {
+        foreach ($select->getElementsByTagName('option') as $option) {
+            $options[$option->getAttribute('value')] = $option->hasAttribute('selected');
+        }
+    }
+
+    $salesOptions = array_fill_keys(DocumentHelper::salesTypes(), false);
+    $salesOptions[$sF] = true;
+    $formS = $xpathOf($formOf($sA));
+
+    $check('[DP16a] ★ the form of a credit type of the merchant\'s own shows what it corrects: every sales type is offered, the paired one chosen, an empty value of the same name comes first; the form of a sales type has no such field',
+        [
+            'merchant' => [
+                $try(static fn () => $factory->createModel('Documenttype', 'Administrator', ['ignore_request' => true])->getItem($typeId($mC))->corrects),
+                $options,
+                $emptyFirst,
+            ],
+            'sales'    => $formS->query('//*[@name="jform[corrects][]"]')->length,
+        ],
+        [
+            'merchant' => [[$sF], $salesOptions, 1],
+            'sales'    => 0,
+        ]);
+
+    $idM = $typeId($mC);
+    $saveSet = $save(['id' => $idM, 'corrects' => ['', $sM2, $sF]]);
+    $afterSet = $storedNow($mC);
+    $saveOther = $save(['id' => $idM, 'icon' => 'icon-file']);
+    $afterOther = $storedNow($mC);
+    $saveEmpty = $save(['id' => $idM, 'corrects' => ['']]);
+    $afterEmpty = $storedNow($mC);
+    $saveOnSales = $save(['id' => $typeId($mS), 'corrects' => ['', $sA]]);
+    $saveBadTarget = $save(['id' => $idM, 'corrects' => ['', DocumentHelper::TYPE_DELIVERY_NOTE]]);
+    $unknown = $ns . '.nowhere<b>';
+    $saveUnknown = $save(['id' => $idM, 'corrects' => ['', $unknown]]);
+
+    $check('[DP16b] ★ the form saves the merchant\'s pairing — chosen it is stored once and sorted, a save that does not carry it keeps it, emptied it is stored as none — and refuses, in plain words naming the types and with nothing written, a pairing on a sales type and one that names a type that is not a sales type',
+        [
+            'set'        => [$saveSet, $afterSet],
+            'kept'       => [$saveOther, $afterOther],
+            'emptied'    => [$saveEmpty, $afterEmpty],
+            'on_sales'   => [$saveOnSales, $storedNow($mS)],
+            'bad_target' => [$saveBadTarget, $storedNow($mC)],
+            'unknown'    => [$saveUnknown, $storedNow($mC)],
+        ],
+        [
+            'set'        => [[true, ''], $sF . ',' . $sM2],
+            'kept'       => [[true, ''], $sF . ',' . $sM2],
+            'emptied'    => [[true, ''], ''],
+            'on_sales'   => [[false, Text::_('COM_ALFA_DOCUMENTTYPE_CORRECTS_ERROR_NOT_CREDIT')], ''],
+            'bad_target' => [[false, Text::sprintf('COM_ALFA_DOCUMENTTYPE_CORRECTS_ERROR_NOT_SALES', $label(DocumentHelper::TYPE_DELIVERY_NOTE))], ''],
+            'unknown'    => [[false, Text::sprintf('COM_ALFA_DOCUMENTTYPE_CORRECTS_ERROR_NOT_SALES', htmlspecialchars($unknown, ENT_QUOTES, 'UTF-8'))], ''],
+        ]);
+
+    // ══ [DP23] a provider's type corrects what its provider declares ═══════
+    $formV = $xpathOf($formOf($cV));
+    $declaredBlock = $formV->query('//*[@data-corrects-declared]')->item(0);
+    $savePosted = $save(['id' => $typeId($cV), 'corrects' => ['', $sU]]);
+    $afterPosted = $storedNow($cV);
+    // Changed past the provider (as an earlier package version would have
+    // left it): the next registration sets the declaration again.
+    $db->setQuery("UPDATE `{$p}alfa_document_types` SET corrects = '' WHERE alias = " . $db->quote($cV))->execute();
+    $resynced = $try(static fn () => $registry->register(
+        definition: $definition($cV, DocumentHelper::FAMILY_CREDIT) + ['corrects' => [$sV]],
+        provider: $provider,
+        providerVersion: '1.0.1',
+    )->corrects);
+    $takeover = '';
+
+    try {
+        $registry->register(definition: $definition($mC, DocumentHelper::FAMILY_CREDIT) + ['corrects' => [$sV]], provider: $provider, providerVersion: '1.0.1');
+    } catch (\Throwable $e) {
+        $takeover = $e->getMessage();
+    }
+
+    $check('[DP23] ★ a provider\'s credit type shows its pairing read-only, saying it comes from the provider; a post does not change it; a registration of the provider sets its declaration again; and no provider reaches a type of the merchant\'s own',
+        [
+            'shown'    => $declaredBlock === null ? null : [
+                str_contains($declaredBlock->textContent, 'Sales V'),
+                str_contains(preg_replace('/\s+/', ' ', $declaredBlock->textContent), Text::sprintf('COM_ALFA_DOCUMENTTYPE_CORRECTS_DECLARED', $provider)),
+            ],
+            'no_field' => $formV->query('//*[@name="jform[corrects][]"]')->length,
+            'posted'   => [$savePosted, $afterPosted],
+            'resync'   => [$resynced, $storedNow($cV)],
+            'merchant' => [str_contains($takeover, 'belongs to another owner'), $storedNow($mC)],
+        ],
+        [
+            'shown'    => [true, true],
+            'no_field' => 0,
+            'posted'   => [[true, ''], $sV],
+            'resync'   => [$sV, $sV],
+            'merchant' => [true, ''],
+        ]);
+
+    // ══ [DP24] no type is deleted while a credit type corrects it ══════════
+    $delete = static function (string $alias) use ($factory, $typeId): array {
+        $model = $factory->createModel('Documenttype', 'Administrator', ['ignore_request' => true]);
+        $pks = [$typeId($alias)];
+
+        if ($pks[0] <= 0) {
+            return [false, 'no such type'];
+        }
+
+        try {
+            return [(bool) $model->delete($pks), (string) $model->getError()];
+        } catch (\Throwable $e) {
+            return [false, 'THROWN ' . $e->getMessage()];
+        }
+    };
+    $deletePaired = $delete($sV);
+    $deleteFree = $delete($sU);
+
+    $check('[DP24] ★ a sales type a credit type is set to correct is not deleted: the refusal names that credit type, and the row stays; a type nothing corrects or references is deleted',
+        [
+            'paired' => [$deletePaired, $typeId($sV) > 0],
+            'free'   => [$deleteFree[0], $typeId($sU)],
+        ],
+        [
+            'paired' => [[false, Text::sprintf('COM_ALFA_DOCUMENTTYPE_ERROR_DELETE_PAIRED', 'Credit V')], true],
+            'free'   => [true, 0],
+        ]);
+
+    // ══ [DP18] no product code decides a type from the first of a list ════
+    $productFiles = [];
+
+    foreach ([
+        JPATH_ADMINISTRATOR . '/components/com_alfa/src', JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl',
+        JPATH_SITE . '/components/com_alfa/src',
+    ] as $root) {
+        if (!is_dir($root)) {
+            continue;
+        }
+
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS)) as $file) {
+            if ($file->getExtension() === 'php') {
+                $productFiles[] = $file->getPathname();
+            }
+        }
+    }
+
+    $firstOfList = [];
+
+    foreach ($productFiles as $file) {
+        if (preg_match('/(?:creditTypes|salesTypes)\(\)\s*\[\s*0\s*\]|\$(?:credit|sales)Types\s*\[\s*0\s*\]|->paired\s*\[\s*0\s*\]/', SourceFile::code($file))) {
+            $firstOfList[] = str_replace(JPATH_ROOT . '/', '', $file);
+        }
+    }
+
+    $incremental = SourceFile::code(JPATH_ADMINISTRATOR . '/components/com_alfa/src/Service/Document/IncrementalCorrection.php');
+
+    $check('[DP18] no product file of core takes the first credit or sales type of a list, or the first of several paired types; the correction matches no alias and asks the one pairing helper',
+        [
+            'scanned'       => \count($productFiles) > 100,
+            'first_of_list' => $firstOfList,
+            'alias_match'   => (bool) preg_match('/str_contains\(\s*\$alias/', $incremental),
+            'helper'        => str_contains($incremental, 'DocumentHelper::pairedCreditType('),
+        ],
+        [
+            'scanned'       => true,
+            'first_of_list' => [],
+            'alias_match'   => false,
+            'helper'        => true,
+        ]);
+} catch (\RuntimeException $skipping) {
+    if ($skipping->getMessage() !== 'skip') {
+        $fail++;
+        echo '  FAIL the suite itself raised ', $skipping::class, ': ', $skipping->getMessage(),
+            "\n       at ", $skipping->getFile(), ':', $skipping->getLine(), "\n";
+    }
+} catch (\Throwable $unexpected) {
+    $fail++;
+    echo '  FAIL the suite itself raised ', $unexpected::class, ': ', $unexpected->getMessage(),
+        "\n       at ", $unexpected->getFile(), ':', $unexpected->getLine(), "\n";
+}
+
+// ══ [T1] the shop's tables, read through the second connection by the shop's prefix ══
+$counted = BackgroundTables::judge(before: $censusBefore, after: $census(), prefix: $sitePrefix);
+BackgroundTables::say(judged: $counted, arm: 'T1');
+$check('[T1] every table of the shop\'s holds exactly the rows it held (' . \count($censusBefore) . ' read on a connection of the census\'s own, by the shop\'s prefix), no table was made there, and the media folders and the download store hold the files they held' . $counted['which'], [$counted['moved'], $counted['left']], [[], []]);
+$check('[T1] no statement of the run named a table outside its prefix (each refused before it ran)', IsolatedRun::refused(), []);
+
+echo "\ncredit pairing: {$pass} passed, {$fail} failed", $skip > 0 ? ", {$skip} skipped" : '', "\n";
+
+exit($fail === 0 ? 0 : 1);

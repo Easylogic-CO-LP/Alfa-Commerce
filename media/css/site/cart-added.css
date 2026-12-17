@@ -7,8 +7,12 @@
 
 /* Add-to-cart confirmation card (the `cart.added` layout). The layout's attributes
    choose placement and entrance, the script stamps the open/closing state; only
-   opacity and transform animate. Phones always get a bottom sheet. */
-.cart-added {
+   opacity and transform animate. Phones always get a bottom sheet. The script
+   appends the card to the body, outside the shop's wrapper, so the card's root
+   carries the shop's class itself (alfa-app cart-added) and the shared rules reach
+   its buttons. Every token it reads carries the palette's own light value, so it
+   reads even where a template declares the tokens on the wrapper alone. */
+:where(.alfa-app.cart-added) {
     --cart-added-offset-y: 16px;
     --cart-added-offset-x: 16px;
     --cart-added-x: translateX(0);
@@ -25,72 +29,72 @@
     pointer-events: none;
 }
 
-.cart-added[data-state="open"] {
+:where(.alfa-app.cart-added)[data-state="open"] {
     opacity: 1;
     transform: var(--cart-added-x);
     transition: opacity 200ms ease-out, transform 200ms ease-out;
     pointer-events: auto;
 }
 
-.cart-added[data-placement^="bottom"] {
+:where(.alfa-app.cart-added)[data-placement^="bottom"] {
     top: auto;
     bottom: var(--cart-added-offset-y);
 }
 
-.cart-added[data-placement$="left"] {
+:where(.alfa-app.cart-added)[data-placement$="left"] {
     right: auto;
     left: var(--cart-added-offset-x);
 }
 
-.cart-added[data-placement$="center"] {
+:where(.alfa-app.cart-added)[data-placement$="center"] {
     --cart-added-x: translateX(-50%);
     right: auto;
     left: 50%;
 }
 
-.cart-added[data-effect="slide"] {
+:where(.alfa-app.cart-added)[data-effect="slide"] {
     --cart-added-enter: translateY(-8px);
 }
 
-.cart-added[data-effect="slide"][data-placement^="bottom"] {
+:where(.alfa-app.cart-added)[data-effect="slide"][data-placement^="bottom"] {
     --cart-added-enter: translateY(8px);
 }
 
-.cart-added[data-effect="zoom"] {
+:where(.alfa-app.cart-added)[data-effect="zoom"] {
     --cart-added-enter: scale(0.96);
 }
 
-.cart-added[data-effect="none"],
-.cart-added[data-effect="none"][data-state="open"] {
+:where(.alfa-app.cart-added)[data-effect="none"],
+:where(.alfa-app.cart-added)[data-effect="none"][data-state="open"] {
     transition: none;
 }
 
-.cart-added-card {
+:where(.alfa-app.cart-added) .cart-added-card {
     display: grid;
     gap: 14px;
     padding: 18px 20px;
-    color: var(--alfa-surface-color);
+    color: var(--alfa-surface-color, inherit);
     background: var(--alfa-surface);
     border-radius: 6px;
     box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
 }
 
-.cart-added-header {
+:where(.alfa-app.cart-added) .cart-added-header {
     display: flex;
     align-items: flex-start;
     gap: 12px;
 }
 
-.cart-added-title {
+:where(.alfa-app.cart-added) .cart-added-title {
     flex: 1;
     font-weight: 600;
 }
 
-.cart-added[data-outcome="rejected"] .cart-added-title {
+:where(.alfa-app.cart-added)[data-outcome="rejected"] .cart-added-title {
     color: var(--alfa-error-color);
 }
 
-.cart-added-close {
+:where(.alfa-app.cart-added) .cart-added-close {
     display: inline-flex;
     margin: -4px -6px 0 0;
     padding: 4px;
@@ -100,12 +104,12 @@
     cursor: pointer;
 }
 
-.cart-added-line {
+:where(.alfa-app.cart-added) .cart-added-line {
     display: flex;
     gap: 14px;
 }
 
-.cart-added-image img {
+:where(.alfa-app.cart-added) .cart-added-image img {
     display: block;
     width: 72px;
     height: 72px;
@@ -113,7 +117,7 @@
     border-radius: 4px;
 }
 
-.cart-added-details {
+:where(.alfa-app.cart-added) .cart-added-details {
     display: grid;
     flex: 1;
     min-width: 0;
@@ -121,65 +125,203 @@
     font-size: 0.92rem;
 }
 
-.cart-added-name {
+:where(.alfa-app.cart-added) .cart-added-name {
     font-weight: 600;
+    /* A name of one word longer than the window is wide wraps rather than widen the window. */
+    overflow-wrap: anywhere;
 }
 
-.cart-added-fields {
+:where(.alfa-app.cart-added) .cart-added-fields {
     margin: 0;
     padding: 0;
     list-style: none;
     color: var(--alfa-muted-color);
 }
 
-.cart-added-meta {
+:where(.alfa-app.cart-added) .cart-added-meta {
     display: flex;
     flex-wrap: wrap;
     gap: 4px 12px;
     color: var(--alfa-muted-color);
 }
 
-.cart-added-summary {
+:where(.alfa-app.cart-added) .cart-added-summary {
     display: flex;
     justify-content: space-between;
     gap: 12px;
     font-size: 0.92rem;
 }
 
-.cart-added-actions {
+:where(.alfa-app.cart-added) .cart-added-actions {
     display: flex;
     gap: 8px;
 }
 
-.cart-added-actions .action {
+:where(.alfa-app.cart-added) .cart-added-actions .action {
     flex: 1;
 }
 
-.cart-added-messages {
+:where(.alfa-app.cart-added) .cart-added-messages {
     margin: 0;
     padding: 0 0 0 1.1em;
 }
 
+:where(.alfa-app.cart-added) .cart-added-notice {
+    margin: 0;
+    font-size: 0.92rem;
+}
+
 @media (max-width: 600px) {
-    .cart-added,
-    .cart-added[data-placement] {
+    :where(.alfa-app.cart-added),
+    :where(.alfa-app.cart-added)[data-placement] {
         --cart-added-x: translateX(0);
         inset: auto 0 0 0;
         width: auto;
     }
 
-    .cart-added[data-effect="slide"][data-placement] {
+    :where(.alfa-app.cart-added)[data-effect="slide"][data-placement] {
         --cart-added-enter: translateY(12px);
     }
 
-    .cart-added-card {
+    :where(.alfa-app.cart-added) .cart-added-card {
         border-radius: 12px 12px 0 0;
     }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .cart-added,
-    .cart-added[data-state="open"] {
+    :where(.alfa-app.cart-added),
+    :where(.alfa-app.cart-added)[data-state="open"] {
         transition: none;
+    }
+}
+
+/* The back-in-stock request's window (the `cart.notify_dialog` layout), the other card the cart draws over the page: a
+   native modal dialog drawn once per page, outside the shop's wrapper, so its root carries the shop's class itself
+   (alfa-app stock-alert) and the shared rules reach its buttons. It looks like the added card, the same surface,
+   corners and shadow, read from the palette, so a template's dark palette darkens it as it darkens the card. The page
+   behind is dimmed by a filter, not a colour of its own. */
+:where(.alfa-app.stock-alert) {
+    width: min(440px, calc(100vw - 32px));
+    max-height: calc(100vh - 32px);
+    margin: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    color: var(--alfa-surface-color, inherit);
+    background: var(--alfa-surface);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
+    overflow: auto;
+}
+
+:where(.alfa-app.stock-alert)::backdrop {
+    background: none;
+    backdrop-filter: brightness(0.6);
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-card {
+    display: grid;
+    gap: 14px;
+    padding: 18px 20px;
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-title {
+    flex: 1;
+    margin: 0;
+    font-size: 1.1rem;
+    font-weight: 600;
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-close {
+    display: inline-flex;
+    margin: -4px -6px 0 0;
+    padding: 4px;
+    border: 0;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-product {
+    margin: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-product:empty {
+    display: none;
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-form,
+:where(.alfa-app.stock-alert) .stock-alert-done {
+    display: grid;
+    gap: 14px;
+}
+
+:where(.alfa-app.stock-alert) :is(.stock-alert-form, .stock-alert-done)[hidden] {
+    display: none;
+}
+
+:where(.alfa-app.stock-alert) :is(.stock-alert-intro, .stock-alert-done-text) {
+    margin: 0;
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-field {
+    display: grid;
+    gap: 6px;
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-field input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    border: 1px solid var(--alfa-hairline);
+    border-radius: 4px;
+    color: inherit;
+    background: var(--alfa-surface);
+    font: inherit;
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-consent {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 0.92rem;
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-consent input {
+    margin-top: 0.2em;
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-error {
+    margin: 0;
+    color: var(--alfa-error-color);
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-actions {
+    display: flex;
+    gap: 8px;
+}
+
+:where(.alfa-app.stock-alert) .stock-alert-actions .action {
+    flex: 1;
+}
+
+:where(.alfa-app.stock-alert) [aria-busy="true"] [type="submit"] {
+    opacity: 0.6;
+}
+
+/* Phones: a sheet at the bottom of the screen, as the added card is. */
+@media (max-width: 600px) {
+    :where(.alfa-app.stock-alert) {
+        width: 100vw;
+        max-width: 100vw;
+        margin: auto 0 0;
+        border-radius: 6px 6px 0 0;
     }
 }

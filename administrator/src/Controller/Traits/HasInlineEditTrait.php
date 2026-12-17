@@ -12,11 +12,13 @@ namespace Alfa\Component\Alfa\Administrator\Controller\Traits;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\QueuedMessages;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Administrator\Service\RecordChange;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
-use Joomla\CMS\Session\Session;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Database\ParameterType;
 use RuntimeException;
@@ -27,8 +29,8 @@ defined('_JEXEC') or die;
 /**
  * Shared plumbing for admin list inline quick-edit endpoints (inlineLoad / inlineSave).
  *
- * Provides the JSON envelope, request-body parsing, and the CSRF+ACL gate so each
- * list controller only implements its own field read/write. The response shape
+ * Provides the JSON envelope, request-body parsing, and the CSRF+ACL gate (refused through JsonRefusalTrait, which
+ * the controller uses as well) so each list controller only implements its own field read/write. The response shape
  * mirrors OrderController::updateOrder so the client (inline-edit.js) is uniform:
  *   { success: bool, message: string, data: array|null, messages: array }
  *
@@ -37,24 +39,17 @@ defined('_JEXEC') or die;
 trait HasInlineEditTrait
 {
     /**
-     * CSRF (token rides in the query, like inline-edit.js posts it) + the edit permission of
-     * the controller's own section (items, categories or manufacturers, from `view_item`).
-     * Throws so the caller's try/catch converts it into a JSON error.
+     * The token (it rides in the query, as inline-edit.js posts it) and the edit permission of the controller's own
+     * section (items, categories or manufacturers, from `view_item`), else refused through JsonRefusalTrait, which
+     * every controller using this trait uses too: status 403 and the sentence in JSON, before anything is read.
      *
-     *
-     * @throws RuntimeException When the token is invalid or the user cannot edit.
      *
      * @since  2.0.0
      */
     protected function assertInlineAuthorised(): void
     {
-        if (!Session::checkToken('request')) {
-            throw new RuntimeException(Text::_('JINVALID_TOKEN'), 403);
-        }
-
-        if (!AlfaHelper::can(section: $this->view_item, action: 'edit', user: Factory::getApplication()->getIdentity())) {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-        }
+        $this->requireToken('request');
+        $this->requirePermission(AlfaHelper::can(section: $this->view_item, action: 'edit', user: Factory::getApplication()->getIdentity()));
     }
 
     /**
@@ -154,15 +149,16 @@ trait HasInlineEditTrait
         }
         unset($language);
 
-        $base = JPATH_ADMINISTRATOR . '/components/com_alfa/layouts';
+        $layouts = ['component' => 'com_alfa', 'client' => 1];
 
         $inner = LayoutHelper::render(
             'inline.multilingual',
             ['languages' => $languages, 'single' => \count($languages) <= 1],
-            $base,
+            null,
+            $layouts,
         );
 
-        return LayoutHelper::render('inline.editor', ['inner' => $inner], $base);
+        return LayoutHelper::render('inline.editor', ['inner' => $inner], null, $layouts);
     }
 
     /**
@@ -241,9 +237,25 @@ trait HasInlineEditTrait
     }
 
     /**
+     * Answer a quick edit that was saved: the record's change told as every other save's is, then what the list shows.
+     *
+     * @param string $entity The kind of record: item, category, manufacturer.
+     * @param int $id The record.
+     * @param string $display What the list shows in its place.
+     * @param string $note A sentence after Saved, '' for none.
+     *
+     * @since  3.0.0
+     */
+    protected function sendInlineSaved(string $entity, int $id, string $display, string $note = ''): void
+    {
+        RecordChange::tell(entity: $entity, ids: [$id]);
+        $this->sendInlineJson(true, Text::_('COM_ALFA_INLINE_SAVED') . ($note === '' ? '' : ' ' . $note), ['display' => $display]);
+    }
+
+    /**
      * Emit the standard inline-edit JSON envelope and close the application.
      * Captures the message queue enqueued during the operation (stock info,
-     * warnings, ...) so the client can surface them.
+     * warnings, ...) so the client can surface them, as the text its toast prints.
      *
      * @param bool $success Whether the operation succeeded.
      * @param string $message Human-readable outcome.
@@ -254,13 +266,13 @@ trait HasInlineEditTrait
      */
     protected function sendInlineJson(bool $success, string $message, ?array $data = null): void
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         $response = [
             'success' => $success,
             'message' => $message,
             'data' => $data,
-            'messages' => $app->getMessageQueue(true),
+            'messages' => QueuedMessages::asText($app->getMessageQueue(true)),
         ];
 
         $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);

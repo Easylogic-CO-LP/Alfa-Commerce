@@ -16,7 +16,9 @@ use Alfa\Component\Alfa\Administrator\Helper\SyncHelper;
 use Alfa\Component\Alfa\Administrator\Service\Download\Storage;
 use Alfa\Component\Alfa\Administrator\Service\Download\StoreProtection;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport;
 use Joomla\CMS\Factory;
+use Joomla\Database\DatabaseDriver;
 use Joomla\Database\DatabaseInterface;
 use RuntimeException;
 
@@ -40,6 +42,34 @@ final class InstallSteps
      */
     public function __construct(private readonly DatabaseInterface $db)
     {
+    }
+
+    /**
+     * Write the cursor of the announced price periods (`#__alfa_meta` DueRead::META_WINDOWS) where it is missing,
+     * at this moment, so no period that began before the install or the update is announced. A row that exists is
+     * kept as it is. The install SQL writes it for a new shop; an update gets it here.
+     *
+     * @since  3.0.0
+     */
+    public function seedPriceWindowsCursor(): void
+    {
+        $db = $this->db;
+        $name = \Alfa\Component\Alfa\Administrator\Service\Task\DueRead::META_WINDOWS;
+        $present = $db->setQuery(
+            $db->createQuery()
+                ->select('1')
+                ->from($db->quoteName('#__alfa_meta'))
+                ->where($db->quoteName('name') . ' = ' . $db->quote($name)),
+        )->loadResult();
+
+        if ($present === null) {
+            $db->setQuery(
+                $db->createQuery()
+                    ->insert($db->quoteName('#__alfa_meta'))
+                    ->columns($db->quoteName(['name', 'value']))
+                    ->values($db->quote($name) . ', ' . $db->quote(gmdate('Y-m-d H:i:s'))),
+            )->execute();
+        }
     }
 
     /**
@@ -82,7 +112,7 @@ final class InstallSteps
     }
 
     /**
-     * Write the installed Options ({@see ComponentOptions::DEFAULTS}).
+     * Write the installed Options ({@see ComponentOptions::defaults()}).
      *
      * An install or update adds only the keys the stored Options lack: existing values win and
      * nothing is ever overwritten. Clear everything replaces them: the Options are then exactly
@@ -99,7 +129,7 @@ final class InstallSteps
 
         ComponentOptions::write(
             params: $replace
-                ? ComponentOptions::DEFAULTS + ComponentOptions::carried(stored: $stored)
+                ? ComponentOptions::defaults() + ComponentOptions::carried(stored: $stored)
                 : ComponentOptions::withDefaults(stored: $stored),
             db: $this->db,
         );
@@ -261,7 +291,8 @@ final class InstallSteps
 
     /**
      * Give every Joomla user group missing from the Alfa groups table its row, with the price
-     * display an installation gives a group: built from {@see ComponentOptions::DEFAULTS}.
+     * display an installation gives a group: built from {@see ComponentOptions::defaults()}. The
+     * rows of groups Joomla no longer has go first ({@see SyncHelper::removeGoneUsergroups()}).
      *
      * @return int The rows added.
      *
@@ -269,7 +300,9 @@ final class InstallSteps
      */
     public function syncUsergroups(): int
     {
-        return SyncHelper::bulkSyncUsergroups(db: $this->db, sourceParams: ComponentOptions::DEFAULTS);
+        SyncHelper::removeGoneUsergroups(db: $this->db);
+
+        return SyncHelper::bulkSyncUsergroups(db: $this->db, sourceParams: ComponentOptions::defaults());
     }
 
     /**
@@ -283,6 +316,22 @@ final class InstallSteps
     public function syncLanguageSchema(): array
     {
         return SyncHelper::syncLanguageSchema();
+    }
+
+    /**
+     * Apply the countries list the package carries to the places ({@see PlaceImport::applyPackage()}): a new shop gets
+     * its countries and no region, a shop that updates keeps every id and every name or code it wrote. Run after the
+     * language tables are made.
+     *
+     * @return array<string, mixed> What was done ({@see PlaceImport::applyPackage()}).
+     *
+     * @since  3.0.0
+     */
+    public function importPlaces(): array
+    {
+        $db = $this->db instanceof DatabaseDriver ? $this->db : Factory::getContainer()->get('DatabaseDriver');
+
+        return (new PlaceImport(db: $db))->applyPackage();
     }
 
     /**

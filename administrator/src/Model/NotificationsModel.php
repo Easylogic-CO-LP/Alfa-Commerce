@@ -9,7 +9,9 @@
 
 namespace Alfa\Component\Alfa\Administrator\Model;
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Joomla\CMS\Factory;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 use Joomla\Database\QueryInterface;
@@ -29,7 +31,7 @@ use Joomla\Database\QueryInterface;
  * page and its pagination count only the rows the reader is shown.
  *
  * Programmatic use (the quick panel, NotificationHelper::renderPanel()):
- *   $model = $component->getMVCFactory()->createModel('Notifications', 'Administrator', ['ignore_request' => true]);
+ *   $model = Models::create(NotificationsModel::class, ['ignore_request' => true]);
  *   $model->setState('filter.scope', 'active');
  *   $model->setState('filter.view_pairs', $visiblePairsAsJson);  // null = the reader sees every rule
  *   $model->setState('list.limit', NotificationHelper::PANEL_LIMIT);
@@ -84,7 +86,7 @@ class NotificationsModel extends AlfaListModel
      */
     protected function populateState($ordering = 'a.created', $direction = 'DESC')
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         $this->setState('filter.scope', $app->getUserStateFromRequest($this->context . '.filter.scope', 'filter_scope', 'history', 'cmd'));
         $this->setState('filter.search', $app->getUserStateFromRequest($this->context . '.filter.search', 'filter_search', '', 'string'));
@@ -113,27 +115,8 @@ class NotificationsModel extends AlfaListModel
      */
     protected function getStoreId($id = '')
     {
-        // Serialise EVERY filter into the cache identity, including filters a plugin
-        // declared through onAlfaAdminListFilters, which a hand-enumerated list would
-        // silently omit (stale cache + the contract's list phases skipping re-runs).
-        // Same discipline as the orders grid.
-        $filters = [];
-
-        // toArray(), not (array): the model State keeps LITERAL dotted keys, so an
-        // object cast returns its protected properties and matches nothing.
-        foreach ($this->getState()->toArray() as $key => $value) {
-            if (str_starts_with((string) $key, 'filter.')) {
-                $filters[$key] = \is_array($value) ? implode(',', $value) : (string) $value;
-            }
-        }
-
-        ksort($filters);
-
-        foreach ($filters as $key => $value) {
-            $id .= ':' . $key . '=' . $value;
-        }
-
-        return parent::getStoreId($id);
+        // Every filter of the state goes into the identity, nested ones as JSON.
+        return parent::getStoreId(AlfaHelper::listStoreId($id, $this->getState()->toArray()));
     }
 
     /**
@@ -233,6 +216,7 @@ class NotificationsModel extends AlfaListModel
 
         if ($orderCol !== '') {
             $query->order($db->quoteName($orderCol) . ' ' . (strtoupper((string) $orderDir) === 'DESC' ? 'DESC' : 'ASC'));
+            $this->orderByKeyLast($query, (string) $orderCol, (string) $orderDir);
 
             return $query;
         }

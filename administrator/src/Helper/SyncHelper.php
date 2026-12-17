@@ -12,6 +12,8 @@ namespace Alfa\Component\Alfa\Administrator\Helper;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemSections;
+use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ContentLanguageAddedNotice;
 use Alfa\Component\Alfa\Administrator\Service\Setup\SeededNames;
 use Exception;
@@ -42,7 +44,8 @@ use Throwable;
  * within MySQL's default max_allowed_packet (typically 64 MB - 1 GB).
  *
  * Adding a new price field
- * 1. Add the key + default to Service\Setup\ComponentOptions::DEFAULTS.
+ * 1. Add its field, with its default, to the Options form (config.xml): an installation stores it
+ *    (Service\Setup\ComponentOptions::defaults()).
  * 2. Add the key to PRICES_DISPLAY_KEYS below.
  * Done. Every consumer picks it up automatically.
  *
@@ -66,7 +69,7 @@ final class SyncHelper
      * Keys that are copied from com_alfa component params into the
      * prices_display JSON column of every new #__alfa_usergroups row.
      *
-     * Each has its installed default in Service\Setup\ComponentOptions::DEFAULTS.
+     * Each has its installed default on the Options form (Service\Setup\ComponentOptions::defaults()).
      *
      * @var string[]
      */
@@ -94,13 +97,14 @@ final class SyncHelper
      * Two modes depending on the caller:
      *
      *  A) The installation steps and Reset to default
-     *     Pass $sourceParams = ComponentOptions::DEFAULTS directly: the price
+     *     Pass $sourceParams = ComponentOptions::defaults() directly: the price
      *     display an installation gives a group, whatever the Options hold.
      *
      *  B) Plugin / frontend
      *     Passes null -> reads from the already-seeded com_alfa component params
      *     via ComponentHelper so the component configuration panel is the live
-     *     control for these defaults.
+     *     control for these defaults (a key the Options do not hold is read as
+     *     their form's default).
      *
      * @param array|null $sourceParams Explicit key->value map, or null to
      *                                 read from ComponentHelper at runtime.
@@ -116,7 +120,7 @@ final class SyncHelper
             $sourceParams = [];
 
             foreach (self::PRICES_DISPLAY_KEYS as $key) {
-                $sourceParams[$key] = $componentParams->get($key, '0');
+                $sourceParams[$key] = $componentParams->get($key, ComponentOptions::defaults()[$key]);
             }
         }
 
@@ -307,7 +311,8 @@ final class SyncHelper
 
     /**
      * Bulk-inserts all Joomla usergroups that are missing from
-     * #__alfa_usergroups.
+     * #__alfa_usergroups. The rows of groups Joomla no longer has are
+     * {@see self::removeGoneUsergroups()}'s.
      *
      * The prices_display JSON for every new row is built from $sourceParams
      * (pass $this->defaultParams from script.php) or from the live component
@@ -359,6 +364,31 @@ final class SyncHelper
         }
 
         return $inserted;
+    }
+
+    /**
+     * Remove the price display of every customer group Joomla no longer has: each #__alfa_usergroups row whose group
+     * is not there. Joomla deletes the groups under a group with it and names only that one, so the rows are told by
+     * what is missing, never by an id. Run when a group is deleted (the system plugin), and by every sync of the
+     * groups (the installation, an update, Clear everything, Tools > Users & groups), for a group deleted while the
+     * plugin did not hear it.
+     *
+     * @param DatabaseInterface $db The connection.
+     *
+     * @return int The rows removed.
+     *
+     * @since  3.0.0
+     */
+    public static function removeGoneUsergroups(DatabaseInterface $db): int
+    {
+        $there = $db->getQuery(true)->select($db->quoteName('id'))->from($db->quoteName('#__usergroups'));
+        $db->setQuery(
+            $db->getQuery(true)
+                ->delete($db->quoteName('#__alfa_usergroups'))
+                ->where($db->quoteName('usergroup_id') . ' NOT IN (' . $there . ')'),
+        )->execute();
+
+        return (int) $db->getAffectedRows();
     }
 
     // ID discovery helpers
@@ -471,15 +501,20 @@ final class SyncHelper
      * Two tables have no form to be discovered from and are declared in
      * {@see self::languageTablesOutsideForms()}; they are made here with the rest.
      *
-     * Idempotent: missing lang tables are created, missing columns added; nothing
-     * is dropped. Then the names the installation seeds are given to every language
-     * whose table exists, never over a name the shop typed ({@see SeededNames}).
+     * Idempotent: missing lang tables are created, missing columns added, and every
+     * language table left with exactly the columns this release makes, each with the
+     * definition it makes it with ({@see MultilingualHelper::alignLangSchema()}: a
+     * column the release no longer has is dropped, unless dropping it would lose a
+     * value of the shop's, then it is kept and named). Then the names the
+     * installation seeds are given to every language whose table exists, never over
+     * a name the shop typed ({@see SeededNames}).
      * Last, the "translations missing" notice of a language that is no longer a
      * content language resolves ({@see ContentLanguageAddedNotice::languagesRemoved()}).
      * Shared by the installer (script.php postflight), Clear everything, the
      * PlgSystemAlfasync runtime sync, and the admin "Resync languages" button.
      *
-     * @return array ['tables' => [table => ensureLangSchema summary], 'errors' => [table => message]];
+     * @return array ['tables' => [table => ensureLangSchema summary + alignLangSchema summary],
+     *               'errors' => [table => message]];
      *               a base table whose seeded names could not be completed is an error
      *               named "<table> (seeded names)".
      * @since  1.0.0
@@ -495,9 +530,13 @@ final class SyncHelper
                     tableName:         $table,
                     primaryColumnName: $definition['pk'],
                     fields:            $definition['fields'],
+                ) + MultilingualHelper::alignLangSchema(
+                    tableName:         $table,
+                    primaryColumnName: $definition['pk'],
+                    fields:            $definition['fields'],
                 );
             } catch (Exception $e) {
-                $summary['errors'][$table] = $e->getMessage();
+                $summary['errors'][$table] = ErrorText::of($e);
             }
         }
 
@@ -529,15 +568,48 @@ final class SyncHelper
     }
 
     /**
+     * The tables the Tools backfill fills, with what it needs for each. The tables the forms declare
+     * ({@see self::getMultilingualSchema()}) are filled from the first language that has a text, the
+     * default first. The tables translated outside any form ({@see self::languageTablesOutsideForms()}:
+     * a product's own sections, its variants' texts, the item fields' values) are filled from the default
+     * language alone (MultilingualHelper::backfillEmptyTranslations(), defaultOnly): the storefront reads
+     * them with the default language's fallback, so a copy shows what was shown, and a variant's text written
+     * in another language only stays an override of that language.
+     *
+     * @return array<string, array{pk: string, fields: string[], aliasFields: string[], aliasScope: string[], defaultOnly: bool}>
+     *
+     * @since  3.0.0
+     */
+    public static function backfillSchema(): array
+    {
+        $schema = [];
+
+        foreach (self::getMultilingualSchema() as $table => $definition) {
+            $schema[$table] = $definition + ['defaultOnly' => false];
+        }
+
+        foreach (self::languageTablesOutsideForms() as $table => $definition) {
+            $schema[$table] = $definition + [
+                'aliasFields' => MultilingualAliasConfig::FIELDS[$table] ?? [],
+                'aliasScope' => MultilingualAliasConfig::SCOPE[$table] ?? [],
+                'defaultOnly' => true,
+            ];
+        }
+
+        return $schema;
+    }
+
+    /**
      * The language tables of rows translated outside any form, so the form scan
      * cannot find them: a field's values (the Values tab) and a product's variants
      * (the Variants grid). The storefront search, the listings and the filters join
      * them from the first request on, so they are made with every other language
      * table, never on a first save.
      *
-     * Kept out of {@see self::getMultilingualSchema()}: the translation backfill
-     * walks that schema, and a variant keeps a language row only while it
-     * overrides the product's text there.
+     * Kept out of {@see self::getMultilingualSchema()}, which is what the forms
+     * declare. The translation backfill fills them too ({@see self::backfillSchema()}),
+     * from the default language alone: a variant keeps a language row only while
+     * it overrides the product's text there.
      *
      * @return array<string, array{pk: string, fields: string[]}>
      *
@@ -548,11 +620,16 @@ final class SyncHelper
         return [
             '#__alfa_item_field_values' => [
                 'pk' => 'id_item_field_value',
-                'fields' => ['name', ...(MultilingualAliasConfig::FIELDS['#__alfa_item_field_values'] ?? [])],
+                'fields' => ['name', ...MultilingualAliasConfig::FIELDS['#__alfa_item_field_values']],
             ],
             '#__alfa_item_combinations' => [
                 'pk' => 'id_item_combination',
                 'fields' => ItemFieldsAdminHelper::combinationTranslatableFields(),
+            ],
+            // A product's own page sections (the Sections tab's rows): title and body per language.
+            ItemSections::TABLE => [
+                'pk' => ItemSections::LANG_PK,
+                'fields' => ItemSections::TEXTS,
             ],
         ];
     }
@@ -707,7 +784,7 @@ final class SyncHelper
         $map = [
             'modified' => ['danger',  'COM_ALFA_NOTIFY_INTEGRITY_MODIFIED'],
             'ahead' => ['info',    'COM_ALFA_NOTIFY_INTEGRITY_AHEAD'],
-            // A list that cannot be reached says nothing about the files: Info, not Warning (UX-24).
+            // A list that cannot be reached says nothing about the files: Info, not Warning.
             'unreachable' => ['info',    'COM_ALFA_NOTIFY_INTEGRITY_UNVERIFIED'],
             'bad_signature' => ['danger',  'COM_ALFA_NOTIFY_INTEGRITY_BADSIG'],
         ];
@@ -721,8 +798,9 @@ final class SyncHelper
                 'group' => NotificationHelper::GROUP_SECURITY,
                 'severity' => $severity,
                 'message' => NotificationText::of($messageKey),
-                // Raw URL (no &amp;): output encoding adds the entities once, not twice.
-                'url' => Route::_('index.php?option=com_alfa&view=tools', false),
+                // Raw URL (no &amp;): output encoding adds the entities once, not twice. The Tools page of the
+                // administrator, whichever application records the verdict (the REST API's Recheck, the daily sync).
+                'url' => Route::link('administrator', 'index.php?option=com_alfa&view=tools', false),
                 'dismissible' => false,
                 // Constant: while the install isn't clean, re-alert each 24h sync even if read.
                 'constant' => true,

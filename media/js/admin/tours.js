@@ -20,7 +20,10 @@
  * submit listener writes before a page change), `data-shepherd-step-id`,
  * `.shepherd-target` and `.shepherd-footer`.
  *
- * @package  Alfa Commerce
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
  * @since  2.0.0
  */
 (function () {
@@ -47,10 +50,10 @@
     };
 
     /** Marker: the step id this element was already augmented for. */
-    var MARK = 'data-alfa-tour-step';
+    var MARK = 'data-tour-step';
 
     /** Marks our own close button so a re-scan never adds a second one. */
-    var CLOSE_ATTR = 'data-alfa-tour-close';
+    var CLOSE_ATTR = 'data-tour-close';
 
     /**
      * Is the running tour one of ours? The engine keeps the numeric id in session

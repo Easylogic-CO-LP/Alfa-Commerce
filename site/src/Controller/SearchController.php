@@ -11,7 +11,9 @@ namespace Alfa\Component\Alfa\Site\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Search\CatalogSearchPayload;
 use Alfa\Component\Alfa\Administrator\Service\Search\CatalogSearchRequest;
@@ -35,7 +37,7 @@ use Throwable;
  * boundary publishes the semantic result ({@see CatalogSearchPayload}); each surface renders
  * it however it likes.
  *
- * WHICH MEANS A PRESENTATION PACKAGE STILL KEEPS ITS OWN RENDER TRANSPORT: `mod_alfa_search`
+ * WHICH MEANS A PRESENTATION PACKAGE STILL KEEPS ITS OWN RENDER TRANSPORT: a search module
  * continues to answer `com_ajax` with its own HTML dropdown, and an installed engine's module will
  * do the same with its own markup. That is NOT the duplication the architecture warns about:
  * duplicated SEARCH LOGIC is the hazard, and it is now impossible, because every path goes
@@ -165,11 +167,11 @@ class SearchController extends BaseController
                 intent: SearchIntent::fromDeclared(RequestScalar::cmd($input, 'intent', '')),
             ));
 
-            // A HANDLE THAT BELONGS TO THIS RESPONSE ALONE IS NEVER SHARED (2.2.0): the
+            // A HANDLE THAT BELONGS TO THIS RESPONSE ALONE IS NEVER SHARED: the
             // endpoint answers before Joomla's page cache could store it, and sends no
             // Cache-Control of its own otherwise, so a proxy is told here.
             if ($results->eventId !== null && $results->responseSpecific) {
-                $this->app->setHeader('Cache-Control', 'no-store, private', true);
+                WebApp::of($this->app)->setHeader('Cache-Control', 'no-store, private', true);
             }
 
             return CatalogSearchPayload::fromResults(
@@ -268,6 +270,8 @@ class SearchController extends BaseController
      */
     private function respond(callable $handler): void
     {
+        $app = WebApp::of($this->app);
+
         try {
             $payload = $handler();
             $response = new JsonResponse($payload, null, false);
@@ -280,17 +284,17 @@ class SearchController extends BaseController
             // died, the account the site connects as. A caller still gets 400
             // and a reason it can act on; the rest is in the log.
             AlfaLog::register();
-            Log::add('Search endpoint failed: ' . $e->getMessage(), Log::ERROR, 'com_alfa.search');
+            Log::add('Search endpoint failed: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.search');
 
-            $this->app->setHeader('status', 400, true);
+            $app->setHeader('status', '400', true);
             $response = new JsonResponse(null, Text::_('COM_ALFA_SEARCH_FAILED'), true);
         }
 
-        $this->app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
-        $this->app->sendHeaders();
+        $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
+        $app->sendHeaders();
 
         echo $response;
 
-        $this->app->close();
+        $app->close();
     }
 }

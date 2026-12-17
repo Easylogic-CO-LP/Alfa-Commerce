@@ -9,6 +9,9 @@
 
 namespace Alfa\Component\Alfa\Site\Helper;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
+use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
 use Exception;
 use Joomla\CMS\Component\ComponentHelper;
@@ -73,56 +76,6 @@ class PriceSettings
         'price_breakdown_show',
     ];
 
-    /**
-     * Element name aliases for user-friendly API
-     * Maps common variations and abbreviations to internal field names
-     * Public for builder class access
-     *
-     * @var array
-     * @since  1.0.0
-     */
-    public const ALIASES = [
-        // Base price
-        'base' => 'base_price',
-        'base_price' => 'base_price',
-        'baseprice' => 'base_price',
-        'original' => 'base_price',
-        'original_price' => 'base_price',
-
-        // Subtotal (after discounts, before tax)
-        'subtotal' => 'base_price_with_discounts',
-        'sub' => 'base_price_with_discounts',
-        'after_discount' => 'base_price_with_discounts',
-        'base_price_with_discounts' => 'base_price_with_discounts',
-
-        // Discount
-        'discount' => 'discount_amount',
-        'discount_amount' => 'discount_amount',
-        'savings' => 'discount_amount',
-        'save' => 'discount_amount',
-
-        // Tax
-        'tax' => 'tax_amount',
-        'tax_amount' => 'tax_amount',
-        'vat' => 'tax_amount',
-
-        // Base with tax
-        'base_with_tax' => 'base_price_with_tax',
-        'base_price_with_tax' => 'base_price_with_tax',
-
-        // Final price
-        'final' => 'final_price',
-        'final_price' => 'final_price',
-        'total' => 'final_price',
-        'price' => 'final_price',
-
-        // Breakdown
-        'breakdown' => 'price_breakdown',
-        'price_breakdown' => 'price_breakdown',
-        'details' => 'price_breakdown',
-        'calculation' => 'price_breakdown',
-    ];
-
     // Primary API
 
     /**
@@ -172,7 +125,8 @@ class PriceSettings
     /**
      * Get global component settings
      *
-     * Loads from component configuration and caches for request duration.
+     * Loads from component configuration and caches for request duration. A setting
+     * the Options do not hold is read as their form's default.
      *
      * @return array Global settings array
      * @since  1.0.0
@@ -188,7 +142,7 @@ class PriceSettings
             $settings = [];
 
             foreach (self::FIELDS as $field) {
-                $settings[$field] = (int) $params->get($field, 1);
+                $settings[$field] = (int) $params->get($field, ComponentOptions::defaults()[$field]);
             }
 
             self::$globalCache = $settings;
@@ -197,6 +151,26 @@ class PriceSettings
             self::log('Failed to load global settings', $e);
             return self::defaults();
         }
+    }
+
+    /**
+     * Whether a price block drawn with these settings puts its saving on the net basis: the block shows a net figure
+     * (the base or the subtotal) and the saving's row, placed after the base, sits beside a net figure, never right
+     * above the price with tax or the total. Such a block shows the net saving first; any other shows the
+     * tax-included saving. The price block draws its saving rows by it, and the catalogue's saving filter and sort
+     * compare the saving on the same basis, so a shopper filters and sorts by the saving they read on the card.
+     *
+     * @param array $settings The visibility settings (get()).
+     *
+     * @since  3.0.0
+     */
+    public static function netSaving(array $settings): bool
+    {
+        $showBase = !empty($settings['base_price_show']);
+        $showSubtotal = !empty($settings['base_price_with_discounts_show']);
+
+        return ($showBase || $showSubtotal)
+            && ($showSubtotal || (empty($settings['base_price_with_tax_show']) && empty($settings['final_price_show'])));
     }
 
     // Preset methods
@@ -268,7 +242,7 @@ class PriceSettings
                 ->whereIn($db->quoteName('usergroup_id'), $groups)
                 ->where('prices_enable = 1')
                 ->order([$db->quoteName('usergroup_id'), $db->quoteName('id')]);
-            $displays = $db->setQuery($query)->loadAssocList('usergroup_id', 'prices_display') ?: [];
+            $displays = KeyedColumn::read(db: $db, query: $query, key: 'usergroup_id', column: 'prices_display');
 
             if ($displays === []) {
                 return self::global();
@@ -307,24 +281,26 @@ class PriceSettings
     }
 
     /**
-     * Merge group settings with global fallback
+     * A display's own choices over the display they inherit: the one way the shop puts them together, for a customer
+     * group over the shop's Options (resolveUserGroup()) and for anything else that keeps its own choices over the
+     * visitor's display (a module's price settings over PriceSettings::get()).
      *
-     * Group values of 0 or 1 are used directly; all other values
-     * fall back to global configuration.
+     * For each setting, an own 0 (hide) or 1 (show) is used; anything else (no value, an empty value, which is how a
+     * choice to inherit is stored) takes the inherited value.
      *
-     * @param array $group User group settings
-     * @param array $global Global settings
+     * @param array $own The display's own choices, by setting; other keys are ignored.
+     * @param array $base The display they inherit (a resolved one, every setting present).
      *
-     * @return array Merged settings array
+     * @return array Every setting of FIELDS, each 0 or 1.
      * @since  1.0.0
      */
-    private static function merge(array $group, array $global): array
+    public static function merge(array $own, array $base): array
     {
         $merged = [];
 
         foreach (self::FIELDS as $field) {
-            $value = isset($group[$field]) ? (int) $group[$field] : -1;
-            $merged[$field] = ($value === 0 || $value === 1) ? $value : ($global[$field] ?? 1);
+            $value = (string) ($own[$field] ?? '');
+            $merged[$field] = ($value === '0' || $value === '1') ? (int) $value : (int) ($base[$field] ?? 1);
         }
 
         return $merged;
@@ -377,7 +353,7 @@ class PriceSettings
     {
         try {
             Log::add(
-                $message . ': ' . $exception->getMessage(),
+                $message . ': ' . ErrorText::of($exception),
                 Log::WARNING,
                 'com_alfa.prices',
             );

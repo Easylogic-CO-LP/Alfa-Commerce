@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Stats;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\ChartHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Joomla\CMS\Language\Text;
@@ -52,6 +53,20 @@ final class StatsCards
     public function stats(): DashboardStatsService
     {
         return $this->stats;
+    }
+
+    /**
+     * A count as the reader's language groups numbers: 6.382 in Greek, 6,382 in English. Every count a Dashboard card
+     * shows, its figure or inside its words, is written so.
+     *
+     * @param int|float $value The count.
+     * @param int $decimals Its decimals.
+     *
+     * @since  3.0.0
+     */
+    public static function count(int|float $value, int $decimals = 0): string
+    {
+        return NotificationText::readParameter(NotificationText::number($value, $decimals));
     }
 
     /**
@@ -155,9 +170,20 @@ final class StatsCards
      */
     public function trend(): array
     {
-        $stats = $this->stats;
-        $money = $stats->money();
-        $days = $stats->days();
+        return $this->trendOf(money: $this->stats->money());
+    }
+
+    /**
+     * The same card from the takings already read for this window: the Dashboard's kept figures
+     * ({@see DashboardFiguresStore}), so the card computes nothing while the page is served.
+     *
+     * @param array $money The window's takings, as DashboardStatsService::money() answers them.
+     *
+     * @since  3.0.0
+     */
+    public function trendOf(array $money): array
+    {
+        $days = $this->stats->days();
 
         // NOTHING HAPPENED IS NOT A TREND. `delta()` answers 0.0 both for "flat" and
         // for "there was no previous figure to divide by", so a shop that has never
@@ -177,7 +203,7 @@ final class StatsCards
                 'delta' => $delta($money['revenueDelta']),
             ],
             [
-                'value' => number_format($money['orderCount']),
+                'value' => self::count($money['orderCount']),
                 'label' => Text::_('COM_ALFA_DASHCARD_TREND_ORDERS'),
                 'minor' => true,
                 'delta' => $delta($money['ordersDelta']),
@@ -223,7 +249,7 @@ final class StatsCards
             // the figures above: such orders are counted here and said, and
             // never valued in the store's currency.
             $figures[] = [
-                'value' => number_format($money['noCurrency']),
+                'value' => self::count($money['noCurrency']),
                 'label' => Text::_('COM_ALFA_DASHCARD_TREND_NO_CURRENCY'),
                 'minor' => true,
             ];
@@ -268,7 +294,7 @@ final class StatsCards
                 'kind' => 'area',
                 'labels' => $money['labels'],
                 'series' => $series,
-            ], ChartHelper::moneyFormat($stats->currency())),
+            ], ChartHelper::moneyFormat($this->stats->currency())),
         ];
     }
 }

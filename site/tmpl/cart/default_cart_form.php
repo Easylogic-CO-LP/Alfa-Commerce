@@ -52,7 +52,10 @@ Text::script('COM_ALFA_VALIDATE_FIELD_INVALID');
 				<?php echo $this->loadTemplate($this->selectUserInfoTpl); ?>
             <?php endif; ?>
 
-			<?php echo FieldsHelper::renderFieldset($this->form, 'cart'); ?>
+            <?php // The delivery fields: a change to any of them reads the offered methods again. ?>
+            <div data-cart-delivery-fields>
+				<?php echo FieldsHelper::renderFieldset($this->form, 'cart'); ?>
+            </div>
 
             <div class="cart-invoice-toggle" data-showon-name="invoice_differs">
                 <label>
@@ -85,13 +88,14 @@ Text::script('COM_ALFA_VALIDATE_FIELD_INVALID');
         <div class="cart-form-col">
 			<?php
 			// Shipping before payment: the payment methods offered depend on the
-			// shipping method chosen. Each section stays on the page while the
-			// store offers this cart methods of that kind at all; its list may
-			// be empty for the current delivery place or shipping method, and
-			// AJAX method changes replace the list container in place.
+			// shipping method chosen. Each section is on the page whenever this
+			// cart must name a method of that kind (MethodRequirement); its list
+			// may be empty, for the delivery place, the shipping method, the
+			// products or the customer, and then it says why. AJAX method
+			// changes replace the list container in place.
 			?>
 			<?php if ($this->snapshot->offers->hasShipments) : ?>
-                <h4><?php echo Text::_('COM_ALFA_FORM_SHIPMENT'); ?></h4>
+                <h4 id="cart-shipment-heading"><?php echo Text::_('COM_ALFA_FORM_SHIPMENT'); ?></h4>
 				<?php echo $this->loadTemplate($this->selectShipmentTpl); ?>
 			<?php endif; ?>
 
@@ -137,7 +141,7 @@ Text::script('COM_ALFA_VALIDATE_FIELD_INVALID');
 			<?php endif; ?>
 
 			<?php if ($this->snapshot->offers->hasPayments) : ?>
-                <h4><?php echo Text::_('COM_ALFA_FORM_PAYMENT'); ?></h4>
+                <h4 id="cart-payment-heading"><?php echo Text::_('COM_ALFA_FORM_PAYMENT'); ?></h4>
 				<?php echo $this->loadTemplate($this->selectPaymentTpl); ?>
 			<?php endif; ?>
         </div>

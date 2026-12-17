@@ -21,8 +21,8 @@ defined('_JEXEC') or die;
  * WHAT THE PANEL SHOWS, AND IN WHAT ORDER.
  *
  * The panel is a sequence of SECTIONS. Some are built into the module: the category tree,
- * the manufacturer list, the price slider, the ordering and limit selects, the on-sale and
- * discount controls. The rest are the catalogue's own filterable item fields, one section
+ * the manufacturer list, the labels, the price slider, the ordering and limit selects, the
+ * on-sale control, the discount rules and the saving controls. The rest are the catalogue's own filterable item fields, one section
  * each, and those are neither known nor knowable here: a merchant adds a field and the
  * panel must simply grow one.
  *
@@ -41,6 +41,12 @@ defined('_JEXEC') or die;
  * HIDDEN set, and anything not named in either is reconciled at render time back into its
  * natural position (see {@see self::resolve()}).
  *
+ * A GROUP'S OWN NUMBER IS KEPT WITH THE ARRANGEMENT. How many options a group (the categories,
+ * the manufacturers, the labels, an item field) shows before Show more is the module's number
+ * (Groups tab) unless the group's row in the composer holds one of its own, stored by its
+ * section key beside the order and the hidden set (lengths). A key no longer live is never
+ * read, and the composer, which draws only live rows, stores none for it on the next save.
+ *
  * GROUPING IS NOT HERE. Whether a field's values collapse into groups is decided once, in
  * that field's own type settings, and is deliberately not repeated per module.
  *
@@ -54,7 +60,7 @@ final class FilterSections
      * @var string[]
      * @since  2.0.0
      */
-    public const FIXED_BEFORE = ['category', 'manufacturer'];
+    public const FIXED_BEFORE = ['category', 'manufacturer', 'label'];
 
     /**
      * Built-in sections that follow the item fields, in their natural order.
@@ -68,6 +74,8 @@ final class FilterSections
         'ordering',
         'limit',
         'on_sale',
+        'discount',
+        'new',
         'discount_amount',
         'discount_percent',
     ];
@@ -90,11 +98,14 @@ final class FilterSections
     private const FIXED_LABELS = [
         'category' => 'MOD_ALFAFILTERS_FILTER_CATEGORY',
         'manufacturer' => 'MOD_ALFAFILTERS_FILTER_MANUFACTURER',
+        'label' => 'MOD_ALFAFILTERS_FILTER_LABEL',
         'stock' => 'MOD_ALFAFILTERS_FILTER_STOCK_LABEL',
         'price' => 'MOD_ALFAFILTERS_FILTER_PRICE',
         'ordering' => 'MOD_ALFAFILTERS_FILTER_ORDERING_LABEL',
         'limit' => 'MOD_ALFAFILTERS_FILTER_LIST_LIMIT_LABEL',
         'on_sale' => 'MOD_ALFAFILTERS_FILTER_ON_SALE_LABEL',
+        'discount' => 'MOD_ALFAFILTERS_FILTER_DISCOUNT',
+        'new' => 'MOD_ALFAFILTERS_FILTER_NEW_LABEL',
         'discount_amount' => 'MOD_ALFAFILTERS_FILTER_DISCOUNT_AMOUNT_MIN_LABEL',
         'discount_percent' => 'MOD_ALFAFILTERS_FILTER_DISCOUNT_PERCENT_MIN_LABEL',
     ];
@@ -144,7 +155,9 @@ final class FilterSections
      *
      * @param mixed $raw The stored value.
      *
-     * @return array{order: string[], hidden: string[]}
+     * @return array{order: string[], hidden: string[], lengths: array<string, int>} lengths: a group's own number
+     *                                                                               of options before Show more, by its section key, 0 for all of them; a group without one takes the
+     *                                                                               module's number.
      *
      * @since  2.0.0
      */
@@ -170,9 +183,20 @@ final class FilterSections
             return $out;
         };
 
+        $lengths = [];
+
+        foreach ((array) ($raw['lengths'] ?? []) as $key => $length) {
+            $key = trim((string) $key);
+
+            if ($key !== '' && is_numeric($length) && (int) $length >= 0) {
+                $lengths[$key] = (int) $length;
+            }
+        }
+
         return [
             'order' => $clean($raw['order'] ?? []),
             'hidden' => $clean($raw['hidden'] ?? []),
+            'lengths' => $lengths,
         ];
     }
 
@@ -323,7 +347,7 @@ final class FilterSections
         $tag = $tag !== '' ? $tag : Factory::getApplication()->getLanguage()->getTag();
 
         $query = $db->getQuery(true)
-            ->select($db->quoteName(['f.id', 'f.field_name']))
+            ->select($db->quoteName('f.id'))
             ->from($db->quoteName('#__alfa_item_fields', 'f'))
             ->where($db->quoteName('f.filterable') . ' = 1')
             ->where($db->quoteName('f.state') . ' = 1')
@@ -331,9 +355,9 @@ final class FilterSections
             ->order($db->quoteName('f.id') . ' ASC');
 
         // The translated name lives in a per-language aux table: this language's, else the
-        // default language's, as every translatable read. It is the better label, but a
-        // language installed after the fields were created may not have one yet, so the
-        // internal field_name is the last fallback rather than the failure.
+        // default language's, as every translatable read. A language installed after the
+        // fields were created may not have one yet, so the field's number (#3) is the last
+        // fallback rather than the failure.
         try {
             $tables = $db->getTableList();
             $names = [];
@@ -363,7 +387,7 @@ final class FilterSections
 
         if (empty($rows)) {
             $query->clear('join')->clear('select')
-                ->select($db->quoteName(['f.id', 'f.field_name']));
+                ->select($db->quoteName('f.id'));
 
             try {
                 $rows = $db->setQuery($query)->loadObjectList() ?: [];
@@ -376,7 +400,7 @@ final class FilterSections
 
         foreach ($rows as $row) {
             $label = trim((string) ($row->translated ?? ''));
-            $fields[(int) $row->id] = $label !== '' ? $label : (string) $row->field_name;
+            $fields[(int) $row->id] = $label !== '' ? $label : '#' . (int) $row->id;
         }
 
         return $fields;

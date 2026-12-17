@@ -17,7 +17,7 @@ use Joomla\CMS\MVC\View\FormView;
 
 /**
  * The base for a com_alfa admin EDIT view on the extension contract: Joomla's {@see FormView}
- * (which the 15 record screens already use, and which emits no alfa-app wrapper) plus the toolbar
+ * (which the record screens already use) plus the toolbar
  * and render-slot plumbing.
  *
  *     final class HtmlView extends AlfaFormView
@@ -42,6 +42,21 @@ use Joomla\CMS\MVC\View\FormView;
 abstract class AlfaFormView extends FormView
 {
     use HasAdminEvents;
+    use HtmlPage;
+
+    /**
+     * Render the edit screen in the component's wrapper, as every screen of it is ({@see HtmlPage::drawScreen()}).
+     *
+     * @param string|null $tpl The name of the template file to parse
+     *
+     * @return void
+     *
+     * @since  3.0.0
+     */
+    public function display($tpl = null)
+    {
+        $this->drawScreen(fn () => parent::display($tpl));
+    }
 
     /**
      * This base is only ever an edit screen.

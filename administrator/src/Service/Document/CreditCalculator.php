@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Document;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use RuntimeException;
@@ -75,16 +76,16 @@ final class CreditCalculator
         // document of this order, by the issuer's own rule (its owner is
         // never inferred). With nothing picked no preview runs, so this is
         // the only place such a document is refused rather than measured.
-        $shape = match (true) {
-            !\in_array($input->docType, DocumentHelper::creditTypes(), true)
-                => "'{$input->docType}' is not a credit document type.",
-            $correctsId <= 0 => 'a credit must name the document it corrects.',
-            $corrected === null => "document #{$correctsId} does not exist.",
-            default => '',
-        };
+        if (!\in_array($input->docType, DocumentHelper::creditTypes(), true)) {
+            return self::answer(outcome: CreditOutcome::Invalid, detail: "'{$input->docType}' is not a credit document type.", corrected: $corrected);
+        }
 
-        if ($shape !== '') {
-            return self::answer(outcome: CreditOutcome::Invalid, detail: $shape, corrected: $corrected);
+        if ($corrected === null) {
+            [$detail, $key] = $correctsId <= 0
+                ? ['a credit must name the document it corrects.', 'COM_ALFA_DOCUMENTS_CORRECTS_REQUIRED']
+                : ["document #{$correctsId} does not exist.", 'COM_ALFA_DOCUMENTS_NOT_FOUND'];
+
+            return self::answer(outcome: CreditOutcome::Invalid, detail: $detail, corrected: null, key: $key);
         }
 
         try {
@@ -708,7 +709,8 @@ final class CreditCalculator
     }
 
     /**
-     * A refusal raised on the way: Invalid, in the refusal's own words.
+     * A refusal raised on the way, or a failure of the database: Invalid, with the sentence staff read of it
+     * ({@see DocumentWords::sentence()}).
      *
      * @param Throwable $error What was thrown.
      * @param object|null $corrected The corrected document.
@@ -719,14 +721,14 @@ final class CreditCalculator
      */
     private static function refused(Throwable $error, ?object $corrected, string $language = ''): CreditResult
     {
-        $refusal = DocumentRefusedException::in($error);
+        $sentence = DocumentWords::sentence($error);
 
         return self::answer(
             outcome:   CreditOutcome::Invalid,
-            detail:    $error->getMessage(),
+            detail:    ErrorText::of($error),
             corrected: $corrected,
-            key:       $refusal?->key() ?? '',
-            values:    $refusal?->values() ?? [],
+            key:       $sentence['k'] ?? '',
+            values:    $sentence['a'] ?? [],
             language:  $language,
         );
     }

@@ -29,7 +29,7 @@ use Joomla\Registry\Registry;
 \defined('_JEXEC') or die;
 
 /**
- * Every Joomla detail of Alfa's plugin integration, in one place (2.2.0, design 2.15.2): PluginHelper, the
+ * Every Joomla detail of Alfa's plugin integration, in one place: PluginHelper, the
  * application's bootPlugin() and its extension container, the shared dispatcher and its listener registry, the
  * view-level plugin lists. Built on Joomla's documented public APIs only; no second dispatcher, no reflection, no
  * private state of Joomla's. A Joomla upgrade is meant to change this class only.
@@ -161,7 +161,7 @@ final class JoomlaPluginLayer
 
     /**
      * The params of the plugin's enabled extension row, whatever the request's view levels: null when no enabled row
-     * exists (2.2.1, the customer boot of an operator placement).
+     * exists (the customer boot of an operator placement).
      *
      * @param PluginId $id The plugin.
      *
@@ -192,7 +192,7 @@ final class JoomlaPluginLayer
     /**
      * The plugin's name as Extensions: Plugins shows it: its extension row's name, translated through the plugin's own
      * .sys.ini; null when no row exists (the plugin is not installed). Read beside rowEnabled(), whatever the request's
-     * view levels (2.2.0, UX-25).
+     * view levels.
      *
      * @param PluginId $id The plugin.
      *
@@ -262,9 +262,9 @@ final class JoomlaPluginLayer
      * scope). Only what is empty is filled. A plugin that asks Joomla to load its language when it is built
      * (CMSPlugin's autoloadLanguage) found no name to load it by; once its name and group are filled, its language is
      * loaded, Joomla's own step (CMSPlugin::loadLanguage(): the administrator's language folder, then the plugin's own),
-     * so its texts and the labels it gives are translated (2.2.1). The helper asks this only for its maintenance boot,
-     * under the maintenance lock (Clear Data of a disabled plugin), and for its customer boot inside an operator
-     * placement (2.2.1).
+     * so its texts and the labels it gives are translated. The helper asks this only for its maintenance boot, under
+     * the maintenance lock (Clear Data of a disabled plugin), for its customer boot inside an operator placement and
+     * for a background job the task runner runs (bootForWork()).
      *
      * @param CMSApplicationInterface $app The application.
      * @param PluginId $id The plugin.
@@ -277,8 +277,9 @@ final class JoomlaPluginLayer
         $plugin = $app->bootPlugin($id->element, $id->group);
 
         if ($plugin instanceof CMSPlugin) {
-            // Answers whether the plugin's language is owed: it asks for it when built, and it had no name then.
-            $identity = function (string $element, string $folder, ?string $params): bool {
+            // Answers whether the plugin's language is owed: it asks for it when built, and it had no name then. Run in
+            // the plugin's own scope, which keeps its name, group and language switch protected.
+            $owesLanguage = Closure::bind(function (string $element, string $folder, ?string $params): bool {
                 $named = false;
 
                 if ((string) $this->_name === '') {
@@ -296,14 +297,37 @@ final class JoomlaPluginLayer
                 }
 
                 return $named && $this->autoloadLanguage;
-            };
+            }, $plugin, CMSPlugin::class);
 
-            if (Closure::bind($identity, $plugin, CMSPlugin::class)($id->element, $id->group, $params)) {
+            if ($owesLanguage($id->element, $id->group, $params)) {
                 $plugin->loadLanguage();
             }
         }
 
         return $plugin;
+    }
+
+    /**
+     * The group and element a booted plugin carries (CMSPlugin keeps them protected, as its _type and _name, and has no
+     * getter, so they are read from the plugin's own scope); null for any other plugin, or one that carries none.
+     *
+     * @param PluginInterface $plugin The plugin.
+     *
+     * @return array{0: string, 1: string}|null The group and the element.
+     *
+     * @since  3.0.0
+     */
+    public function identity(PluginInterface $plugin): ?array
+    {
+        if (!$plugin instanceof CMSPlugin) {
+            return null;
+        }
+
+        [$group, $element] = Closure::bind(function (): array {
+            return [(string) $this->_type, (string) $this->_name];
+        }, $plugin, CMSPlugin::class)();
+
+        return $group === '' || $element === '' ? null : [$group, $element];
     }
 
     /**
@@ -319,9 +343,9 @@ final class JoomlaPluginLayer
     }
 
     /**
-     * The events a booted plugin puts on the shared dispatcher when imported, for the two-registries check: a
-     * subscriber's map; for any other plugin, the given names it has as public methods (Joomla registers every public
-     * on* method of a plugin that is not a subscriber).
+     * The events a booted plugin puts on the shared dispatcher when imported, for the one-path check of a targeted
+     * event: a subscriber's map; for any other plugin, the given names it has as public methods (Joomla registers every
+     * public on* method of a plugin that is not a subscriber).
      *
      * @param PluginInterface $plugin The booted plugin.
      * @param string[] $names The names to check against.
@@ -340,7 +364,7 @@ final class JoomlaPluginLayer
     }
 
     /**
-     * The plugins of a group a NAMED person's view levels admit (2.2.0, design 2.15.3): Joomla's own filter
+     * The plugins of a group a NAMED person's view levels admit: Joomla's own filter
      * (enabled, a plugin, state 0 or 1, access in that person's view levels, by ordering), for that person rather than
      * the request's identity, so a cart operated by staff is priced by the customer's plugins.
      *

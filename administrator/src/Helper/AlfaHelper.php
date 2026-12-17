@@ -14,6 +14,7 @@ defined('_JEXEC') or die;
 
 //use \Joomla\CMS\Object\CMSObject;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
+use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use DateTimeZone;
 use Exception;
@@ -22,8 +23,11 @@ use Joomla\CMS\Date\Date;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Router\Route;
+use Joomla\CMS\Uri\Uri;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\QueryInterface;
+use Joomla\Input\Input;
 
 /**
  * Alfa helper.
@@ -105,44 +109,203 @@ class AlfaHelper
     }
 
     /**
-     * Flatten a flat parent_id list into a depth-first ordered list, stamping
-     * each row with its 'depth' and a breadcrumb 'path' by recursively walking
-     * children of the given parent.
+     * A whole tree's rows in tree order, as Joomla's own category fields list theirs (by lft): each row followed by
+     * its children, each child by its own, down the tree. Siblings keep the order the rows came in (the list's sort,
+     * by name for example), so the sort asked for still holds among siblings. A row whose parent is not among the rows
+     * (left out by a filter, or deleted) starts a branch of its own where it stands; a cycle is cut where it closes,
+     * and every row is given once. The rows are not changed: depth and path come from stampTreeRows().
      *
-     * @param array $items Flat list of rows with id/parent_id
-     * @param string|null $pathField Row property used to build the path, or null
-     * @param string $pathSeparator Separator between path segments
-     * @param string $parentPath Accumulated parent path (recursion)
-     * @param int $parentId Parent id to start from
-     * @param int $depth Current depth level (recursion)
+     *   Fashion, Fashion / Trousers, Fashion / Trousers / Jeans, Shoes, Shoes / Boots
+     *   (never every top category first: Fashion, Shoes, Fashion / Trousers, Shoes / Boots, ...)
      *
-     * @return array Depth-first ordered list with depth/path stamped
+     * One walk for every category select: the categories field (forms, menu items, modules, list filters) and the
+     * batch's parent select.
      *
-     * @since  1.0.0
+     * @param array<int, object> $rows The rows, each with id and parent_id (0 for a top row)
+     *
+     * @return list<object> The same rows in tree order
+     *
+     * @since  3.0.0
      */
-    public static function addHierarchyData($items, $pathField = 'name', $pathSeparator = '/', $parentPath = '', $parentId = 0, $depth = 0)
+    public static function treeOrder(array $rows): array
     {
-        $hierarchyData = [];
-        foreach ($items as $item) {
-            if ($item->parent_id == $parentId) {
-                $item->depth = $depth; // Assign the current depth level
+        $present = [];
 
-                if ($pathField && property_exists($item, $pathField)) {
-                    // If parentPath is empty, avoid adding a leading separator
-                    $currentPath = $parentPath ? $parentPath . $pathSeparator . $item->{$pathField} : $item->{$pathField};
-                    // Add the current path to the flattened item
-                    $item->path = $currentPath;
-                } else {
-                    // Handle cases where the property does not exist or $pathField is invalid
-                    $item->path = $parentPath; // or set some default value
-                }
+        foreach ($rows as $row) {
+            $present[(int) $row->id] = true;
+        }
 
-                $hierarchyData[] = $item; // Add the item to the array
-                // Recursively add next items to the array
-                $hierarchyData = array_merge($hierarchyData, self::addHierarchyData($items, $pathField, $pathSeparator, $currentPath, $item->id, $depth + 1));
+        $children = [];
+        $tops = [];
+
+        foreach ($rows as $row) {
+            $parent = (int) ($row->parent_id ?? 0);
+
+            if ($parent > 0 && $parent !== (int) $row->id && isset($present[$parent])) {
+                $children[$parent][] = $row;
+            } else {
+                $tops[] = $row;
             }
         }
-        return $hierarchyData;
+
+        $ordered = [];
+        $placed = [];
+
+        // The tops first, then whatever only a cycle reaches, each where it stands among the rows.
+        foreach (array_merge($tops, $rows) as $start) {
+            $stack = [$start];
+
+            while ($stack !== []) {
+                $row = array_pop($stack);
+                $id = (int) $row->id;
+
+                if (isset($placed[$id])) {
+                    continue;
+                }
+
+                $placed[$id] = true;
+                $ordered[] = $row;
+
+                foreach (array_reverse($children[$id] ?? []) as $child) {
+                    $stack[] = $child;
+                }
+            }
+        }
+
+        return $ordered;
+    }
+
+    /**
+     * The cache identity of a list, carrying every filter of its state, including the
+     * filters a plugin declares through onAlfaAdminListFilters: a hand-written list of
+     * keys would miss them and serve a stale page. A filter that holds a list or a
+     * nested structure is written as JSON, so it never turns into the text "Array".
+     *
+     * @param string $id The id the model starts from
+     * @param array<string, mixed> $state The model's state as toArray() gives it (literal dotted keys)
+     *
+     * @return string The id with every filter appended, in key order
+     *
+     * @since  3.0.0
+     */
+    public static function listStoreId(string $id, array $state): string
+    {
+        $filters = [];
+
+        foreach ($state as $key => $value) {
+            if (!str_starts_with((string) $key, 'filter.')) {
+                continue;
+            }
+
+            $filters[$key] = \is_scalar($value) || $value === null
+                ? (string) $value
+                : (string) json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        }
+
+        ksort($filters);
+
+        foreach ($filters as $key => $value) {
+            $id .= ':' . $key . '=' . $value;
+        }
+
+        return $id;
+    }
+
+    /**
+     * Stamp the rows of one page of a tree list with their depth and path, read from
+     * the whole table. A page holds whatever rows its sort and offset give it, so a
+     * row's ancestors sit on other pages as often as not: depth and path must come
+     * from the table, never from the page (a tree rebuilt from the page alone drops
+     * every row whose parent is elsewhere, which empties every page after the first).
+     *
+     * Two statements per page, whatever the page size: the id and parent of every
+     * row of the table (the trees this serves, categories and places, are small by
+     * nature), then the names of the ancestors the page needs. Names come through the
+     * per-language table when one is named, as the list itself reads them.
+     *
+     * @param array<int, object> $items The page's rows, each with id, parent_id and the name field
+     * @param string $table The tree table, with the #__ prefix
+     * @param string $nameField The row property and column holding the display name
+     * @param string|null $langTable The per-language table base (#__ prefix) when names are translated, else null
+     * @param string|null $langPrimary The per-language table's column pointing at the tree row
+     *
+     * @return array<int, object> The same rows, in the same order, each with depth (0 for a root) and path (names from the root, joined by " / ")
+     *
+     * @since  3.0.0
+     */
+    public static function stampTreeRows(array $items, string $table, string $nameField = 'name', ?string $langTable = null, ?string $langPrimary = null): array
+    {
+        if ($items === []) {
+            return $items;
+        }
+
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
+
+        // The whole tree's shape: id => parent id.
+        $shape = KeyedColumn::read(
+            db: $db,
+            query: $db->createQuery()
+                ->select([$db->quoteName('id'), $db->quoteName('parent_id')])
+                ->from($db->quoteName($table)),
+            key: 'id',
+            column: 'parent_id',
+        );
+
+        // Each page row's ancestors, nearest first; a cycle or a dangling parent ends the walk.
+        $chains = [];
+        $ancestorIds = [];
+
+        foreach ($items as $item) {
+            $chain = [];
+            $seen = [(int) $item->id => true];
+            $parent = (int) ($shape[(int) $item->id] ?? 0);
+
+            while ($parent > 0 && !isset($seen[$parent]) && \array_key_exists($parent, $shape)) {
+                $chain[] = $parent;
+                $seen[$parent] = true;
+                $ancestorIds[$parent] = true;
+                $parent = (int) $shape[$parent];
+            }
+
+            $chains[(int) $item->id] = $chain;
+        }
+
+        // The ancestors' names, once, in the language the list reads.
+        $names = [];
+
+        if ($ancestorIds !== []) {
+            $query = $db->createQuery()
+                ->select($db->quoteName('a.id'))
+                ->from($db->quoteName($table, 'a'))
+                ->whereIn($db->quoteName('a.id'), array_keys($ancestorIds));
+
+            if ($langTable !== null && $langPrimary !== null) {
+                MultilingualHelper::addMultilingualJoinToQuery(
+                    query:             $query,
+                    mainAlias:         'a',
+                    mainPrimaryColumn: 'id',
+                    langTableBase:     $langTable,
+                    langPrimaryColumn: $langPrimary,
+                    fields:            [$nameField],
+                );
+            } else {
+                $query->select($db->quoteName('a.' . $nameField, $nameField));
+            }
+
+            foreach ($db->setQuery($query)->loadObjectList() as $row) {
+                $names[(int) $row->id] = (string) ($row->{$nameField} ?? '');
+            }
+        }
+
+        foreach ($items as $item) {
+            $chain = $chains[(int) $item->id];
+            $item->depth = \count($chain);
+            $segments = array_map(static fn (int $id): string => $names[$id] ?? '', array_reverse($chain));
+            $segments[] = (string) ($item->{$nameField} ?? '');
+            $item->path = implode(' / ', $segments);
+        }
+
+        return $items;
     }
 
     /**
@@ -154,7 +317,7 @@ class AlfaHelper
     public static function setAssocsToDb($mainFieldId, $data, $table, $mainField, $dataField, $assignZeroIdIfDataEmpty = false)
     {
         if (intval($mainFieldId) <= 0 || empty($table) || empty($mainFieldId) || empty($dataField)) {
-            return false;
+            return;
         }
 
         $db = Factory::getContainer()->get('DatabaseDriver');
@@ -177,15 +340,13 @@ class AlfaHelper
             $data = [0];
         }
 
-        if (is_array($data)) {
-            foreach ($data as $curr) {
-                $query = $db->getQuery(true);
-                $query->insert($db->quoteName($table))
-                    ->set($db->quoteName($mainField) . ' = ' . $mainFieldId)
-                    ->set($db->quoteName($dataField) . ' = ' . intval($curr));
-                $db->setQuery($query);
-                $db->execute();
-            }
+        foreach ($data as $curr) {
+            $query = $db->getQuery(true);
+            $query->insert($db->quoteName($table))
+                ->set($db->quoteName($mainField) . ' = ' . $mainFieldId)
+                ->set($db->quoteName($dataField) . ' = ' . intval($curr));
+            $db->setQuery($query);
+            $db->execute();
         }
     }
 
@@ -251,6 +412,8 @@ class AlfaHelper
      *   - OrderModel::handleStockOperation() -> stock_operation lookup
      *   - OrderModel::logOrderChanges() -> status name enrichment
      *
+     * @api READ ONLY: every order status by id, active and inactive, for naming a status.
+     *
      * @return array Statuses indexed by ID
      *
      * @since  1.0.0
@@ -265,7 +428,7 @@ class AlfaHelper
         $query = $db->getQuery(true)
             ->select('a.*')
             ->from($db->quoteName('#__alfa_orders_statuses', 'a'))
-            ->order('a.ordering ASC');
+            ->order('a.ordering ASC, a.id ASC');
 
         // Resolve the status name in the active language from the lang tables.
         MultilingualHelper::addMultilingualJoinToQuery(
@@ -432,7 +595,7 @@ class AlfaHelper
 
         $pluginGroup = self::pluginGroup(type: $type);
 
-        // The group's enabled plugins as Joomla lists them, through the plugin helper (2.2.0): 'id' is the plugin's
+        // The group's enabled plugins as Joomla lists them, through the plugin helper: 'id' is the plugin's
         // group.element, 'params' its configuration as JSON.
         $plugins = AlfaPluginHelper::get();
 
@@ -465,10 +628,12 @@ class AlfaHelper
      * @param array $values The plugin fieldset's values, keyed by field name; [] seeds nothing.
      * @param string $type Plugin family: 'payments', 'shipments', 'formfields', 'itemfields', ...
      *
+     * @return string|null The plugin's folder, for the caller that reads another of its files (an item field type's
+     *                     params/value.xml); null when the type names no plugin of the family.
      *
      * @since  1.0.0
      */
-    public static function addPluginForm(Form $form, array $data, array $values, string $type): void
+    public static function addPluginForm(Form $form, array $data, array $values, string $type): ?string
     {
         $app = Factory::getApplication();
 
@@ -486,17 +651,23 @@ class AlfaHelper
             }
         }
 
-        $paramsFile = JPATH_ROOT . '/plugins/' . $pluginGroup . '/' . $pluginName . '/params/params.xml';
+        // The type is posted with the form: only a plugin of the group, by its folder, names a file to load and
+        // language strings to read ({@see self::pluginFolder()}). Any other type gets no settings of a plugin.
+        $folder = self::pluginFolder(group: $pluginGroup, element: (string) $pluginName);
 
-        self::loadPluginLanguage(group: $pluginGroup, element: $pluginName);
+        if ($folder !== null) {
+            self::loadPluginLanguage(group: $pluginGroup, element: (string) $pluginName);
 
-        if (file_exists($paramsFile)) {
-            // Load the XML file into the form.
-            $form->loadFile($paramsFile, false);
+            if (is_file($folder . '/params/params.xml')) {
+                // Load the XML file into the form.
+                $form->loadFile($folder . '/params/params.xml', false);
+            }
         }
 
         // The plugin's group: paymentsparams, shipmentsparams, ...
         $form->bind([$type . 'params' => $values]);
+
+        return $folder;
     }
     /**
      * Load one plugin's language file, from wherever that plugin keeps it.
@@ -514,6 +685,9 @@ class AlfaHelper
      * installed copy WINS over the one still sitting in the plugin folder; keep
      * that in mind when editing strings, or the edit renders nowhere.
      *
+     * The group and the element make a file name and a folder: names that are
+     * not a plugin's ({@see PluginId}: no path, no dot) load nothing.
+     *
      * @param string $group The plugin group, e.g. 'alfa-shipments'.
      * @param string $element The plugin element, e.g. 'standard'.
      *
@@ -523,11 +697,46 @@ class AlfaHelper
      */
     public static function loadPluginLanguage(string $group, string $element): bool
     {
+        try {
+            PluginId::from($group, $element);
+        } catch (InvalidArgumentException) {
+            return false;
+        }
+
         $language = Factory::getApplication()->getLanguage();
         $file = 'plg_' . $group . '_' . $element;
 
         return $language->load($file, JPATH_ADMINISTRATOR)
             || $language->load($file, JPATH_PLUGINS . '/' . $group . '/' . $element);
+    }
+
+    /**
+     * A plugin's folder, plugins/<group>/<element>, when both are a plugin's names ({@see PluginId}: no path, no dot)
+     * and the folder is there; null otherwise. A plugin type posted with a form or kept on a record is checked here
+     * before it names a file.
+     *
+     *   alfa-payments, standard        -> /path/to/site/plugins/alfa-payments/standard
+     *   alfa-payments, ../../../tmp    -> null
+     *   alfa-payments, nosuchplugin    -> null
+     *
+     * @param string $group The plugin group, e.g. 'alfa-payments'.
+     * @param string $element The plugin element, e.g. 'standard'.
+     *
+     * @return string|null The folder; null when there is no such plugin.
+     *
+     * @since  3.0.0
+     */
+    public static function pluginFolder(string $group, string $element): ?string
+    {
+        try {
+            $id = PluginId::from($group, $element);
+        } catch (InvalidArgumentException) {
+            return null;
+        }
+
+        $folder = JPATH_ROOT . '/plugins/' . $id->group . '/' . $id->element;
+
+        return is_dir($folder) ? $folder : null;
     }
 
     /**
@@ -558,6 +767,20 @@ class AlfaHelper
     }
 
     /**
+     * The zone a list's date bounds are written in, as its state says: 'UTC', which the REST API's list routes
+     * set (filter.date_zone), is UTC; anything else is the shop's time zone, as the screens' calendars hold them (null,
+     * which {@see self::applyDateRange()} reads as the shop's).
+     *
+     * @param mixed $stated The state's filter.date_zone.
+     *
+     * @since  3.0.0
+     */
+    public static function boundsZone(mixed $stated): ?DateTimeZone
+    {
+        return $stated === 'UTC' ? new DateTimeZone('UTC') : null;
+    }
+
+    /**
      * Constrain a query to a date window held in SHOP-LOCAL time.
      *
      * The bounds travel through the UI in the shop's timezone all the way (it is what
@@ -580,13 +803,19 @@ class AlfaHelper
      *
      * An end that names a day and no time (Y-m-d, as a REST client sends it) is that
      * whole day, to its last second, as a preset's end is; a start that names a day is
-     * its first second (2.2.1).
+     * its first second.
+     *
+     * The REST API's bounds are UTC: its list routes hand $zone UTC, so a bound
+     * without a zone is a UTC time and a day is the UTC day, whatever the shop's time
+     * zone. A bound that states its zone ("2026-11-19T11:40:14Z", "...+02:00") is read
+     * in it, on every caller.
      *
      * @param QueryInterface $query Query to constrain.
      * @param string $column Quoted-name-safe column, e.g. 'a.created'.
      * @param string $localStart Lower bound in shop-local time, '' for none.
      * @param string $localEnd Upper bound in shop-local time, '' for none.
      * @param bool $convertToUtc Whether the column stores UTC.
+     * @param DateTimeZone|null $zone The zone a bound without one is written in; null for the shop's.
      *
      *
      * @since   2.0.0
@@ -597,9 +826,10 @@ class AlfaHelper
         string $localStart,
         string $localEnd,
         bool $convertToUtc = true,
+        ?DateTimeZone $zone = null,
     ): void {
         $db = Factory::getContainer()->get(DatabaseInterface::class);
-        $shopTz = self::shopTimezone();
+        $shopTz = $zone ?? self::shopTimezone();
 
         $bound = static function (string $local, bool $isEnd) use ($shopTz, $convertToUtc): string {
             if ($local === '') {
@@ -748,8 +978,8 @@ class AlfaHelper
      * `view_item`) and the plural list name (`view_list`, a menu view).
      *
      * A screen with no section of its own borrows the one it is managed from: document types
-     * and series from Documents, field groups from Form Fields, reservations from Inventory
-     * Movements, item downloads from Items. One map serves the dispatcher, the controllers,
+     * and series from Documents, field groups from Form Fields, reservations and stock alerts
+     * from Inventory Movements, item downloads from Items. One map serves the dispatcher, the controllers,
      * the models, the toolbars and the API, so a screen can never be guarded by one section
      * and drawn by another.
      *
@@ -766,6 +996,10 @@ class AlfaHelper
         'categories' => 'categories',
         'manufacturer' => 'manufacturers',
         'manufacturers' => 'manufacturers',
+        'label' => 'labels',
+        'labels' => 'labels',
+        'pagesection' => 'pagesections',
+        'pagesections' => 'pagesections',
         'itemfield' => 'itemfields',
         'itemfields' => 'itemfields',
         'order' => 'orders',
@@ -788,6 +1022,8 @@ class AlfaHelper
         'inventorymovements' => 'inventorymovements',
         'reservation' => 'inventorymovements',
         'reservations' => 'inventorymovements',
+        'stockalert' => 'inventorymovements',
+        'stockalerts' => 'inventorymovements',
         'place' => 'places',
         'places' => 'places',
         'currency' => 'currencies',
@@ -810,6 +1046,10 @@ class AlfaHelper
         'usergroups' => 'usergroups',
         'notification' => 'notifications',
         'notifications' => 'notifications',
+        'webhook' => 'webhooks',
+        'webhooks' => 'webhooks',
+        'webhookdelivery' => 'webhooks',
+        'webhookdeliveries' => 'webhooks',
     ];
 
     /**
@@ -841,6 +1081,9 @@ class AlfaHelper
      *
      * Always User::authorise(), never Access::check(): only the former lets a Super User through.
      *
+     * @api READ ONLY: whether the user holds alfa.<section>.<action> on com_alfa (a Super User always does); the one
+     *      permission check an extension's back-office screen or download asks.
+     *
      * @param string $section A section ('items') or any entity or screen
      *                        name {@see self::PERMISSION_SECTIONS} knows.
      * @param string $action view | create | edit | edit.state | delete,
@@ -852,16 +1095,78 @@ class AlfaHelper
      */
     public static function can(string $section, string $action, ?\Joomla\CMS\User\User $user = null): bool
     {
+        $permission = self::permissionName(section: $section, action: $action);
+
+        return $permission !== '' && self::holds(permission: $permission, user: $user);
+    }
+
+    /**
+     * May the user release edit locks of a section's records: part of editing, so its edit or create permission
+     * (saving a new record releases its lock straight away). What a list's Check-in and the REST check-in ask before
+     * Joomla's own check of the lock's holder.
+     *
+     * @param string $section A section or any entity or screen name {@see self::PERMISSION_SECTIONS} knows.
+     * @param \Joomla\CMS\User\User|null $user The user, or null for the current identity.
+     *
+     * @since  3.0.0
+     */
+    public static function mayReleaseLocks(string $section, ?\Joomla\CMS\User\User $user = null): bool
+    {
+        return self::can(section: $section, action: 'edit', user: $user) || self::can(section: $section, action: 'create', user: $user);
+    }
+
+    /**
+     * May the user release one record's edit lock from its list, as Joomla's articles list decides the padlock: the
+     * section's edit or create permission ({@see self::mayReleaseLocks()}), and the lock is the user's own, or nobody
+     * holds it, or the user may use System > Global Check-in (core.manage on com_checkin). The padlock of a record
+     * someone else holds is shown, not clickable, to anyone else.
+     *
+     * @param string $section A section or any entity or screen name {@see self::PERMISSION_SECTIONS} knows.
+     * @param int $holder The user holding the lock (the record's checked_out), 0 for none.
+     * @param \Joomla\CMS\User\User|null $user The user, or null for the current identity.
+     *
+     * @since  3.0.0
+     */
+    public static function canCheckin(string $section, int $holder, ?\Joomla\CMS\User\User $user = null): bool
+    {
+        $user ??= Factory::getApplication()->getIdentity();
+
+        return $user !== null
+            && self::mayReleaseLocks(section: $section, user: $user)
+            && ($holder <= 0 || $holder === (int) $user->id || $user->authorise('core.manage', 'com_checkin'));
+    }
+
+    /**
+     * The permission alfa.<section>.<action> a section's action names: the one spelling can() asks, and the
+     * one the REST controllers declare for the API routes page. Empty when the section or the action is.
+     *
+     * @param string $section A section or any entity or screen name {@see self::PERMISSION_SECTIONS} knows.
+     * @param string $action view | create | edit | edit.state | delete, or a section's own.
+     *
+     * @since  3.0.0
+     */
+    public static function permissionName(string $section, string $action): string
+    {
         $section = self::permissionSection($section);
         $action = strtolower(trim($action));
 
-        if ($section === '' || $action === '') {
-            return false;
-        }
+        return $section === '' || $action === '' ? '' : 'alfa.' . $section . '.' . $action;
+    }
 
+    /**
+     * Whether the user holds a permission on com_alfa, named whole: alfa.items.view, alfa.tools. The check
+     * can() makes; a Super User holds every one (User::authorise()).
+     *
+     * @param string $permission The permission.
+     * @param \Joomla\CMS\User\User|null $user The user, or null for the current identity.
+     *
+     * @since  3.0.0
+     */
+    public static function holds(string $permission, ?\Joomla\CMS\User\User $user = null): bool
+    {
         $user ??= Factory::getApplication()->getIdentity();
 
-        return $user !== null && (bool) $user->authorise('alfa.' . $section . '.' . $action, 'com_alfa');
+        return $permission !== '' && $user !== null && (bool) $user->authorise($permission, 'com_alfa');
     }
 
     /**
@@ -873,13 +1178,13 @@ class AlfaHelper
      * @since  2.0.0
      */
     public const LIST_SCREENS = [
-        'items', 'categories', 'manufacturers', 'itemfields',
+        'items', 'categories', 'manufacturers', 'labels', 'pagesections', 'itemfields',
         'orders', 'documents', 'documentseries', 'documenttypes', 'carts',
         'cartrules', 'discounts',
-        'locations', 'inventorymovements', 'reservations',
+        'locations', 'inventorymovements', 'reservations', 'stockalerts',
         'places', 'currencies', 'taxes',
         'payments', 'shipments', 'formfields', 'formfieldgroups', 'orderstatuses',
-        'users', 'usergroups',
+        'users', 'usergroups', 'webhooks', 'webhookdeliveries',
     ];
 
     /**
@@ -892,27 +1197,27 @@ class AlfaHelper
      * @since  2.0.0
      */
     public const FORM_SCREENS = [
-        'item', 'category', 'manufacturer', 'itemfield',
+        'item', 'category', 'manufacturer', 'label', 'pagesection', 'itemfield',
         'order', 'documenttype', 'series',
         'cartrule', 'discount',
         'location',
         'place', 'currency', 'tax',
         'payment', 'shipment', 'formfield', 'formfieldgroup', 'orderstatus',
-        'user', 'usergroup',
+        'user', 'usergroup', 'webhook',
     ];
 
     /**
-     * Admin screens whose own display() checks a permission of its own: Tools and its media screen
-     * (alfa.tools), Notifications (alfa.notifications.view), a plugin panel (its menu entry's
-     * action), the plugin action popup (the section the action works on), the inventory audit
-     * (core.admin), Reset to default (alfa.tools with core.admin), Clear everything
-     * (alfa.data.clear) and Tools > Extensions (alfa.tools; its actions check theirs).
+     * Admin screens whose own display() checks a permission of its own: Tools, its media screen and
+     * its API routes page (alfa.tools), Notifications (alfa.notifications.view), a plugin panel (its
+     * menu entry's action), the plugin action popup (the section the action works on), the inventory
+     * audit and the price check (core.admin), Reset to default (alfa.tools with core.admin), Clear
+     * everything (alfa.data.clear) and Tools > Extensions (alfa.tools; its actions check theirs).
      *
      * @var string[]
      *
      * @since  2.0.0
      */
-    public const SELF_GUARDED_SCREENS = ['tools', 'toolsmedia', 'notifications', 'panel', 'action', 'inventoryaudit', 'resetdefaults', 'cleardata', 'extensions'];
+    public const SELF_GUARDED_SCREENS = ['tools', 'toolsmedia', 'apiroutes', 'tasks', 'outbound', 'notifications', 'panel', 'action', 'inventoryaudit', 'priceaudit', 'resetdefaults', 'cleardata', 'extensions'];
 
     /**
      * What each standard Joomla list and record task does, as a permission verb. Alfa's own tasks
@@ -937,6 +1242,10 @@ class AlfaHelper
         'archive' => 'edit.state',
         'trash' => 'edit.state',
         'report' => 'edit.state',
+        // The featured lists' star and toolbar actions (Controller\Traits\HasFeaturedTasks), as Joomla's lists of
+        // articles and contacts run them.
+        'featured' => 'edit.state',
+        'unfeatured' => 'edit.state',
         'saveorder' => 'edit.state',
         'saveorderajax' => 'edit.state',
         'reorder' => 'edit.state',
@@ -989,6 +1298,12 @@ class AlfaHelper
         'itemdownloads.delete' => ['items', 'edit'],
         'item.executefieldaction' => ['items', 'edit'],
         'notifications.panel' => ['notifications', 'view'],
+        // The Stock alerts list is opened with the stock screens' view; its requests are deleted with the delete of
+        // the Stock group's records, Stock locations.
+        'stockalerts.delete' => ['locations', 'delete'],
+        'webhook.test' => ['webhooks', 'edit'],
+        'webhook.newsecret' => ['webhooks', 'edit'],
+        'webhook.endoverlap' => ['webhooks', 'edit'],
     ];
 
     /**
@@ -1150,8 +1465,9 @@ class AlfaHelper
 
     /**
      * Whether a request renders a record's own form: a record screen ({@see self::FORM_SCREENS})
-     * on its edit layout, read as {@see self::recordLayout()} reads it. The record's other layouts
-     * (an order's payment popup, an item's combination editor) are not its form.
+     * on its edit layout, or on its modal layout, the same form in a window opened from another
+     * screen, read as {@see self::recordLayout()} reads it. The record's other layouts (an order's
+     * payment popup, an item's combination editor) are not its form.
      *
      * @param string $view The view.
      * @param string $layout The requested layout.
@@ -1161,7 +1477,84 @@ class AlfaHelper
      */
     public static function isRecordForm(string $view, string $layout): bool
     {
-        return \in_array(strtolower(trim($view)), self::FORM_SCREENS, true) && self::recordLayout(layout: $layout) === 'edit';
+        return \in_array(strtolower(trim($view)), self::FORM_SCREENS, true) && \in_array(self::recordLayout(layout: $layout), ['edit', 'modal'], true);
+    }
+
+    /**
+     * The page a record's form in a window (its modal layout) ends on: Joomla's modalreturn layout,
+     * in the window's own page (tmpl=component). Saved or closed, the page tells the screen that
+     * opened the window; refused, it shows Joomla's message and tells nothing.
+     *
+     * @param string $view The record screen, e.g. 'itemfield'.
+     * @param int $id The record id, 0 for none.
+     * @param string $fromTask What ended the form: save, cancel or refused.
+     *
+     * @return string The address, routed.
+     *
+     * @since  3.0.0
+     */
+    public static function modalReturn(string $view, int $id, string $fromTask): string
+    {
+        return Route::_('index.php?option=com_alfa&view=' . strtolower(trim($view)) . '&layout=modalreturn&tmpl=component'
+            . ($id > 0 ? '&id=' . $id : '') . '&from-task=' . $fromTask, false);
+    }
+
+    /**
+     * The address a record's form goes back to on Close and Save & Close when the record is opened from this page: the
+     * page's own address, base64 encoded, as Joomla's form controller reads a return value. The address is relative,
+     * index.php with the request's query and no scheme or host, so the controller takes it as internal whatever host
+     * the request or the configuration names. A record form is itself reached only through its edit task, so a form
+     * page gives its edit task's address (index.php?option=com_alfa&task=<view>.edit&id=<id>).
+     *
+     * @since  3.0.0
+     */
+    public static function returnPage(): string
+    {
+        $input = Factory::getApplication()->getInput();
+        $view = strtolower(RequestScalar::cmd($input, 'view'));
+        $id = $view === '' ? 0 : self::recordId(view: $view, input: $input);
+
+        if ($id > 0 && self::isRecordForm(view: $view, layout: RequestScalar::string($input, 'layout'))) {
+            return base64_encode('index.php?option=com_alfa&task=' . $view . '.edit&id=' . $id);
+        }
+
+        $query = Uri::getInstance()->getQuery();
+
+        return base64_encode($query === '' ? 'index.php' : 'index.php?' . $query);
+    }
+
+    /**
+     * A link that opens a record (task=<view>.edit) with the page to go back to on Close and Save & Close: this page
+     * when none is given. Any other link is given back as it is: a list keeps its own way back. Plugins build their
+     * links to a record the same way.
+     *
+     * @param string $url The link, before routing.
+     * @param string $return The return address, base64 encoded; '' for this page's ({@see self::returnPage()}).
+     *
+     * @since  3.0.0
+     */
+    public static function withReturn(string $url, string $return = ''): string
+    {
+        if (preg_match('/[?&]task=[a-z]+\.edit(&|$)/i', $url) !== 1) {
+            return $url;
+        }
+
+        return $url . '&return=' . rawurlencode($return !== '' ? $return : self::returnPage());
+    }
+
+    /**
+     * The page a request names to go back to (return, base64 encoded as {@see self::returnPage()} gives it), decoded,
+     * when it is an internal address; '' when the request names none or an address elsewhere.
+     *
+     * @param Input $input The request.
+     *
+     * @since  3.0.0
+     */
+    public static function returnAddress(Input $input): string
+    {
+        $address = base64_decode((string) RequestScalar::read($input, 'return', '', 'base64'), true);
+
+        return \is_string($address) && $address !== '' && Uri::isInternal($address) ? $address : '';
     }
 
     /**

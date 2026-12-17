@@ -15,6 +15,7 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 use Alfa\Component\Alfa\Administrator\Event\Panel\PanelListQueryEvent;
 use Alfa\Component\Alfa\Administrator\Model\Traits\HasDateRangeFilterTrait;
 use Alfa\Component\Alfa\Administrator\Model\Traits\HasFormDerivedFiltersTrait;
+use Alfa\Component\Alfa\Administrator\Model\Traits\ResetsPageOnFilterChangeTrait;
 use Alfa\Component\Alfa\Administrator\Panel\PanelDispatcher;
 use Alfa\Component\Alfa\Administrator\Panel\PanelIdentity;
 use Alfa\Component\Alfa\Administrator\Panel\PanelResolver;
@@ -25,6 +26,7 @@ use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 use Joomla\CMS\MVC\Model\ListModel;
 use Joomla\Database\DatabaseQuery;
+use UnexpectedValueException;
 
 /**
  * The shared list model behind every panel: a native {@see ListModel}, so search,
@@ -42,6 +44,7 @@ class PanelModel extends ListModel
 {
     use HasDateRangeFilterTrait;
     use HasFormDerivedFiltersTrait;
+    use ResetsPageOnFilterChangeTrait;
 
     /**
      * @since  2.0.0
@@ -98,10 +101,18 @@ class PanelModel extends ListModel
         // validates list[fullordering] against it.
         $this->filter_fields = $this->declaredSortColumns();
 
+        // Before the two reads below write the request's search and state into the panel's filters: the request is
+        // compared with the filters the panel held.
+        $newFilters = $this->requestChangesFilters();
+
         $this->setState('filter.search', $this->getUserStateFromRequest($this->context . '.filter.search', 'filter_search', '', 'string'));
         $this->setState('filter.state', $this->getUserStateFromRequest($this->context . '.filter.state', 'filter_state', '', 'string'));
 
         parent::populateState($ordering, $direction);
+
+        if ($newFilters) {
+            $this->startOnFirstPage();
+        }
 
         // The shared date window, but ONLY for a panel whose form asks for it;
         // otherwise every panel would carry phantom filter.date_* state (and an
@@ -281,6 +292,9 @@ class PanelModel extends ListModel
     /**
      * The list query: built entirely by the owning plugin against its own table.
      *
+     * @return DatabaseQuery The query the plugin built; the one PanelListQueryEvent::getQuery() hands it.
+     *
+     * @throws UnexpectedValueException When the database driver builds no DatabaseQuery (every Joomla driver does).
      *
      * @since  2.0.0
      */
@@ -288,6 +302,10 @@ class PanelModel extends ListModel
     {
         $db = $this->getDatabase();
         $query = $db->getQuery(true);
+
+        if (!$query instanceof DatabaseQuery) {
+            throw new UnexpectedValueException('A panel list is built on a DatabaseQuery; the database driver gave ' . get_debug_type($query) . '.');
+        }
 
         $identity = $this->getIdentity();
 
@@ -326,7 +344,7 @@ class PanelModel extends ListModel
     }
 
     /**
-     * Whether the current page of rows could not be read (2.2.1).
+     * Whether the current page of rows could not be read.
      *
      *
      * @since  2.2.1
@@ -335,8 +353,8 @@ class PanelModel extends ListModel
 
     /**
      * The current page of rows. A query error (native {@see ListModel::getItems} answers false and keeps the
-     * database's message as the model's error) reaches the layout as an empty list, never as one false row (2.2.1:
-     * the (array) cast made [false] of it); the message is logged, and {@see self::listFailed()} says so for
+     * database's message as the model's error) reaches the layout as an empty list, never as one false row (an
+     * (array) cast would make [false] of it); the message is logged, and {@see self::listFailed()} says so for
      * the view to tell staff, without the database's words.
      *
      * @return mixed[]

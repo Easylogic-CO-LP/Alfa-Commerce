@@ -9,6 +9,8 @@
 
 namespace Alfa\Component\Alfa\Site\Service\Cart;
 
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
+
 defined('_JEXEC') or die;
 
 /**
@@ -29,6 +31,8 @@ defined('_JEXEC') or die;
 final class CartSnapshotFactory
 {
     /**
+     * A settled reading: everything a view asks, the offers included.
+     *
      * @param HydratedCart $state The cart as loaded.
      * @param CartComputation $computation What is computed about it.
      * @param array $paymentViews What each payment method asked to show, keyed by id.
@@ -38,9 +42,32 @@ final class CartSnapshotFactory
      */
     public function from(HydratedCart $state, CartComputation $computation, array $paymentViews = [], array $shipmentViews = []): CartSnapshot
     {
+        return $this->reading($state, $computation, true, $paymentViews, $shipmentViews);
+    }
+
+    /**
+     * A plain reading: the lines and the totals, and no offers (null), for a surface that shows no method: no method
+     * plugin is asked what to show. The chosen carrier is still asked for the shipping total.
+     *
+     * @param HydratedCart $state The cart as loaded.
+     * @param CartComputation $computation What is computed about it.
+     *
+     * @since  3.0.0
+     */
+    public function plain(HydratedCart $state, CartComputation $computation): CartSnapshot
+    {
+        return $this->reading($state, $computation, false);
+    }
+
+    private function reading(
+        HydratedCart $state,
+        CartComputation $computation,
+        bool $withOffers,
+        array $paymentViews = [],
+        array $shipmentViews = [],
+    ): CartSnapshot {
         $totals = $computation->totals();
         $rules = $computation->rules();
-        $methods = $computation->methods();
 
         return new CartSnapshot(
             cartId: $state->id(),
@@ -72,31 +99,65 @@ final class CartSnapshotFactory
                 progress: $rules->displayableProgress(),
                 total: $rules->total(),
             ),
-            offers: new CartOffersView(
-                hasPayments: $methods->hasPaymentCandidates(),
-                hasShipments: $methods->hasShipmentCandidates(),
-                paymentRequirement: $methods->paymentRequirement(),
-                shipmentRequirement: $methods->shipmentRequirement(),
-                payments: $methods->payments(),
-                paymentsIgnoringShipping: $methods->paymentsIgnoringShipping(),
-                shipments: $methods->shipments(),
-                selectedPaymentId: $state->paymentId(),
-                selectedShipmentId: $state->shipmentId(),
-                // The reconciliation notices, plus, only where the page can
-                // actually act on it, the reason a cart with no known
-                // destination is being offered less.
-                notices: [
-                    'payment' => $methods->notices('payment'),
-                    'shipment' => array_values(array_filter(array_merge(
-                        $methods->notices('shipment'),
-                        [$methods->destinationNotice('shipment')],
-                    ))),
-                ],
-                paymentViews: $paymentViews,
-                shipmentViews: $shipmentViews,
-            ),
+            // After the totals, as always: the offer read finds the chosen carrier's answer they asked for.
+            offers: $withOffers ? $this->offers($state, $computation, $paymentViews, $shipmentViews) : null,
             customer: $state->subject()->customer(),
             placeId: $computation->deliveryPlaceId(),
+            shipmentId: $state->shipmentId(),
+        );
+    }
+
+    private function offers(HydratedCart $state, CartComputation $computation, array $paymentViews, array $shipmentViews): CartOffersView
+    {
+        $methods = $computation->methods();
+        $payments = $methods->payments();
+        $fees = [];
+
+        // The fee each offered method would add, worked out as the totals work out the chosen one's.
+        foreach ($payments as $id => $method) {
+            $fee = $computation->paymentFee($method);
+
+            if ($fee !== null) {
+                $fees[(int) $id] = $fee->taxIncl;
+            }
+        }
+
+        return new CartOffersView(
+            hasPayments: $methods->hasPaymentCandidates(),
+            hasShipments: $methods->hasShipmentCandidates(),
+            paymentRequirement: $methods->paymentRequirement(),
+            shipmentRequirement: $methods->shipmentRequirement(),
+            payments: $payments,
+            paymentsIgnoringShipping: $methods->paymentsIgnoringShipping(),
+            shipments: $methods->shipments(),
+            selectedPaymentId: $state->paymentId(),
+            selectedShipmentId: $state->shipmentId(),
+            // The reconciliation notices, plus, only where the page can
+            // actually act on it, the reason a cart with no known
+            // destination is being offered less.
+            notices: [
+                'payment' => $methods->notices('payment'),
+                'shipment' => array_values(array_filter(array_merge(
+                    $methods->notices('shipment'),
+                    [$methods->destinationNotice('shipment')],
+                ))),
+            ],
+            paymentViews: $paymentViews,
+            shipmentViews: $shipmentViews,
+            needs: [
+                MethodKind::Shipment->value => $methods->needs(MethodKind::Shipment),
+                MethodKind::Payment->value => $methods->needs(MethodKind::Payment),
+            ],
+            paymentFees: $fees,
+            refusals: [
+                MethodKind::Shipment->value => $methods->refusals(MethodKind::Shipment),
+                MethodKind::Payment->value => $methods->refusals(MethodKind::Payment),
+            ],
+            withdrawnShipment: $methods->withdrawnChosen(),
+            notShared: [
+                MethodKind::Shipment->value => $methods->notSharedNotice(MethodKind::Shipment),
+                MethodKind::Payment->value => $methods->notSharedNotice(MethodKind::Payment),
+            ],
         );
     }
 }

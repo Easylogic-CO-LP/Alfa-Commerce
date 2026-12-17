@@ -33,24 +33,37 @@ use Joomla\CMS\Log\Log;
  *                    the post-save enforcer.
  *   - is_cancelled - multi-row family (Returned, Refunded, Cancelled).
  *   - is_completed - multi-row family (Delivered, Picked up, Paid).
+ *   - is_customer_cancel - singleton, optional: the status a customer's
+ *                    cancel moves an order to, on a row of the cancelled
+ *                    family only; no holder means customers cannot cancel.
  *
  * Guards read state through OrderStatusHelper::getAll() (request-cached),
  * so checks add one DB roundtrip per request, not per call.
  *
- *   canSaveStatus()      -> Save would not (a) put two roles on one row
- *                           or (b) drop the last published holder of a
- *                           role.
+ *   canSaveStatus()      -> Save would not (a) put two roles on one row,
+ *                           (b) give the customer cancel role to a row
+ *                           outside the cancelled family or (c) drop the
+ *                           last published holder of a role.
  *   removableStatuses()  -> Bulk delete / unpublish: returns the subset
  *                           of submitted PKs that's safe to remove
  *                           (admin sees a warning per skipped row, the
  *                           rest still process).
  *   clearSingletonStatusOnOtherRows() -> post-save side effect that
- *                           keeps is_initial at exactly one holder.
+ *                           keeps is_initial and is_customer_cancel at one
+ *                           holder at most.
  *
  * @since  1.0.0
  */
 class OrderstatusModel extends AlfaAdminModel
 {
+    /**
+     * The records carry an edit lock: their form takes it and the list's Check-in releases it.
+     *
+     * @var bool
+     * @since  3.0.0
+     */
+    protected $checks_out = true;
+
     /**
      * @var string The entity a plugin targets with $context->targets('orderstatus').
      * @since  2.0.0
@@ -58,7 +71,15 @@ class OrderstatusModel extends AlfaAdminModel
     protected string $alfaEntity = 'orderstatus';
 
     /**
-     * CONTRACT COVERAGE NOTES (decided at migration):
+     * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
+     *
+     * @var list<int>
+     * @since  3.0.0
+     */
+    protected array $listStates = [1, 0, 2, -2];
+
+    /*
+     * CONTRACT COVERAGE NOTES:
      * - save(): the role-invariant guard (canSaveStatus) returns before parent::save(),
      *   so the onAlfaAdminValidate/BeforeSave/AfterSave bracket fires only for saves
      *   that pass the guard: a vetoed save never touches the DB, nothing to observe.
@@ -73,6 +94,12 @@ class OrderstatusModel extends AlfaAdminModel
      * @var string
      */
     public $typeAlias = 'com_alfa.orderstatus';
+
+    /**
+     * @var object|null The record the edit form binds when no kept post fills it.
+     * @since  3.0.0
+     */
+    protected $item = null;
 
     /**
      * Form id: matches `forms/orderstatus.xml`.
@@ -91,13 +118,13 @@ class OrderstatusModel extends AlfaAdminModel
     private const EXCLUSIVE_FLAGS = ['is_initial', 'is_cancelled', 'is_completed'];
 
     /**
-     * Subset of EXCLUSIVE_FLAGS that are cross-row singletons.
-     * clearSingletonOnOtherRows() clears these on other rows when this
-     * row claims them.
+     * Role flags at most one row holds. clearSingletonStatusOnOtherRows()
+     * clears each on the other rows when this row claims it, so setting
+     * one on a status takes it from the status that had it.
      *
      * @var string[]
      */
-    private const SINGLETON_FLAGS = ['is_initial'];
+    private const SINGLETON_FLAGS = ['is_initial', 'is_customer_cancel'];
 
     /**
      * Role flag -> language key for the human-readable role name,
@@ -191,8 +218,9 @@ class OrderstatusModel extends AlfaAdminModel
     /**
      * Pull the form-submitted admin recipient ids into a clean int list.
      *
-     * The `sql` multi-select can submit the value as an array, a single
-     * scalar, or empty. Normalises to int[] dropping zero / negative.
+     * The recipients picker (a multi-select) can submit the value as an
+     * array, a single scalar, or empty. Normalises to int[] dropping zero /
+     * negative.
      *
      * @param array $data Submitted form payload.
      *
@@ -205,7 +233,7 @@ class OrderstatusModel extends AlfaAdminModel
         $raw = $data['admin_recipient_ids'] ?? [];
 
         if (!is_array($raw)) {
-            $raw = ($raw === '' || $raw === null) ? [] : (array) $raw;
+            $raw = $raw === '' ? [] : (array) $raw;
         }
 
         return array_values(array_unique(array_filter(
@@ -393,7 +421,7 @@ class OrderstatusModel extends AlfaAdminModel
      *
      * Guards run before `parent::save()` so a rejected row never
      * touches the DB. On success: sync the per-language tables, enforce
-     * the singleton, invalidate the helper cache.
+     * the singletons, invalidate the helper cache.
      *
      * @param array $data Submitted form payload.
      *
@@ -427,7 +455,7 @@ class OrderstatusModel extends AlfaAdminModel
 
         // Auto-issuance rule rows (subform) -> one JSON column. Normalised
         // whenever the save carries the rules (a REST create or update with or
-        // without the delivery-note setting, 2.2.1) and on every full form save
+        // without the delivery-note setting) and on every full form save
         // (the delivery-note radio always posts), so removing the last row
         // clears the stored rules too.
         if (\array_key_exists('issues_doc_rules', $data) || \array_key_exists('issues_delivery_note', $data)) {
@@ -495,7 +523,6 @@ class OrderstatusModel extends AlfaAdminModel
         // may not change state must not be shown. Refused the way AdminModel::publish() refuses.
         if (!AlfaHelper::can(section: $this->alfaEntity, action: 'edit.state', user: $this->getCurrentUser())) {
             Log::add(Text::_('JLIB_APPLICATION_ERROR_EDITSTATE_NOT_PERMITTED'), Log::WARNING, 'jerror');
-            $pks = [];
 
             return false;
         }
@@ -509,11 +536,7 @@ class OrderstatusModel extends AlfaAdminModel
                 refusals:     $refusals,
             );
 
-            foreach ($refusals as $refusal) {
-                Factory::getApplication()->enqueueMessage($refusal, 'warning');
-            }
-
-            if (empty($pks)) {
+            if (!$this->alfaKeepsOut(left: $pks, refusals: $refusals)) {
                 return false;
             }
         }
@@ -546,10 +569,7 @@ class OrderstatusModel extends AlfaAdminModel
     {
         // Permission first: the role and in-use guards below read the statuses and their order
         // counts and name them in their messages, which a user who may not delete must not see.
-        if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 
@@ -564,20 +584,9 @@ class OrderstatusModel extends AlfaAdminModel
             refusals:   $refusals,
         );
 
-        if (empty($pks)) {
-            // Every status asked for is the last holder of a role. A model error, not a queued message: the
-            // back office prints it, and the REST delete answers 409 with the sentence instead of 204 for a
-            // row that is still there (2.2.1).
-            if ($refusals !== []) {
-                $this->setError(new DeleteRefusedException(implode(' ', $refusals)));
-            }
-
+        // The last holder of a role is kept; the others go.
+        if (!$this->alfaKeepsOut(left: $pks, refusals: $refusals, delete: true)) {
             return false;
-        }
-
-        // Some of them were kept for their role: the others go, and each kept one is named.
-        foreach ($refusals as $refusal) {
-            Factory::getApplication()->enqueueMessage($refusal, 'warning');
         }
 
         // IN-USE GUARD: a status referenced by orders is part of their
@@ -594,7 +603,7 @@ class OrderstatusModel extends AlfaAdminModel
 
             if ($used > 0) {
                 // A model error, not a queued message: the REST delete answers it with 409 and the sentence
-                // instead of 204 for a status that is still there (2.2.1).
+                // instead of 204 for a status that is still there.
                 $this->setError(new DeleteRefusedException(Text::sprintf('COM_ALFA_ORDERSTATUS_DELETE_IN_USE', (int) $pk, $used)));
 
                 return false;
@@ -615,6 +624,25 @@ class OrderstatusModel extends AlfaAdminModel
         }
 
         return $result;
+    }
+
+    /**
+     * The last status that holds a role is never deleted, and the last published one of a role is not moved to the
+     * trash either.
+     *
+     * @param int $id The status.
+     *
+     * @since  3.0.0
+     */
+    public function keptForGood(int $id): ?DeleteRefusedException
+    {
+        $refusals = [];
+
+        if ($this->removableStatuses(pks: [$id], messageKey: 'COM_ALFA_ORDERSTATUS_DELETE_LAST_ROLE_HOLDER', refusals: $refusals) !== []) {
+            $this->removableStatuses(pks: [$id], messageKey: 'COM_ALFA_ORDERSTATUS_PUBLISH_LAST_ROLE_HOLDER', requireState: 1, refusals: $refusals);
+        }
+
+        return $refusals === [] ? null : DeleteRefusedException::of(sentence: implode(' ', $refusals));
     }
 
     /**
@@ -670,10 +698,14 @@ class OrderstatusModel extends AlfaAdminModel
     //  Invariant guards: read state via OrderStatusHelper::getAll().
 
     /**
-     * Can this save go through? Combines the two save-time invariants:
+     * Can this save go through? Combines the three save-time invariants:
      *
-     *   1. At most one role flag per row (within-row exclusion).
-     *   2. The save doesn't drop the last published holder of a role
+     *   1. At most one of Initial, Cancellation and Completed per row
+     *      (within-row exclusion).
+     *   2. The customer cancel role only on a row of the cancelled
+     *      family, as the row will be saved: a new row and an existing
+     *      one alike.
+     *   3. The save doesn't drop the last published holder of a role
      *      - checked only when $prev is set (existing rows). Catches
      *      both un-ticking the flag and unpublishing the row via the
      *      Status dropdown.
@@ -706,7 +738,21 @@ class OrderstatusModel extends AlfaAdminModel
             return false;
         }
 
-        // Rule 2: only existing rows can orphan a role.
+        // Rule 2: the customer cancel role belongs to a cancellation status only. A flag the save leaves out keeps
+        // its stored value.
+        $customerCancel = (int) ($data['is_customer_cancel'] ?? $prev->is_customer_cancel ?? 0) === 1;
+        $cancelled = (int) ($data['is_cancelled'] ?? $prev->is_cancelled ?? 0) === 1;
+
+        if ($customerCancel && !$cancelled) {
+            Factory::getApplication()->enqueueMessage(
+                Text::_('COM_ALFA_ORDERSTATUS_SAVE_CUSTOMER_CANCEL_NEEDS_CANCELLED'),
+                'warning',
+            );
+
+            return false;
+        }
+
+        // Rule 3: only existing rows can orphan a role.
         if ($prev === null) {
             return true;
         }
@@ -868,8 +914,8 @@ class OrderstatusModel extends AlfaAdminModel
      * Clear singleton role flags on every status OTHER than $currentId.
      *
      * Called after `parent::save()` whenever the saved row claims a
-     * singleton flag, so the "= 1" invariant holds. Multi-row flags
-     * are skipped: multiple statuses may carry them.
+     * singleton flag, so no two rows hold it. Multi-row flags are
+     * skipped: multiple statuses may carry them.
      *
      * @param int $currentId PK of the status just saved.
      * @param array $data Submitted form payload.

@@ -1,31 +1,44 @@
 <?php
 /**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
  * Sub-template: linked Joomla account display, edit modal and trigger buttons.
  *
  * Rendered from edit.php via $this->loadTemplate('user_popup').
  * Expects $this->linkedUser (bool) and $this->editUrl (string).
- *
- * @package    Alfa Commerce
  */
 
 // No direct access.
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\EmailAddress;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 
 if (!$this->linkedUser || !$this->editUrl) {
     return;
 }
+
+// The popup shows the Alfa loader while the account's form loads in it.
+$this->getDocument()->getWebAssetManager()->useScript('com_alfa.core-loader');
 ?>
 
-<?php // Name + email?>
+<?php // Name, username and email?>
 <p class="mb-1">
     <strong><?php echo $this->escape($this->item->joomla_name ?? '-'); ?></strong>
+    <?php if (($this->item->joomla_username ?? '') !== '') : ?>
+        <code class="raw-value ms-2"><?php echo EmailAddress::markup((string) $this->item->joomla_username); ?></code>
+    <?php endif; ?>
     <span class="text-muted ms-2">
-        <?php echo $this->escape($this->item->joomla_email ?? ''); ?>
+        <?php echo EmailAddress::markup((string) ($this->item->joomla_email ?? '')); ?>
     </span>
 </p>
+
+<?php // What is edited in the Joomla user, said above the button that opens it. ?>
+<p class="form-text mt-0 mb-2"><?php echo Text::_('COM_ALFA_USER_JOOMLA_ACCOUNT_NOTE'); ?></p>
 
 <?php // Trigger buttons?>
 <button type="button"
@@ -60,13 +73,8 @@ echo HTMLHelper::_(
                   . '</button>',
     ],
     '<div style="position:relative;width:100%;height:80vh;">
-        <div id="joomlaUserLoader"
-             style="position:absolute;inset:0;display:flex;align-items:center;
-                    justify-content:center;background:#fff;z-index:10;">
-            <div class="spinner-border text-secondary" role="status">
-                <span class="visually-hidden">' . Text::_('COM_ALFA_LOADING') . '</span>
-            </div>
-        </div>
+        <alfa-core-loader id="joomlaUserLoader" inline size="140" hidden
+             style="position:absolute;inset:0;pointer-events:none"></alfa-core-loader>
         <iframe
             id="joomlaUserIframe"
             src=""
@@ -91,12 +99,12 @@ document.addEventListener('DOMContentLoaded', () => {
     let editFormLoaded = false;
 
     function showLoader() {
-        loader.style.display = 'flex';
+        loader.hidden = false;
         iframe.style.opacity = '0';
     }
 
     function hideLoader() {
-        loader.style.display = 'none';
+        loader.hidden = true;
         iframe.style.opacity = '1';
     }
 

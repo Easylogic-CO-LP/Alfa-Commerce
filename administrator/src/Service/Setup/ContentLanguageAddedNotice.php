@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Setup;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
@@ -26,10 +27,11 @@ use Throwable;
  * Tells the administrators how much of the shop a content language added later still lacks.
  *
  * A content language published after the shop already has products, categories and the rest
- * reads every untranslated text in the default content language, so nothing is broken: this is a
- * warning, never an error. One notice per language says how many records of each translatable
- * kind have no text of their own in it yet, and links to Tools: Backfill empty translations. It
- * never runs Backfill.
+ * reads every untranslated text in the default content language, so nothing is broken and nothing
+ * needs doing: this is information, never a warning. One notice per language says how many records
+ * of each translatable kind have no text of their own in it yet, that they read the default
+ * language's meanwhile, and names Tools: Backfill empty translations only as the way to copy the
+ * texts one time. It never runs Backfill.
  *
  * NEW TO ALFA. A language is new when it is published while Alfa has no language tables for it
  * ({@see self::newLanguages()}, read before the language sync makes them). The languages published
@@ -37,9 +39,11 @@ use Throwable;
  * language published again keeps the tables it had, so a notice once dismissed stays dismissed
  * until another language is added.
  *
- * WHAT IS COUNTED. The tables Backfill fills ({@see SyncHelper::getMultilingualSchema()}), and in
- * each the records Backfill would fill: no row in the language, or an empty name (title for a form
- * field group), while another language has one.
+ * WHAT IS COUNTED. The tables the forms translate ({@see SyncHelper::getMultilingualSchema()}), which
+ * Backfill fills, and in each the records Backfill would fill: no row in the language, or an empty
+ * name (title for a form field group), while another language has one. Backfill also fills a
+ * product's own sections, its variants' texts and the item fields' values from the default language;
+ * they are not counted, as the records a merchant counts the shop by are.
  *
  * KEPT CURRENT. Recounted after a save writes the language for a counted table, and after Backfill
  * finishes, only while the notice stands: a dismissed or cleared notice is never touched again.
@@ -59,12 +63,13 @@ final class ContentLanguageAddedNotice
     public const KEY_PREFIX = 'alfa.translations.';
 
     /**
-     * Where the notice leads: Tools, Database Sync, where Backfill empty translations is.
+     * Where the notice leads: the Maintenance tab of Tools, where Backfill empty translations, which it names as a
+     * choice, is.
      *
      * @var string
      * @since  2.1.1
      */
-    public const BACKFILL_URL = 'index.php?option=com_alfa&view=tools#dbsync';
+    public const BACKFILL_URL = 'index.php?option=com_alfa&view=tools#maintenance';
 
     /**
      * The tables the notice names first, as a merchant counts the shop; the others follow in Backfill's order.
@@ -125,7 +130,7 @@ final class ContentLanguageAddedNotice
 
             return $new;
         } catch (Throwable $e) {
-            self::warn(message: 'The new content languages could not be read: ' . $e->getMessage());
+            self::warn(message: 'The new content languages could not be read: ' . ErrorText::of($e));
 
             return [];
         }
@@ -153,7 +158,7 @@ final class ContentLanguageAddedNotice
                     }
                 }
             } catch (Throwable $e) {
-                self::warn(message: 'The notice of the added language ' . $code . ' failed: ' . $e->getMessage());
+                self::warn(message: 'The notice of the added language ' . $code . ' failed: ' . ErrorText::of($e));
             }
         }
     }
@@ -197,7 +202,7 @@ final class ContentLanguageAddedNotice
                 }
             }
         } catch (Throwable $e) {
-            self::warn(message: 'The notices of removed content languages were not cleared: ' . $e->getMessage());
+            self::warn(message: 'The notices of removed content languages were not cleared: ' . ErrorText::of($e));
         }
     }
 
@@ -226,7 +231,7 @@ final class ContentLanguageAddedNotice
                 self::refresh(langCode: $code);
             }
         } catch (Throwable $e) {
-            self::warn(message: 'The translation counts were not brought up to date after a save: ' . $e->getMessage());
+            self::warn(message: 'The translation counts were not brought up to date after a save: ' . ErrorText::of($e));
         }
     }
 
@@ -242,7 +247,7 @@ final class ContentLanguageAddedNotice
                 self::refresh(langCode: $code);
             }
         } catch (Throwable $e) {
-            self::warn(message: 'The translation counts were not brought up to date after Backfill: ' . $e->getMessage());
+            self::warn(message: 'The translation counts were not brought up to date after Backfill: ' . ErrorText::of($e));
         }
     }
 
@@ -336,7 +341,7 @@ final class ContentLanguageAddedNotice
     }
 
     /**
-     * Write one language's notice with its counts: a warning, dismissible, leading to Backfill.
+     * Write one language's notice with its counts: information, dismissible, leading to Backfill's tab.
      *
      * @param string $langCode The language.
      * @param array<string, int> $counts What {@see self::counts()} returned.
@@ -364,7 +369,7 @@ final class ContentLanguageAddedNotice
             title:    NotificationText::of('COM_ALFA_NOTIFY_TRANSLATIONS_TITLE', $label),
             options:  [
                 'group' => NotificationHelper::GROUP_SETUP,
-                'severity' => 'warning',
+                'severity' => 'info',
                 'message' => NotificationText::of('COM_ALFA_NOTIFY_TRANSLATIONS_MSG', $label, $list),
                 'url' => self::BACKFILL_URL,
             ],
@@ -373,7 +378,7 @@ final class ContentLanguageAddedNotice
 
     /**
      * "2,503 products": a count of one table's records in words, the number grouped as the
-     * reader's language groups it, as a notice's parameter (since 2.1.4).
+     * reader's language groups it, as a notice's parameter.
      *
      * @param string $table The base table (e.g. "#__alfa_items").
      * @param int $count The records.
@@ -416,7 +421,7 @@ final class ContentLanguageAddedNotice
     }
 
     /**
-     * The tables Backfill fills, read once per request.
+     * The tables the forms translate, which Backfill fills, read once per request.
      *
      * @return array<string, array{pk: string, fields: string[]}>
      *

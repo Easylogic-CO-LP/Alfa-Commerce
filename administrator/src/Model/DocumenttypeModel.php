@@ -14,10 +14,14 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\DocumentTypes\DocumentTypeRegistry;
 use Alfa\Component\Alfa\Administrator\Service\DocumentTypes\PairingRefusedException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
+use RuntimeException;
+use Throwable;
 
 /**
  * Document type admin model: the merchant-facing surface of the
@@ -44,7 +48,15 @@ class DocumenttypeModel extends AlfaAdminModel
     protected string $alfaEntity = 'documenttype';
 
     /**
-     * CONTRACT COVERAGE NOTES (decided at migration):
+     * The states its list's Change status sets: Publish and Unpublish.
+     *
+     * @var list<int>
+     * @since  3.0.0
+     */
+    protected array $listStates = [1, 0];
+
+    /*
+     * CONTRACT COVERAGE NOTES:
      * - save() merges the raw per-language name keys and strips the registry-owned
      *   semantic columns BEFORE parent::save(), so onAlfaAdminBeforeSave sees the
      *   already-stripped data: a plugin cannot smuggle a protected column back in.
@@ -69,7 +81,7 @@ class DocumenttypeModel extends AlfaAdminModel
      */
     private const PROTECTED_COLUMNS = [
         'alias', 'family', 'quantity_pool', 'shows_prices', 'movement_mode',
-        'requires_original', 'requires_buyer_tax_id', 'stock_effect',
+        'requires_buyer_tax_id', 'stock_effect',
         'default_layout', 'is_core', 'params',
     ];
 
@@ -175,9 +187,7 @@ class DocumenttypeModel extends AlfaAdminModel
                         corrects: (array) $data['corrects'],
                     );
                 } catch (PairingRefusedException $e) {
-                    $this->setError(self::pairingRefusal(refusal: $e));
-
-                    return false;
+                    return $this->refuseField(pointer: '/corrects', sentence: self::pairingRefusal(refusal: $e), escaped: true);
                 }
             }
         }
@@ -195,6 +205,64 @@ class DocumenttypeModel extends AlfaAdminModel
             data:              $data,
             aliasFields:       [],
         );
+
+        return true;
+    }
+
+    /**
+     * Delete document types with their names in every language, in one transaction: a delete that ends early leaves
+     * the types and their names as they were. Without it the names of a deleted type stayed in the language tables.
+     *
+     * @param array &$pks The types to delete; narrowed to the ones deleted.
+     *
+     * @return bool True on success.
+     *
+     * @since  3.0.0
+     */
+    public function delete(&$pks)
+    {
+        // ApiController::delete() hands the model a SCALAR id; only parent::delete() normalises, and everything below
+        // runs before it.
+        $pks = array_values(array_filter(array_map('intval', (array) $pks), static fn (int $id): bool => $id > 0));
+
+        if (!$this->alfaMayDelete(pks: $pks)) {
+            return false;
+        }
+
+        if ($pks === []) {
+            return true;
+        }
+
+        // Every delete veto, Alfa's and Joomla's, before the transaction: no plugin code runs under its locks.
+        if (!$this->alfaAskBeforeDelete(pks: $pks)) {
+            return false;
+        }
+
+        $db = $this->alfaDriver();
+        $db->transactionStart(true);
+
+        try {
+            $this->alfaDeleteAsked = true;
+
+            if (!parent::delete($pks)) {
+                TransactionState::rollBackLevel(db: $db, failure: new RuntimeException('The document types were not deleted.'));
+
+                return false;
+            }
+
+            // MULTILINGUAL: the names of the deleted types, with them.
+            MultilingualHelper::deleteMultilingualData(
+                ids:               $pks,
+                primaryColumnName: 'id_document_type',
+                tableName:         '#__alfa_document_types',
+            );
+
+            TransactionState::commitLevel(db: $db);
+        } catch (Throwable $e) {
+            TransactionState::rollBackLevel(db: $db, failure: $e);
+
+            throw $e;
+        }
 
         return true;
     }
@@ -240,13 +308,13 @@ class DocumenttypeModel extends AlfaAdminModel
     protected function canDelete($record)
     {
         if ((int) ($record->is_core ?? 0) === 1) {
-            $this->setError(Text::_('COM_ALFA_DOCUMENTTYPE_ERROR_DELETE_CORE'));
+            $this->setError(new DeleteRefusedException(Text::_('COM_ALFA_DOCUMENTTYPE_ERROR_DELETE_CORE')));
 
             return false;
         }
 
         if ($this->isReferenced(alias: (string) $record->alias)) {
-            $this->setError(Text::_('COM_ALFA_DOCUMENTTYPE_ERROR_DELETE_REFERENCED'));
+            $this->setError(new DeleteRefusedException(Text::_('COM_ALFA_DOCUMENTTYPE_ERROR_DELETE_REFERENCED')));
 
             return false;
         }
@@ -257,12 +325,12 @@ class DocumenttypeModel extends AlfaAdminModel
         $pairedBy = $this->pairedBy(alias: (string) $record->alias);
 
         if ($pairedBy !== []) {
-            $this->setError(Text::sprintf(
-                'COM_ALFA_DOCUMENTTYPE_ERROR_DELETE_PAIRED',
-                implode(', ', array_map(
-                    static fn (string $alias): string => htmlspecialchars(DocumentHelper::typeLabel($alias), ENT_QUOTES, 'UTF-8'),
-                    $pairedBy,
-                )),
+            // A refusal of the delete, as the other models' (the screen prints its message, the REST delete answers 409
+            // with its plain sentence): the types' names escaped for the screen, as they are for the REST answer.
+            $labels = array_map(static fn (string $alias): string => DocumentHelper::typeLabel($alias), $pairedBy);
+            $this->setError(new DeleteRefusedException(
+                Text::sprintf('COM_ALFA_DOCUMENTTYPE_ERROR_DELETE_PAIRED', implode(', ', array_map(static fn (string $label): string => htmlspecialchars($label, ENT_QUOTES, 'UTF-8'), $labels))),
+                Text::sprintf('COM_ALFA_DOCUMENTTYPE_ERROR_DELETE_PAIRED', implode(', ', $labels)),
             ));
 
             return false;

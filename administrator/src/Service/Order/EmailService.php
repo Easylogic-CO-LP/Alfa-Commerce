@@ -14,22 +14,42 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\EmailLayouts;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
+use Alfa\Component\Alfa\Administrator\Helper\InstalledLanguage;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderHelper;
+use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RoleRegistry;
+use Alfa\Component\Alfa\Administrator\Helper\SiteAddress;
+use Alfa\Component\Alfa\Administrator\Model\FormfieldsModel;
+use Alfa\Component\Alfa\Administrator\Model\OrderModel;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\AccountSearch;
+use Alfa\Component\Alfa\Administrator\Service\Document\DocumentWords;
 use Alfa\Component\Alfa\Administrator\Service\Document\PdfRenderer;
 use Alfa\Component\Alfa\Administrator\Service\Download\Entitlements;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
+use Alfa\Component\Alfa\Site\Helper\PriceDisplay;
+use Alfa\Component\Alfa\Site\Service\Order\Order;
+use Alfa\Component\Alfa\Site\Service\Order\OrderConfirmation;
+use Alfa\Component\Alfa\Site\Service\Order\PayAgain;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxBreakdown;
 use Exception;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
+use Joomla\CMS\Mail\Exception\MailDisabledException;
 use Joomla\CMS\Mail\Mail;
 use Joomla\CMS\Mail\MailerFactoryInterface;
-use Joomla\CMS\Uri\Uri;
+use Joomla\CMS\Mail\MailHelper;
 use Joomla\Database\ParameterType;
+use PHPMailer\PHPMailer\Exception as MailerException;
 use RuntimeException;
+use stdClass;
 use Throwable;
 
 /**
@@ -44,13 +64,14 @@ use Throwable;
  *   EmailService::deliverForStatus(int $orderId, int $statusId, callable $attempt, callable $outcome): void
  *     one recipient at a time, each recipient's outcome reported as it comes (sent, failed before or at the
  *     server's answer, or unknown: handed over with no answer). The order's status e-mail and placement e-mail
- *     tasks send through it (2.1.4).
- *   EmailService::sendForStatusChange(int $orderId, int $newStatusId): void
- *     every recipient at once, failures logged only.
+ *     tasks send through it.
  *
- * Hooked from OrderModel::save() right after the stock-transition
- * branch on `$oldStatusId !== $newStatusId`. Wrapped in its own
- * try/catch so a mail failure never blocks the order save.
+ * A status change queues the order.status_email task, which sends
+ * through deliverForStatus() once the change has committed; a mail failure is
+ * recorded on that task and never touches the order.
+ *
+ * The order screen's Send payment link sends through sendPaymentLink(): the customer alone, the link to pay the order
+ * again, its outcome answered at once.
  *
  * Token catalogue (see availableTokens() for the live list shown in the
  * admin picker):
@@ -107,12 +128,29 @@ class EmailService
     public const OUTCOME_MAIL_OFF = 'mail_off';
 
     /**
+     * A recipient's outcome: not sent, by the shop's rule: an administrator recipient that can no longer log in to the
+     * administrator is not sent the order's details ({@see AccountSearch::staffCondition()}). Reported once, before
+     * anything is sent, with how the recipient is named as its error; settled, never attempted again.
+     *
+     * @since  3.0.0
+     */
+    public const OUTCOME_SKIPPED = 'skipped';
+
+    /**
+     * How the unit of a recipient not sent to begins, before its role and address (skipped:admin:...): never the unit
+     * of one sent to.
+     *
+     * @since  3.0.0
+     */
+    public const UNIT_SKIPPED = 'skipped:';
+
+    /**
      * Default layout id for the order-email wrapper. Order-email layouts
      * live under layouts/emails/order/<name>.php (id emails.order.<name>);
      * 'default' is the shipped one. Override via
      *   administrator/templates/<the default administrator template>/html/layouts/com_alfa/emails/order/default.php
      * when a site needs custom branding: the one template every mail reads, whatever application sends it
-     * ({@see EmailLayouts}, 2.2.1).
+     * ({@see EmailLayouts}).
      */
     private const LAYOUT_ID = 'emails.order.default';
 
@@ -127,6 +165,16 @@ class EmailService
     public const SUBJECT_POSITION = 'subject';
 
     /**
+     * The position the note to the customer of ONE send fills: what staff typed on the order for a status change or
+     * for sending the status e-mail again. The layout renders it like any other position ($position('note'), after
+     * the intro in the shipped layout); it is never authored on the status, so discovery leaves it out of the
+     * composer and no default is seeded for it.
+     *
+     * @since  3.0.0
+     */
+    public const NOTE_POSITION = 'note';
+
+    /**
      * Language-key prefix for a position's seedable default content.
      * The full key is PREFIX . strtoupper($position), e.g.
      * COM_ALFA_ORDEREMAIL_DEFAULT_INTRO. Resolved per content-language
@@ -136,11 +184,11 @@ class EmailService
     private const DEFAULT_KEY_PREFIX = 'COM_ALFA_ORDEREMAIL_DEFAULT_';
 
     /**
-     * Request-scoped cache of body positions per layout id.
+     * Request-scoped cache of discoverSequence() per layout id.
      * Keyed by layout id (e.g. 'emails.order.default') ->
-     * ordered list of position names found in the rendered layout.
+     * the ordered slots found in the rendered layout.
      *
-     * @var array<string, string[]>
+     * @var array<string, list<array{type: string, name: string}>>
      */
     private static array $positionsCache = [];
 
@@ -196,7 +244,7 @@ class EmailService
      *
      * @param string $layoutId Joomla layout id (e.g. 'emails.order.default').
      *
-     * @return array<int, array{type:string, name?:string}> Ordered entries.
+     * @return list<array{type: string, name: string}> Ordered entries: a position's name, or a block's partial id.
      *
      * @since  1.0.0
      */
@@ -211,7 +259,7 @@ class EmailService
 
         $record = static function (string $type, string $name = '') use (&$seq, &$seen): void {
             if ($type === 'position') {
-                if ($name === '' || $name === self::SUBJECT_POSITION || isset($seen[$name])) {
+                if ($name === '' || $name === self::SUBJECT_POSITION || $name === self::NOTE_POSITION || isset($seen[$name])) {
                     return;
                 }
                 $seen[$name] = true;
@@ -266,7 +314,7 @@ class EmailService
             );
         } catch (Throwable $e) {
             Log::add(
-                entry:    'EmailService::discoverSequence failed for "' . $layoutId . '": ' . $e->getMessage(),
+                entry:    'EmailService::discoverSequence failed for "' . $layoutId . '": ' . ErrorText::of($e),
                 priority: Log::ERROR,
                 category: 'com_alfa.orderemail',
             );
@@ -281,18 +329,23 @@ class EmailService
      * The number an order is known by to its customer: its id.
      *
      * The confirmation e-mail's {order_number}, the fallback subject of the status e-mails, the order-complete page and
-     * the order picker of the test e-mail all show it. Up to 2.2.0 an invoice number was preferred; nothing wrote one,
-     * and 2.2.1 drops the column.
+     * the order picker of the test e-mail all show it.
      *
-     * @param object $order The order row.
+     * Two forms of the one argument. A plugin passes the Order reader it was handed (Order); that is the form of
+     * the plugin-facing API, and a plugin never reaches for Order::row() to call this. Core's own code passes the order
+     * row as it loaded it (a stdClass).
+     *
+     * @api READ ONLY: the number the customer knows the order by; a plugin passes the Order reader it is handed.
+     *
+     * @param Order|stdClass $order The Order reader (plugins), or the order row (core).
      *
      * @return string The order number.
      *
      * @since  2.1.1
      */
-    public static function orderNumber(object $order): string
+    public static function orderNumber(Order|stdClass $order): string
     {
-        return (string) (int) ($order->id ?? 0);
+        return (string) ($order instanceof Order ? $order->id() : (int) ($order->id ?? 0));
     }
 
     /**
@@ -429,12 +482,7 @@ class EmailService
         }
 
         try {
-            $factory = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory();
-            $model = $factory->createModel('Formfields', 'Administrator');
-
-            if (!$model) {
-                return $cache = [];
-            }
+            $model = Models::create(FormfieldsModel::class);
 
             // Force populateState() first (see loadFormFieldRows notes).
             $model->getState('list.ordering');
@@ -527,6 +575,15 @@ class EmailService
                 // The newest order names no currency: the preview is drawn
                 // from the stand-in, never from that order's amounts.
                 $order = null;
+            } catch (Throwable $e) {
+                // An order that cannot be read: the preview is of the status's
+                // texts, so the stand-in serves it too.
+                Log::add(
+                    entry:    'E-mail preview: order #' . (int) $mostRecent->id . ' could not be read: ' . ErrorText::of($e),
+                    priority: Log::WARNING,
+                    category: 'com_alfa.orderemail',
+                );
+                $order = null;
             }
         }
 
@@ -552,7 +609,7 @@ class EmailService
      * Send a real test email for the picked combination.
      *
      * Used by the admin "Send test" button on the orderstatus edit
-     * screen. Unlike sendForStatusChange() this:
+     * screen. Unlike the live dispatch (deliverForStatus()) this:
      *   - Takes the destination address directly (not derived from
      *     `notify_customer` / `admin_recipient_ids`).
      *   - Builds tokens against the specific order admin picked (not
@@ -572,9 +629,11 @@ class EmailService
      * @param string $destinationEmail Single recipient address.
      *
      *
-     * @throws RuntimeException When the order/status can't be loaded
-     *                          or the destination is missing; caller
-     *                          surfaces the message to the admin.
+     * @throws RefusedException When the destination is not an address, the order or the status cannot be read, or
+     *                          the recipient's e-mail has no parts: the screen shows its sentence, the REST API its
+     *                          status at its pointer.
+     * @throws \Joomla\CMS\Mail\Exception\MailDisabledException When the site's mail is off: the message was
+     *                                                          composed and the mailer refused it.
      *
      * @since  1.0.0
      */
@@ -588,25 +647,19 @@ class EmailService
         $recipient = $recipient === 'admin' ? 'admin' : 'customer';
 
         if ($destinationEmail === '' || !filter_var($destinationEmail, FILTER_VALIDATE_EMAIL)) {
-            throw new RuntimeException(
-                Text::_('COM_ALFA_ORDEREMAIL_TEST_INVALID_EMAIL'),
-            );
+            throw RefusedException::invalid(code: 'invalid_email', sentence: Text::_('COM_ALFA_ORDEREMAIL_TEST_INVALID_EMAIL'), pointer: '/destination');
         }
 
         $order = self::loadOrder(orderId: $orderId);
 
         if ($order === null) {
-            throw new RuntimeException(
-                Text::sprintf('COM_ALFA_ORDEREMAIL_TEST_ORDER_NOT_FOUND', $orderId),
-            );
+            throw RefusedException::invalid(code: 'order_not_found', sentence: Text::sprintf('COM_ALFA_ORDEREMAIL_TEST_ORDER_NOT_FOUND', $orderId), pointer: '/order_id');
         }
 
         $status = self::loadStatusForLanguage(statusId: $statusId, langTag: $langTag);
 
         if ($status === null) {
-            throw new RuntimeException(
-                Text::sprintf('COM_ALFA_ORDEREMAIL_TEST_STATUS_NOT_FOUND', $statusId),
-            );
+            throw new RefusedException(new Refusal(code: 'status_not_found', sentence: Text::sprintf('COM_ALFA_ORDEREMAIL_TEST_STATUS_NOT_FOUND', $statusId), status: Refusal::NOT_FOUND));
         }
 
         $positions = self::decodePositions(
@@ -616,9 +669,7 @@ class EmailService
         );
 
         if (empty($positions)) {
-            throw new RuntimeException(
-                Text::_('COM_ALFA_ORDEREMAIL_TEST_NO_CONTENT'),
-            );
+            throw RefusedException::invalid(code: 'invalid', sentence: Text::_('COM_ALFA_ORDEREMAIL_TEST_NO_CONTENT'), pointer: '/recipient');
         }
 
         $tokens = self::buildTokens(order: $order, status: $status, langTag: $langTag);
@@ -648,9 +699,7 @@ class EmailService
             context:   self::buildLayoutContext(order: $order, status: $status, recipient: $recipient, langTag: $langTag),
         );
 
-        $mailer = Factory::getContainer()
-            ->get(MailerFactoryInterface::class)
-            ->createMailer();
+        $mailer = self::mailer();
 
         $mailer->isHtml(true);
         $mailer->addRecipient($destinationEmail);
@@ -753,57 +802,14 @@ class EmailService
     }
 
     /**
-     * Send customer + admin status-change notifications for an order
-     * transitioning INTO $newStatusId.
-     *
-     * Customer email: gated by `notify_customer` on the status row,
-     * sent to the order's customer (#__users.email via id_user).
-     *
-     * Admin emails: one mail per user listed in `admin_recipient_ids`
-     * (JSON array of #__users.id values). Each recipient gets its own
-     * Mailer instance so a failure on one doesn't poison the rest;
-     * blocked / missing users are filtered out by resolveAdminRecipientEmails().
-     *
-     * @param int $orderId Order whose status just changed.
-     * @param int $newStatusId Status the order is transitioning into.
-     *
-     *
-     * @since  1.0.0
-     */
-    public static function sendForStatusChange(int $orderId, int $newStatusId): void
-    {
-        try {
-            // Every recipient, each failure logged by dispatch() as it happens.
-            self::deliverForStatus(
-                orderId: $orderId,
-                statusId: $newStatusId,
-                attempt: static fn (string $unit): bool => true,
-                outcome: static function (string $unit, string $outcome, string $error): void {
-                },
-            );
-        } catch (Throwable $e) {
-            // Mail dispatch must never block the order save: log and move on.
-            Log::add(
-                entry:    Text::sprintf(
-                    'COM_ALFA_ORDEREMAIL_LOG_SEND_FAILED',
-                    $orderId,
-                    $newStatusId,
-                    $e->getMessage(),
-                ),
-                priority: Log::ERROR,
-                category: 'com_alfa.orderemail',
-            );
-        }
-    }
-
-    /**
      * Whether entering a status sends anything: the status tells the customer, or has an administrator recipient who
-     * may receive mail (not blocked, an address set). The two facts {@see self::deliverForStatus()} returns on at once
+     * may receive mail (not blocked, an address set, able to log in to the administrator). The two facts
+     * {@see self::deliverForStatus()} returns on at once
      * when both are missing, read in one statement: what a status change reads to decide whether its e-mail single has
-     * work (2.2.0).
+     * work.
      *
      * @param int $statusId The status entered.
-     * @param bool $customer Whether the customer may be told; false for a change made silent for the customer (2.2.1),
+     * @param bool $customer Whether the customer may be told; false for a change made silent for the customer,
      *                       when only the administrator recipients count.
      *
      * @since  2.2.0
@@ -815,16 +821,9 @@ class EmailService
         }
 
         $db = Factory::getContainer()->get('DatabaseDriver');
-        $recipients = $db->getQuery(true)
-            ->select('1')
-            ->from($db->quoteName('#__alfa_orderstatus_recipients', 'r'))
-            ->join('INNER', $db->quoteName('#__users', 'u') . ' ON ' . $db->quoteName('u.id') . ' = ' . $db->quoteName('r.id_user'))
-            ->where($db->quoteName('r.id_orderstatus') . ' = ' . $db->quoteName('s.id'))
-            ->where($db->quoteName('u.block') . ' = 0')
-            ->where($db->quoteName('u.email') . " <> ''");
         $query = $db->getQuery(true)
             ->select($db->quoteName('s.notify_customer'))
-            ->select('EXISTS (' . $recipients . ') AS ' . $db->quoteName('admins'))
+            ->select(self::staffRecipientsSql(statusColumn: 's.id') . ' AS ' . $db->quoteName('admins'))
             ->from($db->quoteName('#__alfa_orders_statuses', 's'))
             ->where($db->quoteName('s.id') . ' = :statusId')
             ->bind(':statusId', $statusId, ParameterType::INTEGER);
@@ -834,43 +833,67 @@ class EmailService
     }
 
     /**
+     * Whether a status has an administrator recipient who may receive mail (not blocked, an address set, able to log in
+     * to the administrator: {@see AccountSearch::staffCondition()}), as an SQL condition on the status column a query
+     * names: the one definition of "the status tells staff", read by {@see self::notifiesForStatus()} and by the order
+     * statuses list, which publishes it as notifies_staff. The status e-mail sends to those recipients alone
+     * ({@see self::adminRecipients()}).
+     *
+     * @param string $statusColumn The status id column of the query it goes into, e.g. 's.id' or 'a.id'.
+     *
+     * @return string An EXISTS (...) condition.
+     *
+     * @since  3.0.0
+     */
+    public static function staffRecipientsSql(string $statusColumn): string
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $recipients = $db->getQuery(true)
+            ->select('1')
+            ->from($db->quoteName('#__alfa_orderstatus_recipients', 'r'))
+            ->join('INNER', $db->quoteName('#__users', 'u') . ' ON ' . $db->quoteName('u.id') . ' = ' . $db->quoteName('r.id_user'))
+            ->where($db->quoteName('r.id_orderstatus') . ' = ' . $db->quoteName($statusColumn))
+            ->where($db->quoteName('u.block') . ' = 0')
+            ->where($db->quoteName('u.email') . " <> ''")
+            ->where(AccountSearch::staffCondition(db: $db, accountColumn: 'u.id'));
+
+        return 'EXISTS (' . $recipients . ')';
+    }
+
+    /**
      * The status e-mail of an order, one recipient at a time, each recipient's outcome reported as it comes.
      *
-     * The recipients are the status's: the customer when `notify_customer` is set, and every user in
-     * `admin_recipient_ids`. Each is a unit named by role and address (customer:..., admin:...). A recipient the
-     * caller declines (one recorded sent before) is skipped; every other one is sent to and its outcome reported:
-     * self::OUTCOME_SENT, OUTCOME_FAILED (nothing was delivered) or OUTCOME_UNKNOWN (handed over with no answer).
+     * The recipients are the status's: the customer when `notify_customer` is set, and the users in
+     * `admin_recipient_ids` who may receive mail ({@see self::adminRecipients()}). Each is a unit named by role and
+     * address (customer:..., admin:...). An administrator recipient that can no longer log in to the administrator is
+     * not sent the order's details: its unit (skipped:admin:...) is reported self::OUTCOME_SKIPPED, with how the
+     * recipient is named, before anything is sent. A recipient the caller declines (one recorded sent before) is left
+     * out; every other one is sent to and its outcome reported: self::OUTCOME_SENT, OUTCOME_FAILED (nothing was
+     * delivered) or OUTCOME_UNKNOWN (handed over with no answer).
      * With sending mail switched off for the site nothing is sent: each recipient is OUTCOME_MAIL_OFF.
      * A send never throws: an exception from here was raised before any recipient was sent to, so nothing was
-     * delivered. An order or a status that no longer exists owes nothing.
+     * delivered. A status that no longer exists owes nothing; the order is its task's to check (OrderTaskHandler::run()),
+     * so one deleted since is a failure to read it, and the task's next run ends by that rule.
      *
      * @param int $orderId The order.
      * @param int $statusId The status the e-mail is about.
      * @param callable(string): bool $attempt Whether to send to a recipient, by unit.
      * @param callable(string, string, string): void $outcome A recipient's unit, outcome and error.
      * @param bool $customer Whether the customer is told when the status says so; false for a change made silent for the
-     *                       customer (2.2.1), whose e-mail goes to the administrator recipients alone.
+     *                       customer, whose e-mail goes to the administrator recipients alone.
+     * @param bool $customerAsked Whether staff asked for the customer's e-mail: the customer is then told even when the
+     *                            status does not tell the customer by itself. A status without customer texts then
+     *                            reports the customer's unit failed, with the reason, rather than sending nothing in
+     *                            silence.
+     * @param string $note The note to the customer of this send, printed in the layout's note position; '' for none.
      *
      * @throws Throwable When the order or its data cannot be read (nothing was sent).
      *
      * @since  2.1.4
      */
-    public static function deliverForStatus(int $orderId, int $statusId, callable $attempt, callable $outcome, bool $customer = true): void
+    public static function deliverForStatus(int $orderId, int $statusId, callable $attempt, callable $outcome, bool $customer = true, bool $customerAsked = false, string $note = ''): void
     {
         if ($orderId <= 0 || $statusId <= 0) {
-            return;
-        }
-
-        // A deleted order owes nothing; one that exists but cannot be read is a failure to retry, never a quiet end.
-        $db = Factory::getContainer()->get('DatabaseDriver');
-        $exists = (int) $db->setQuery(
-            $db->getQuery(true)
-                ->select('COUNT(*)')
-                ->from($db->quoteName('#__alfa_orders'))
-                ->where($db->quoteName('id') . ' = ' . $orderId),
-        )->loadResult();
-
-        if ($exists === 0) {
             return;
         }
 
@@ -880,29 +903,40 @@ class EmailService
             throw new RuntimeException('Order #' . $orderId . ' could not be read for its status e-mail.');
         }
 
-        $langTag = self::resolveLangTag(idLanguage: (int) ($order->id_language ?? 0));
+        $langTag = OrderLanguage::tagOf((int) ($order->id_language ?? 0));
         $status = self::loadStatusForLanguage(statusId: $statusId, langTag: $langTag);
 
         if ($status === null) {
             return;
         }
 
-        $notifyCustomer = $customer && (int) ($status->notify_customer ?? 0) === 1;
-        $adminRecipients = self::resolveAdminRecipientEmails(statusId: $statusId);
+        $notifyCustomer = $customer && ($customerAsked || (int) ($status->notify_customer ?? 0) === 1);
+        $recipients = self::adminRecipients(statusId: $statusId);
+        $adminRecipients = $recipients['send'];
 
-        if (!$notifyCustomer && empty($adminRecipients)) {
+        // A recipient that can no longer log in to the administrator is not sent the order's details: reported once,
+        // before anything is sent, so the order's history names it.
+        foreach ($recipients['skip'] as $address => $name) {
+            $unit = self::UNIT_SKIPPED . 'admin:' . $address;
+
+            if ($attempt($unit)) {
+                $outcome($unit, self::OUTCOME_SKIPPED, $name);
+            }
+        }
+
+        if (!$notifyCustomer && $adminRecipients === []) {
             return;
         }
 
         $tokens = self::buildTokens(order: $order, status: $status, langTag: $langTag);
 
         // Mail switched off for the site: nothing is sent, and no download link is minted for the customer. Each
-        // recipient is logged as a failed send, as Joomla's refusal was before 2.1.4.
+        // recipient is logged as a failed send.
         $mailOff = !Factory::getApplication()->get('mailonline', 1);
         $offError = 'Sending mail is switched off for the site (Global Configuration, Send Mail: No).';
         $notSent = static function (string $unit) use ($outcome, $offError, $orderId, $statusId): void {
             Log::add(
-                entry:    Text::sprintf('COM_ALFA_ORDEREMAIL_LOG_SEND_FAILED', $orderId, $statusId, $offError),
+                entry:    self::notSentLine(orderId: $orderId, statusId: $statusId, reason: $offError),
                 priority: Log::ERROR,
                 category: 'com_alfa.orderemail',
             );
@@ -912,6 +946,7 @@ class EmailService
         if ($notifyCustomer) {
             $address = self::resolveCustomerEmail(order: $order);
             $unit = 'customer:' . $address;
+            $customerPositions = self::decodePositions(json: $status->email_positions_customer ?? '');
 
             if ($address === '') {
                 // A notification with nowhere to go is a fact worth a trace: an order whose customer has no email
@@ -923,12 +958,16 @@ class EmailService
                 );
             } elseif ($mailOff && $attempt($unit)) {
                 $notSent($unit);
+            } elseif ($customerPositions === [] && $attempt($unit)) {
+                // A status with no customer texts has no e-mail to send: said as the unit's failure, so the history
+                // and Background name it, instead of a send that quietly composed nothing.
+                $outcome($unit, self::OUTCOME_FAILED, 'The status #' . $statusId . ' has no customer e-mail texts (Order statuses, the Customer tab), so nothing was composed for the customer.');
             } elseif ($attempt($unit)) {
                 // Sales-document PDFs (attach_document_pdf status flag): customer email only; the legal copy goes to
                 // the buyer. The download links are composed here, for the send that carries them.
                 $result = self::dispatch(
                     recipient:   $address,
-                    positions:   self::decodePositions(json: $status->email_positions_customer ?? ''),
+                    positions:   self::withNote(positions: $customerPositions, note: $note, langTag: $langTag),
                     tokens:      $tokens,
                     orderId:     $orderId,
                     orderNumber: self::orderNumber(order: $order),
@@ -945,7 +984,8 @@ class EmailService
         }
 
         if (!empty($adminRecipients)) {
-            $adminPositions = self::decodePositions(json: $status->email_positions_admin ?? '');
+            // Staff read the note too: their copy shows what the customer was told.
+            $adminPositions = self::withNote(positions: self::decodePositions(json: $status->email_positions_admin ?? ''), note: $note, langTag: $langTag);
             $adminLayout = (string) ($status->email_layout_admin ?? self::LAYOUT_ID);
             $adminContext = self::buildLayoutContext(order: $order, status: $status, recipient: 'admin', langTag: $langTag);
 
@@ -981,6 +1021,190 @@ class EmailService
     }
 
     /**
+     * The order's payment link, e-mailed to its customer: what the order screen's Send payment link sends.
+     *
+     * The message is the order e-mail's layout (emails.order.default, or the administrator template's override of it)
+     * with its Pay now block, the order's lines, totals and payments. Its subject and opening are this message's own
+     * (COM_ALFA_ORDEREMAIL_PAYLINK_SUBJECT and COM_ALFA_ORDEREMAIL_PAYLINK_INTRO), since a status's texts speak of the
+     * status; the layout's other positions keep their default texts. Everything is in the order's language. Download
+     * links are never composed here: composing one rotates its token and would end the link the customer already holds.
+     *
+     * Sent only while the order may be paid again (PayAgain::verdict() answers open); the link is checked again on
+     * every use. One recipient, the customer; the shop gets no copy.
+     *
+     * @param int $orderId The order.
+     *
+     * @return array{outcome: string, recipient: string, error: string, in_shop: bool} The outcome: self::OUTCOME_SENT,
+     *                                                                                 OUTCOME_FAILED (an empty
+     *                                                                                 recipient when the order names no
+     *                                                                                 address), OUTCOME_UNKNOWN or
+     *                                                                                 OUTCOME_MAIL_OFF; the address;
+     *                                                                                 the error when it was not sent,
+     *                                                                                 and whether the shop's own work
+     *                                                                                 stopped it, not the mailer
+     *                                                                                 (self::stoppedInTheShop()).
+     *
+     * @throws RuntimeException When the order may not be paid again, or it or its status cannot be read (nothing sent).
+     *
+     * @since  3.0.0
+     */
+    public static function sendPaymentLink(int $orderId): array
+    {
+        $order = self::loadOrder(orderId: $orderId);
+
+        if ($order === null) {
+            throw new RuntimeException('Order #' . $orderId . ' could not be read for its payment link.');
+        }
+
+        $verdict = PayAgain::verdict(orderId: $orderId);
+
+        if ($verdict !== PayAgain::OPEN) {
+            throw new RuntimeException('Order #' . $orderId . ' may not be paid again (' . $verdict . '): no payment link is sent.');
+        }
+
+        $langTag = OrderLanguage::tagOf((int) ($order->id_language ?? 0));
+        $statusId = (int) ($order->id_order_status ?? 0);
+        $status = self::loadStatusForLanguage(statusId: $statusId, langTag: $langTag);
+        $payUrl = PayAgain::link(order: $order);
+
+        if ($status === null || $payUrl === '') {
+            throw new RuntimeException('Order #' . $orderId . ' has no readable status or no payment key: no payment link is sent.');
+        }
+
+        $recipient = self::resolveCustomerEmail(order: $order);
+
+        if ($recipient === '') {
+            return ['outcome' => self::OUTCOME_FAILED, 'recipient' => '', 'error' => 'The order names no customer e-mail address.', 'in_shop' => false];
+        }
+
+        if (!Factory::getApplication()->get('mailonline', 1)) {
+            return ['outcome' => self::OUTCOME_MAIL_OFF, 'recipient' => $recipient, 'error' => 'Sending mail is switched off for the site (Global Configuration, Send Mail: No).', 'in_shop' => false];
+        }
+
+        $positions = array_replace(self::defaultsForLanguage(layoutId: self::LAYOUT_ID, langTag: $langTag), [
+            self::SUBJECT_POSITION => MultilingualHelper::firstTranslated(key: 'COM_ALFA_ORDEREMAIL_PAYLINK_SUBJECT', langTag: $langTag),
+            'intro' => MultilingualHelper::firstTranslated(key: 'COM_ALFA_ORDEREMAIL_PAYLINK_INTRO', langTag: $langTag),
+        ]);
+        $context = array_replace(
+            self::buildLayoutContext(order: $order, status: $status, recipient: 'customer', langTag: $langTag),
+            ['payUrl' => $payUrl],
+        );
+
+        $result = self::dispatch(
+            recipient:   $recipient,
+            positions:   $positions,
+            tokens:      self::buildTokens(order: $order, status: $status, langTag: $langTag),
+            orderId:     $orderId,
+            orderNumber: self::orderNumber(order: $order),
+            statusId:    $statusId,
+            layoutId:    self::LAYOUT_ID,
+            context:     $context,
+        );
+
+        return [
+            'outcome' => $result[0] ?? self::OUTCOME_FAILED,
+            'recipient' => $recipient,
+            'error' => $result[1] ?? 'Nothing was composed to send.',
+            'in_shop' => $result[2] ?? false,
+        ];
+    }
+
+    /**
+     * The mailer every e-mail of the shop is made with: Joomla's, so it is sent from Joomla's own sender (Global
+     * Configuration, Server, Mail) and the site's mail authentication (SPF, DKIM) holds; with the store e-mail
+     * (Options, Store contact email) as its Reply-To when one is set, so a reply reaches the shop.
+     *
+     * @throws RuntimeException When the site's mailer is not Joomla's: the shop's e-mails need its HTML and
+     *                          attachments.
+     *
+     * @since  3.0.0
+     */
+    public static function mailer(): Mail
+    {
+        $mailer = Factory::getContainer()->get(MailerFactoryInterface::class)->createMailer();
+
+        if (!$mailer instanceof Mail) {
+            throw new RuntimeException('The site\'s mailer is not Joomla\'s.');
+        }
+
+        $params = ComponentHelper::getParams('com_alfa');
+        $replyTo = trim((string) $params->get('store_email', ''));
+
+        if ($replyTo !== '' && MailHelper::isEmailAddress($replyTo)) {
+            $mailer->addReplyTo($replyTo, trim((string) $params->get('store_name', '')));
+        }
+
+        return $mailer;
+    }
+
+    /**
+     * Send one staff message about an order: a subject and a plain text, written in the shop's administrator language
+     * by its caller, with the link to the order on the administrator. The one way core sends staff a message that is not
+     * a status e-mail (a card dispute's e-mail).
+     *
+     * @param string $recipient The address.
+     * @param string $subject The subject, plain text.
+     * @param string $text The message, plain text.
+     * @param int $orderId The order it is about.
+     * @param string $language The language the text is written in, a tag (el-GR): the message's lang
+     *                         (NotificationText::snapshotWithLanguage() says it for a notice's text).
+     *
+     * @return array{0: string, 1: string} The outcome (self::OUTCOME_*) and its error.
+     *
+     * @since  3.0.0
+     */
+    public static function sendStaffMessage(string $recipient, string $subject, string $text, int $orderId, string $language): array
+    {
+        $watch = null;
+        $sent = false;
+
+        try {
+            $link = SiteAddress::root() . 'administrator/index.php?option=com_alfa&task=order.edit&id=' . $orderId;
+            $html = self::staffMessageHtml(subject: $subject, text: $text, link: $link, language: $language);
+            $mailer = self::mailer();
+            $mailer->isHtml(true);
+            $mailer->addRecipient($recipient);
+            $mailer->setSubject($subject);
+            $mailer->setBody($html);
+            $watch = MailHandover::watch(mailer: $mailer);
+            $sent = $mailer->Send() !== false;
+
+            if (!$sent) {
+                throw new RuntimeException('The mailer did not send the message.');
+            }
+
+            return [self::OUTCOME_SENT, ''];
+        } catch (Throwable $e) {
+            Log::add('Staff message about order #' . $orderId . ' not sent: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orderemail');
+
+            return [$watch?->outcome(sent: $sent) ?? self::OUTCOME_FAILED, ErrorText::of($e)];
+        }
+    }
+
+    /**
+     * A staff message as the e-mail's HTML: a whole document whose lang is the language its text is written in, so mail
+     * programs and screen readers read it in that language; the application's when the tag names no installed
+     * administrator language ({@see InstalledLanguage::tag()}).
+     *
+     * @param string $subject The subject, plain text: the document's title.
+     * @param string $text The message, plain text.
+     * @param string $link The order's address on the administrator.
+     * @param string $language The text's language, a tag.
+     *
+     * @since  3.0.0
+     */
+    private static function staffMessageHtml(string $subject, string $text, string $link, string $language): string
+    {
+        $esc = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
+        $tag = InstalledLanguage::tag(tag: $language) ?? Factory::getApplication()->getLanguage()->getTag();
+
+        return '<!DOCTYPE html><html lang="' . $esc($tag) . '"><head><meta charset="UTF-8"><title>' . $esc($subject) . '</title></head><body>'
+            . '<p>' . nl2br($esc($text)) . '</p>'
+            . '<p><a href="' . $esc($link) . '">' . $esc($link) . '</a></p>'
+            . '</body></html>';
+    }
+
+    /**
      * PDFs of every ISSUED document of the order, rendered in memory on
      * demand (voided docs are excluded; a cancelled legal document is
      * not re-sent). A per-document failure is logged and skipped so one
@@ -1008,7 +1232,7 @@ class EmailService
                 ];
             } catch (Throwable $e) {
                 Log::add(
-                    entry:    "Document PDF attachment failed for order {$orderId}, document {$document->id}: " . $e->getMessage(),
+                    entry:    "Document PDF attachment failed for order {$orderId}, document {$document->id}: " . ErrorText::of($e),
                     priority: Log::WARNING,
                     category: 'com_alfa.orderemail',
                 );
@@ -1045,8 +1269,9 @@ class EmailService
      *                                      status, recipient, langTag).
      * @param array<int, array{name: string, bytes: string}> $attachments In-memory attachments.
      *
-     * @return array{0: string, 1: string}|null The outcome (self::OUTCOME_*) and its error; null when nothing
-     *                                          was to be sent (no address, no positions).
+     * @return array{0: string, 1: string, 2: bool}|null The outcome (self::OUTCOME_*), its error and whether the shop's
+     *                                                   own work stopped it ({@see self::stoppedInTheShop()}); null
+     *                                                   when nothing was to be sent (no address, no positions).
      *
      * @since  1.0.0
      */
@@ -1097,9 +1322,7 @@ class EmailService
 
             $html = self::renderEmailHtml(positions: $positions, tokens: $tokens, layoutId: $layoutId, context: $context);
 
-            $mailer = Factory::getContainer()
-                ->get(MailerFactoryInterface::class)
-                ->createMailer();
+            $mailer = self::mailer();
 
             $mailer->isHtml(true);
             $mailer->addRecipient($recipient);
@@ -1112,30 +1335,53 @@ class EmailService
                 $mailer->addStringAttachment($attachment['bytes'], $attachment['name']);
             }
 
-            // What the server was handed and answered decides a failure's kind (2.1.4).
-            $watch = $mailer instanceof Mail ? MailHandover::watch(mailer: $mailer) : null;
+            // What the server was handed and answered decides a failure's kind.
+            $watch = MailHandover::watch(mailer: $mailer);
             $sent = $mailer->Send() !== false;
 
             if (!$sent) {
                 throw new RuntimeException('The mailer did not send the message.');
             }
 
-            return [self::OUTCOME_SENT, ''];
+            return [self::OUTCOME_SENT, '', false];
         } catch (Throwable $e) {
             Log::add(
-                entry:    Text::sprintf(
-                    'COM_ALFA_ORDEREMAIL_LOG_SEND_FAILED',
-                    $orderId,
-                    $statusId,
-                    $e->getMessage(),
-                ),
+                entry:    self::notSentLine(orderId: $orderId, statusId: $statusId, reason: ErrorText::of($e)),
                 priority: Log::ERROR,
                 category: 'com_alfa.orderemail',
             );
 
             // Anything before the send (rendering, the mailer) handed nothing over.
-            return [$watch?->outcome(sent: $sent) ?? self::OUTCOME_FAILED, $e->getMessage()];
+            return [$watch?->outcome(sent: $sent) ?? self::OUTCOME_FAILED, ErrorText::of($e), self::stoppedInTheShop(failure: $e)];
         }
+    }
+
+    /**
+     * Whether the shop's own work stopped an e-mail (the database, the composing), rather than the mailer or the mail
+     * server: those say in their own words what staff can put right (an address refused, no connection), and the REST
+     * API answers them. The shop's own are in the order e-mail log.
+     *
+     * @param Throwable $failure What stopped it.
+     *
+     * @since  3.0.0
+     */
+    public static function stoppedInTheShop(Throwable $failure): bool
+    {
+        return !$failure instanceof MailerException && !$failure instanceof MailDisabledException && DocumentWords::refused($failure) === '';
+    }
+
+    /**
+     * The log's line of a status e-mail that was not sent: English in every process, one that loaded no language too.
+     *
+     * @param int $orderId The order.
+     * @param int $statusId The status whose e-mail it was.
+     * @param string $reason Why, cleaned ({@see ErrorText::of()}).
+     *
+     * @since  3.0.0
+     */
+    private static function notSentLine(int $orderId, int $statusId, string $reason): string
+    {
+        return \sprintf('Order #%d: the e-mail of status #%d was not sent: %s', $orderId, $statusId, $reason);
     }
 
     /**
@@ -1197,7 +1443,9 @@ class EmailService
         string $langTag,
         bool $withDownloadLinks = false,
     ): array {
-        $items = is_array($order->items ?? null) ? $order->items : [];
+        // The order was read in the language of whoever sends (a member of the staff, the background work): its lines
+        // are said in the e-mail's, as the order froze them.
+        $items = OrderHelper::linesIn(items: is_array($order->items ?? null) ? $order->items : [], language: $langTag);
         $orderId = (int) ($order->id ?? 0);
         $currency = self::resolveCurrency(order: $order);
 
@@ -1228,6 +1476,18 @@ class EmailService
             );
         }
 
+        // PAY NOW, on the genuine customer send only and while the order may be paid again (PayAgain): the address of
+        // its payment step, in the order's language. It carries the order's payment token, never its key.
+        $payUrl = '';
+
+        if ($withDownloadLinks && $orderId > 0 && PayAgain::verdict(orderId: $orderId) === PayAgain::OPEN) {
+            $payUrl = PayAgain::link(order: $order);
+        }
+
+        // THE ORDER'S PAGE, on the genuine customer send only: an account's order in the account, a guest's order on the
+        // keyed page, the one page a guest reaches (OrderConfirmation::pageUrl()).
+        $orderUrl = $withDownloadLinks && $orderId > 0 ? OrderConfirmation::pageUrl(order: $order) : '';
+
         return [
             'order' => $order,
             'items' => $items,
@@ -1235,6 +1495,8 @@ class EmailService
             'payments' => $payments,
             'shipments' => $shipments,
             'downloads' => $downloads,
+            'payUrl' => $payUrl,
+            'orderUrl' => $orderUrl,
             'status' => $status,
             'recipient' => $recipient,
             'langTag' => $langTag,
@@ -1294,9 +1556,12 @@ class EmailService
         $language = Factory::getApplication()->getLanguage();
         $language->load(extension: 'com_alfa', basePath: JPATH_ADMINISTRATOR);
 
-        $emailLangTag = (string) ($context['langTag'] ?? '');
+        // The language the e-mail is said in: the render's own (the order's on a send, the one Preview email or Send
+        // test asked for), its words loaded below; the application's when it names none or names no language. The
+        // layout writes it as the e-mail's lang, so the words and the lang never come from two places.
+        $emailLangTag = InstalledLanguage::tag(tag: (string) ($context['langTag'] ?? '')) ?? $language->getTag();
 
-        if ($emailLangTag !== '' && $emailLangTag !== $language->getTag()) {
+        if ($emailLangTag !== $language->getTag()) {
             $language->load(extension: 'com_alfa', basePath: JPATH_ADMINISTRATOR, lang: $emailLangTag);
         }
 
@@ -1305,6 +1570,7 @@ class EmailService
         $tokens = self::htmlTokens($tokens);
 
         $dataContext = array_merge(self::displayDataSkeleton(), $context, [
+            'langTag' => $emailLangTag,
             'tokens' => $tokens,
             'positions' => $positions,
         ]);
@@ -1422,6 +1688,38 @@ class EmailService
     }
 
     /**
+     * The positions of one send with its note to the customer in the note position: the label in the order's
+     * language, then the note's lines as paragraphs, every character escaped (the note is typed as plain text). Empty
+     * positions stay empty (there is no e-mail to put the note in), and no note leaves them as they are.
+     *
+     * @param array<string, string> $positions The status's decoded positions for the recipient.
+     * @param string $note The note, plain text; '' for none.
+     * @param string $langTag The order's language, for the label.
+     *
+     * @return array<string, string>
+     *
+     * @since  3.0.0
+     */
+    private static function withNote(array $positions, string $note, string $langTag): array
+    {
+        $note = trim($note);
+
+        if ($note === '' || $positions === []) {
+            return $positions;
+        }
+
+        $paragraphs = array_map(
+            static fn (string $line): string => '<p>' . nl2br(htmlspecialchars($line, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')) . '</p>',
+            preg_split('/\R{2,}/u', $note) ?: [$note],
+        );
+        $label = MultilingualHelper::firstTranslated(key: 'COM_ALFA_ORDEREMAIL_NOTE_LABEL', langTag: $langTag);
+
+        $positions[self::NOTE_POSITION] = ($label !== '' ? '<h3>' . htmlspecialchars($label, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</h3>' : '') . implode('', $paragraphs);
+
+        return $positions;
+    }
+
+    /**
      * Decode a per-language positions JSON string into an associative
      * array of position -> content.
      *
@@ -1476,8 +1774,8 @@ class EmailService
      *   - Order: {order_id}, {order_number}, {order_date},
      *     {status}, {status_customer}, {order_total} (scalar formatted
      *     total), {payment_method}, {shipment_method}. {status} is the
-     *     internal name, {status_customer} the required customer-facing
-     *     one. The
+     *     internal name, {status_customer} the name a customer reads (the
+     *     customer-facing name, else the internal one). The
      *     items table + totals breakdown are NOT tokens; they're
      *     structure rendered by the layout (see buildLayoutContext).
      *
@@ -1518,9 +1816,9 @@ class EmailService
         // STRUCTURE, not tokens: the layout renders them via
         // $render('emails.partials.order_items'|'order_totals', ...), so no
         // presentation layout id is named here. See buildLayoutContext().
-        // Status names: internal (admin) vs customer-facing. name_customer is
-        // a required field, so {status_customer} renders it directly with no
-        // fallback.
+        // Status names: internal (admin) vs customer-facing. The customer-facing
+        // name is optional; the status row carries the name a customer reads
+        // (OrderStatusHelper::customerName(), set by loadStatusForLanguage()).
         $tokens = [
             // Order
             '{order_id}' => (string) $orderId,
@@ -1535,7 +1833,7 @@ class EmailService
 
             // Site
             '{site_name}' => (string) $config->get('sitename', ''),
-            '{site_url}' => Uri::root(),
+            '{site_url}' => SiteAddress::root(),
         ];
 
         // Customer (Joomla user): always-present empty-string fallbacks
@@ -1742,12 +2040,7 @@ class EmailService
         }
 
         try {
-            $factory = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory();
-            $model = $factory->createModel('Formfields', 'Administrator');
-
-            if (!$model) {
-                return $cache = [];
-            }
+            $model = Models::create(FormfieldsModel::class);
 
             // Force populateState() to run NOW so our subsequent
             // setState() calls aren't trampled when getItems() lazily
@@ -1770,7 +2063,7 @@ class EmailService
             $items = $model->getItems() ?: [];
         } catch (Throwable $e) {
             Log::add(
-                entry:    'EmailService::loadFormFieldRows failed: ' . $e->getMessage(),
+                entry:    'EmailService::loadFormFieldRows failed: ' . ErrorText::of($e),
                 priority: Log::WARNING,
                 category: 'com_alfa.orderemail',
             );
@@ -1830,10 +2123,11 @@ class EmailService
      * `$order->shipments`, `$order->user_info` and `$order->currency`
      * already attached. Same data the admin order view sees.
      *
-     * Returns null when the model can't load the id; callers treat
-     * that as "order doesn't exist" and fall back to whatever stub is
-     * appropriate (preview synthetic, throw, etc.). No raw-SQL backup
-     * path: if OrderModel can't surface it, we don't surface it.
+     * Returns null when there is no such order; callers fall back to
+     * whatever is appropriate (preview stand-in, throw, etc.). An order
+     * that could not be read is a failure, thrown as it is: the caller
+     * never calls it a missing one. No raw-SQL backup path: if
+     * OrderModel can't surface it, we don't surface it.
      *
      * @param int $orderId Order PK.
      *
@@ -1842,6 +2136,7 @@ class EmailService
      * @throws OrderCurrencyException When the order names no currency: it is
      *                                not a missing order, and no email is
      *                                composed from it.
+     * @throws Throwable When the order could not be read.
      *
      * @since  1.0.0
      */
@@ -1851,95 +2146,75 @@ class EmailService
             return null;
         }
 
-        try {
-            $factory = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory();
-            $model = $factory->createModel('Order', 'Administrator');
-
-            if (!$model) {
-                return null;
-            }
-
-            $item = $model->getItem($orderId);
-
-            return $item ?: null;
-        } catch (OrderCurrencyException $e) {
-            // Not a missing order: no email states an amount of an order that
-            // names no currency, and the caller says so as it is.
-            throw $e;
-        } catch (Throwable $e) {
-            Log::add(
-                entry:    'EmailService::loadOrder failed for #' . $orderId . ': ' . $e->getMessage(),
-                priority: Log::WARNING,
-                category: 'com_alfa.orderemail',
-            );
-
-            return null;
-        }
+        return Models::create(OrderModel::class)->getItem($orderId) ?: null;
     }
 
     /**
      * Load the status row for $statusId joined to its per-language
      * subject / body / name in $langTag.
      *
-     * Each of the names and e-mail texts falls back on its own to the site's
-     * default language ({@see MultilingualHelper::getDefaultLanguageCode()})
+     * Each of the internal name and the e-mail texts falls back on its own to
+     * the site's default language ({@see MultilingualHelper::getDefaultLanguageCode()})
      * while $langTag has none, whether its row is missing or only that text is
      * empty: keeps the email from going out with blank subject and body when
-     * admin only filled in one language.
+     * admin only filled in one language. The name a customer reads is
+     * {@see OrderStatusHelper::customerName()}'s.
      *
      * @param int $statusId Status PK.
      * @param string $langTag Language code (e.g. 'en-GB').
      *
      * @return object|null Combined row or null when status doesn't exist.
      *
+     * @throws Throwable When the status could not be read: never called a missing one, which an e-mail would pass over.
+     *
      * @since  1.0.0
      */
     private static function loadStatusForLanguage(int $statusId, string $langTag): ?object
     {
-        try {
-            $db = Factory::getContainer()->get('DatabaseDriver');
-            $query = $db->getQuery(true)
-                ->select([
-                    's.id',
-                    's.notify_customer',
-                    's.email_layout_customer',
-                    's.email_layout_admin',
-                    's.attach_document_pdf',
-                ])
-                ->from($db->quoteName('#__alfa_orders_statuses', 's'))
-                ->where($db->quoteName('s.id') . ' = ' . (int) $statusId);
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $query = $db->getQuery(true)
+            ->select([
+                's.id',
+                's.notify_customer',
+                's.email_layout_customer',
+                's.email_layout_admin',
+                's.attach_document_pdf',
+            ])
+            ->from($db->quoteName('#__alfa_orders_statuses', 's'))
+            ->where($db->quoteName('s.id') . ' = ' . (int) $statusId);
 
-            $db->setQuery(query: $query);
-            $status = $db->loadObject();
+        $db->setQuery(query: $query);
+        $status = $db->loadObject();
 
-            if ($status === null) {
-                return null;
-            }
-
-            // Default empty/missing layout selections to the canonical layout
-            // so callers never have to branch on a blank id.
-            $status->email_layout_customer = ((string) ($status->email_layout_customer ?? '')) ?: self::LAYOUT_ID;
-            $status->email_layout_admin = ((string) ($status->email_layout_admin ?? '')) ?: self::LAYOUT_ID;
-
-            $langRow = self::loadLangRow(statusId: $statusId, langTag: $langTag);
-            $defaultTag = MultilingualHelper::getDefaultLanguageCode();
-            $defaultRow = null;
-
-            foreach (['name', 'name_customer', 'email_positions_customer', 'email_positions_admin'] as $column) {
-                $value = (string) ($langRow->{$column} ?? '');
-
-                if ($value === '' && $defaultTag !== $langTag) {
-                    $defaultRow ??= self::loadLangRow(statusId: $statusId, langTag: $defaultTag) ?? false;
-                    $value = $defaultRow !== false ? (string) ($defaultRow->{$column} ?? '') : '';
-                }
-
-                $status->{$column} = $value;
-            }
-
-            return $status;
-        } catch (Exception $e) {
+        if ($status === null) {
             return null;
         }
+
+        // Default empty/missing layout selections to the canonical layout
+        // so callers never have to branch on a blank id.
+        $status->email_layout_customer = ((string) ($status->email_layout_customer ?? '')) ?: self::LAYOUT_ID;
+        $status->email_layout_admin = ((string) ($status->email_layout_admin ?? '')) ?: self::LAYOUT_ID;
+
+        $langRow = self::loadLangRow(statusId: $statusId, langTag: $langTag);
+        $defaultTag = MultilingualHelper::getDefaultLanguageCode();
+        $defaultRow = null;
+
+        foreach (['name', 'email_positions_customer', 'email_positions_admin'] as $column) {
+            $value = (string) ($langRow->{$column} ?? '');
+
+            if ($value === '' && $defaultTag !== $langTag) {
+                $defaultRow ??= self::loadLangRow(statusId: $statusId, langTag: $defaultTag) ?? false;
+                $value = $defaultRow !== false ? (string) ($defaultRow->{$column} ?? '') : '';
+            }
+
+            $status->{$column} = $value;
+        }
+
+        // The name the customer reads, by the rule every customer surface reads it with: the customer-facing
+        // name in this language, else the internal one in this language, then the default language the same way.
+        $status->name_customer = OrderStatusHelper::customerName(statusId: $statusId, langTag: $langTag);
+
+        return $status;
     }
 
     /**
@@ -1978,45 +2253,6 @@ class EmailService
         } catch (Exception $e) {
             return null;
         }
-    }
-
-    /**
-     * Resolve the language tag for an order.
-     *
-     * `#__alfa_orders.id_language` is the PK from `#__languages`. When
-     * unset (legacy / guest orders) or unresolvable, the site's default
-     * language ({@see MultilingualHelper::getDefaultLanguageCode()}): never the
-     * language of whoever runs the request, which in the back office is the
-     * operator's.
-     *
-     * @param int $idLanguage Joomla language id stored on the order.
-     *
-     * @return string Language tag like 'en-GB'.
-     *
-     * @since  1.0.0
-     */
-    private static function resolveLangTag(int $idLanguage): string
-    {
-        if ($idLanguage > 0) {
-            try {
-                $db = Factory::getContainer()->get('DatabaseDriver');
-                $query = $db->getQuery(true)
-                    ->select($db->quoteName('lang_code'))
-                    ->from($db->quoteName('#__languages'))
-                    ->where($db->quoteName('lang_id') . ' = ' . (int) $idLanguage);
-
-                $db->setQuery(query: $query);
-                $tag = (string) ($db->loadResult() ?? '');
-
-                if ($tag !== '') {
-                    return $tag;
-                }
-            } catch (Exception $e) {
-                // Fall through to the site default.
-            }
-        }
-
-        return MultilingualHelper::getDefaultLanguageCode();
     }
 
     /**
@@ -2064,50 +2300,61 @@ class EmailService
     }
 
     /**
-     * Pull every admin recipient email address registered for the status.
+     * An order status's administrator recipients, as its e-mail reads them: the addresses it is sent to (not blocked,
+     * an address set, able to log in to the administrator) and the ones it is not sent to because they can no longer
+     * log in to the administrator, each with how it is named. A blocked or deleted recipient is neither: nothing is
+     * sent to it, as its picker says. The staff test is {@see AccountSearch::staffCondition()}, read on the status's
+     * recipients alone. An address reached through two accounts is sent to once, when one of them may receive it.
      *
-     * Joins `#__alfa_orderstatus_recipients` to `#__users` so blocked /
-     * deleted users are filtered out automatically (the JOIN drops
-     * orphan rows; blocked users excluded by the WHERE). Results are
-     * de-duplicated as belt-and-suspenders against the same address
-     * being reachable through two user accounts.
+     * @param int $statusId The status.
      *
-     * @param int $statusId Status PK whose admin recipients to load.
+     * @return array{send: list<string>, skip: array<string, string>} The addresses sent to; the addresses not sent to,
+     *                                                                each with its recipient's name.
      *
-     * @return string[] Distinct, non-empty admin email addresses.
-     *
-     * @since  1.0.0
+     * @since  3.0.0
      */
-    private static function resolveAdminRecipientEmails(int $statusId): array
+    public static function adminRecipients(int $statusId): array
     {
+        $none = ['send' => [], 'skip' => []];
+
         if ($statusId <= 0) {
-            return [];
+            return $none;
         }
 
         try {
             $db = Factory::getContainer()->get('DatabaseDriver');
-            $query = $db->getQuery(true)
-                ->select($db->quoteName('u.email'))
-                ->from($db->quoteName('#__alfa_orderstatus_recipients', 'r'))
-                ->join(
-                    'INNER',
-                    $db->quoteName('#__users', 'u')
-                        . ' ON ' . $db->quoteName('u.id')
-                        . ' = ' . $db->quoteName('r.id_user'),
-                )
-                ->where($db->quoteName('r.id_orderstatus') . ' = ' . (int) $statusId)
-                ->where($db->quoteName('u.block') . ' = 0');
-
-            $db->setQuery(query: $query);
-            $emails = $db->loadColumn() ?: [];
-        } catch (Exception $e) {
-            return [];
+            $rows = $db->setQuery(
+                $db->getQuery(true)
+                    ->select($db->quoteName(['u.name', 'u.username', 'u.email']))
+                    ->select(AccountSearch::staffCondition(db: $db, accountColumn: 'u.id') . ' AS ' . $db->quoteName('staff'))
+                    ->from($db->quoteName('#__alfa_orderstatus_recipients', 'r'))
+                    ->join('INNER', $db->quoteName('#__users', 'u') . ' ON ' . $db->quoteName('u.id') . ' = ' . $db->quoteName('r.id_user'))
+                    ->where($db->quoteName('r.id_orderstatus') . ' = :statusId')
+                    ->where($db->quoteName('u.block') . ' = 0')
+                    ->bind(':statusId', $statusId, ParameterType::INTEGER),
+            )->loadObjectList() ?: [];
+        } catch (Throwable) {
+            return $none;
         }
 
-        return array_values(array_unique(array_filter(
-            array_map('strval', $emails),
-            static fn (string $email): bool => $email !== '',
-        )));
+        $send = [];
+        $skip = [];
+
+        foreach ($rows as $row) {
+            $address = trim((string) $row->email);
+
+            if ($address === '') {
+                continue;
+            }
+
+            if ((int) $row->staff === 1) {
+                $send[$address] = $address;
+            } else {
+                $skip[$address] = AccountSearch::label(user: $row, audience: AccountSearch::STAFF);
+            }
+        }
+
+        return ['send' => array_values($send), 'skip' => array_diff_key($skip, $send)];
     }
 
     /**
@@ -2144,10 +2391,11 @@ class EmailService
      * Format the {order_total} token: the amount the customer is charged.
      *
      * Items + shipping + fees - discounts via OrderTotalHelper, the same
-     * formula as the totals table rendered below it. The items-only sum this
-     * token used to print contradicted that table on any order carrying
-     * shipping, a fee or a cart rule. Falls back to the items sum when the
-     * breakdown or a currency is unavailable.
+     * formula as the totals table rendered below it, so the token agrees with
+     * that table on an order carrying shipping, a fee or a cart rule (a sum of
+     * the items alone would not). Falls back to the items sum when the
+     * breakdown or a currency is unavailable. A total of zero prints as the
+     * Options print a price of zero (PriceDisplay).
      *
      * @param int $orderId Order PK.
      * @param object[] $items Hydrated line items (carry ->currency).
@@ -2167,10 +2415,10 @@ class EmailService
         foreach ($items as $item) {
             if (isset($item->currency) && is_object($item->currency)) {
                 try {
-                    return (string) \Alfa\Component\Alfa\Site\Service\Pricing\Money::of(
+                    return PriceDisplay::price(price: \Alfa\Component\Alfa\Site\Service\Pricing\Money::of(
                         (float) $breakdown->grand_total_tax_incl,
                         $item->currency,
-                    )->format();
+                    ));
                 } catch (Throwable $e) {
                     break;
                 }
@@ -2208,7 +2456,7 @@ class EmailService
                 : $total->add($item->total_price_tax_incl);
         }
 
-        return $total === null ? '' : (string) $total->format();
+        return $total === null ? '' : PriceDisplay::price(price: $total);
     }
 
     /**
@@ -2228,7 +2476,7 @@ class EmailService
             return OrderHelper::getOrderItems($orderId);
         } catch (Throwable $e) {
             Log::add(
-                entry:    'EmailService::safeLoadItems fell back for #' . $orderId . ': ' . $e->getMessage(),
+                entry:    'EmailService::safeLoadItems fell back for #' . $orderId . ': ' . ErrorText::of($e),
                 priority: Log::WARNING,
                 category: 'com_alfa.orderemail',
             );
@@ -2237,27 +2485,6 @@ class EmailService
         }
     }
 
-    /**
-     * Compute the totals breakdown as DATA (not HTML).
-     *
-     * Returns the exact argument array `emails.partials.order_totals`
-     * expects: `items` + Money objects for subtotal / shipping /
-     * discount / tax / total (null when not computable, so the partial
-     * decides how to show a missing line). The layout renders it with
-     * `$render('emails.partials.order_totals', $totals)`; this helper
-     * never names a presentation layout.
-     *
-     * Numbers come from OrderTotalHelper::getBreakdown (the canonical
-     * formula the admin order view + invoices use).
-     *
-     * @param int $orderId Order PK.
-     *
-     * @return array<string, mixed> Keys: items, subtotal, shipping,
-     *                              shipping_gross, shipping_free, contributions,
-     *                              cart_rules, discount, tax, total.
-     *
-     * @since  1.0.0
-     */
     /**
      * Memoized OrderTotalHelper::getBreakdown: one set of queries per order
      * per request, however many consumers ask ({order_total} token, totals
@@ -2284,6 +2511,27 @@ class EmailService
         return $cache[$orderId];
     }
 
+    /**
+     * Compute the totals breakdown as DATA (not HTML).
+     *
+     * Returns the exact argument array `emails.partials.order_totals`
+     * expects: `items` + Money objects for subtotal / shipping /
+     * discount / tax / total (null when not computable, so the partial
+     * decides how to show a missing line). The layout renders it with
+     * `$render('emails.partials.order_totals', $totals)`; this helper
+     * never names a presentation layout.
+     *
+     * Numbers come from OrderTotalHelper::getBreakdown (the canonical
+     * formula the admin order view + invoices use).
+     *
+     * @param int $orderId Order PK.
+     *
+     * @return array<string, mixed> Keys: items, subtotal, shipping,
+     *                              shipping_gross, shipping_free, shipping_tax_parts,
+     *                              contributions, cart_rules, discount, tax, total.
+     *
+     * @since  1.0.0
+     */
     private static function buildTotals(int $orderId, array $items, ?object $currency): array
     {
         $breakdown = self::orderBreakdown($orderId);
@@ -2314,7 +2562,7 @@ class EmailService
 
             $incl = (float) ($row->value_tax_incl ?? 0);
 
-            // Rows frozen before 1.9.0 carry no inclusive figure.
+            // A row frozen without an inclusive figure takes the excl one.
             if ($incl <= 0.0) {
                 $incl = (float) ($row->value_tax_excl ?? 0);
             }
@@ -2387,6 +2635,7 @@ class EmailService
             'shipping' => $breakdown !== null ? $money($breakdown->shipping_tax_incl) : null,
             'shipping_gross' => $shippingGross,
             'shipping_free' => $shippingFree,
+            'shipping_tax_parts' => $breakdown !== null ? self::shippingTaxParts(orderId: $orderId, charged: $money($breakdown->shipping_tax_incl)) : [],
             'contributions' => $breakdown !== null ? $money($breakdown->contributions_tax_incl ?? 0) : null,
             'cart_rules' => $cartRules,
             'discount' => $breakdown !== null ? $money($breakdown->discount_tax_incl) : null,
@@ -2395,6 +2644,61 @@ class EmailService
                 : null,
             'total' => $breakdown !== null ? $money($breakdown->grand_total_tax_incl) : null,
         ];
+    }
+
+    /**
+     * The shipping's tax at each rate, for the rows under the shipping row: when the
+     * order's shipping is charged at several tax rates (a charge split by the goods'
+     * rates, or parcels at different rates), one row a rate, its label naming the rate
+     * and the net charged there and its amount the tax (ShippingTaxBreakdown, from what
+     * the parcels froze). None at one rate. A row the parcels cannot state is left out
+     * and logged: the e-mail is sent without it.
+     *
+     * @param int $orderId The order.
+     * @param mixed $charged The shipping the order charges after its rules, tax included, as Money; null for none.
+     *
+     * @return array<int, object{label: string, amount: \Alfa\Component\Alfa\Site\Service\Pricing\Money}>
+     *
+     * @since  3.0.0
+     */
+    private static function shippingTaxParts(int $orderId, mixed $charged): array
+    {
+        if (!$charged instanceof \Alfa\Component\Alfa\Site\Service\Pricing\Money || $orderId <= 0) {
+            return [];
+        }
+
+        try {
+            $db = Factory::getContainer()->get('DatabaseDriver');
+            $parcels = $db->setQuery(
+                $db->getQuery(true)
+                    ->select($db->quoteName(['shipping_cost_tax_incl', 'shipping_cost_tax_excl', 'shipping_tax_rate', 'shipping_tax_parts']))
+                    ->from($db->quoteName('#__alfa_order_shipments'))
+                    ->where($db->quoteName('id_order') . ' = :orderId')
+                    ->where(OrderTotalHelper::activeShipmentsWhere($db))
+                    ->bind(':orderId', $orderId, ParameterType::INTEGER),
+            )->loadObjectList() ?: [];
+            $byRate = ShippingTaxBreakdown::charged(parcels: $parcels, charged: $charged);
+        } catch (Throwable $e) {
+            Log::add(
+                entry:    'EmailService: the shipping tax per rate of order #' . $orderId . ' was left out: ' . ErrorText::of($e),
+                priority: Log::WARNING,
+                category: 'com_alfa.orderemail',
+            );
+
+            return [];
+        }
+
+        if (\count($byRate) < 2) {
+            return [];
+        }
+
+        return array_map(
+            static fn (array $part): object => (object) [
+                'label' => Text::sprintf('COM_ALFA_ORDEREMAIL_TOTALS_SHIPPING_TAX_PART', AlfaHelper::percentDisplay(value: $part['rate']), $part['net']->format()),
+                'amount' => $part['tax'],
+            ],
+            $byRate,
+        );
     }
 
     /**
@@ -2521,7 +2825,7 @@ class EmailService
 
             $out[] = (object) [
                 'method' => (string) ($row->payment_method ?? ''),
-                'amount' => ($isRefund && $amount !== '' ? '−' : '') . $amount,
+                'amount' => ($isRefund && $amount !== '' ? "\u{2212}" : '') . $amount,
                 'status' => self::statusLabel(status: (string) ($row->transaction_status ?? '')),
             ];
         }

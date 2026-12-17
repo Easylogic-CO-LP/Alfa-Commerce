@@ -25,6 +25,8 @@ use SimpleXMLElement;
  *     underscored basenames are private sub-templates and never offered)
  *   - templates/<template>/html/com_alfa/<view>/<name>.php  (template overrides,
  *     deduplicated against component layouts)
+ * A name holds lowercase letters, digits and hyphens only (no underscore or dot); any other file is not
+ * offered. The field's help says this in general words (COM_ALFA_VIEWLAYOUT_FIELD_DESC).
  *
  * Stored values mirror Joomla's ComponentlayoutField convention, which
  * HtmlView::setLayout() parses natively: "" (inherit), "_:name" (component),
@@ -42,8 +44,9 @@ class ViewLayoutField extends GroupedlistField
     protected $type = 'ViewLayout';
 
     /**
-     * Self-documenting description: when the XML gives none, explain where
-     * layouts of THIS view live and how they must be named.
+     * Self-documenting description: where layouts of THIS view live and how they
+     * must be named, after the description the XML gives (what the layout is, who
+     * overrides it) or alone when it gives none.
      *
      * @param SimpleXMLElement $element The field XML element
      * @param mixed $value The field value
@@ -56,8 +59,10 @@ class ViewLayoutField extends GroupedlistField
     {
         $return = parent::setup($element, $value, $group);
 
-        if ($return && trim((string) $this->description) === '') {
-            $this->description = Text::sprintf('COM_ALFA_VIEWLAYOUT_FIELD_DESC', preg_replace('#\W#', '', (string) $element['view']));
+        if ($return) {
+            $contract = Text::sprintf('COM_ALFA_VIEWLAYOUT_FIELD_DESC', preg_replace('#\W#', '', (string) $element['view']));
+            $given = trim((string) $this->description);
+            $this->description = $given === '' ? $contract : Text::_($given) . ' ' . $contract;
         }
 
         return $return;

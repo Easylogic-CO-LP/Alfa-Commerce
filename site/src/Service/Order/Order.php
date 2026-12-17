@@ -52,6 +52,9 @@ final class Order
     /** @var Payment[]|null @since 2.0.0 */
     private ?array $payments = null;
 
+    /** @var OrderDiscount[]|null @since 3.0.0 */
+    private ?array $discounts = null;
+
     /**
      * @param object $row The order as the model loaded it.
      *
@@ -280,6 +283,53 @@ final class Order
         );
     }
 
+    /**
+     * The discounts the order froze when it was placed, each with its own money (what came off tax included, tax
+     * excluded and its own tax), in the order they applied.
+     *
+     *     foreach ($order->discounts() as $discount) { $discount->amount(); $discount->tax(); $discount->kind(); }
+     *
+     * The order's totals subtract exactly these: a gateway that sends order lines with their tax sends one line per
+     * discount from them, so the tax told to the provider is the order's. A discount taken out of the order later
+     * (staff removed it) is not listed.
+     *
+     * @return OrderDiscount[] Empty when the order has none.
+     *
+     * @throws OrderCurrencyException When the order names no currency.
+     *
+     * @since  3.0.0
+     */
+    public function discounts(): array
+    {
+        if ($this->discounts !== null) {
+            return $this->discounts;
+        }
+
+        $orderId = $this->id();
+
+        if ($orderId <= 0) {
+            return $this->discounts = [];
+        }
+
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $rows = $db->setQuery(
+            $db->getQuery(true)
+                ->select('*')
+                ->from($db->quoteName('#__alfa_order_cart_rule'))
+                ->where($db->quoteName('id_order') . ' = ' . $orderId)
+                ->where($db->quoteName('deleted') . ' = 0')
+                ->order($db->quoteName('id_order_cart_rule') . ' ASC'),
+        )->loadObjectList() ?: [];
+
+        if ($rows === []) {
+            return $this->discounts = [];
+        }
+
+        $currency = $this->currency();
+
+        return $this->discounts = array_map(static fn (object $row): OrderDiscount => new OrderDiscount($row, $currency), $rows);
+    }
+
     // money and contents
 
     /**
@@ -362,9 +412,9 @@ final class Order
     /**
      * The rate the order's carriage was taxed at, in percent; 0.0 untaxed.
      *
-     * Placement states it beside the two carriage totals for the carrier that
-     * writes the parcel row in onOrderAfterPlace, so the row freezes the rate
-     * the charge was taxed at. An order read anywhere else may carry several
+     * Placement states it beside the two carriage totals for the parcel row
+     * core records before the carrier's onOrderAfterPlace, so the row freezes
+     * the rate the charge was taxed at. An order read anywhere else may carry several
      * parcels at different rates and states no single one: it answers 0.0, and
      * a parcel created later states its own rate.
      *
@@ -380,8 +430,9 @@ final class Order
      * How the order's carriage figures were formed: under the shop's entry
      * mode, or as the carrier stated them; null when the order states none.
      *
-     * Placement states it beside the rate, for the parcel row the carrier
-     * writes in onOrderAfterPlace. An order read anywhere else states none.
+     * Placement states it beside the rate, for the parcel row core records
+     * before the carrier's onOrderAfterPlace. An order read anywhere else
+     * states none.
      *
      *
      * @since  2.0.0
@@ -398,8 +449,8 @@ final class Order
      * apply, each as its exact decimal text with the name of the tax rule that
      * applied it; null when the order states none.
      *
-     * Placement states it beside the basis, for the parcel row the carrier
-     * writes in onOrderAfterPlace, which reads it as a chain
+     * Placement states it beside the basis, for the parcel row core records
+     * before the carrier's onOrderAfterPlace, which reads it as a chain
      * (ShipmentLedger). An order read anywhere else states none.
      *
      * @return array<int, array{rate: string, name: string}>|null
@@ -411,6 +462,45 @@ final class Order
         $chain = $this->row->shipping_tax_chain ?? null;
 
         return $chain === null ? null : array_values((array) $chain);
+    }
+
+    /**
+     * How the order's carriage was taxed: fixed, proportional or highest (the
+     * method's Shipping tax at placement); null when the order states none.
+     *
+     * Placement states it beside the chain, for the parcel row core records
+     * before the carrier's onOrderAfterPlace. An order read anywhere else
+     * states none.
+     *
+     *
+     * @since  3.0.0
+     */
+    public function shipmentTaxMode(): ?string
+    {
+        $mode = $this->row->shipping_tax_mode ?? null;
+
+        return $mode === null ? null : (string) $mode;
+    }
+
+    /**
+     * The order's carriage at each rate when its tax was split over several, each
+     * entry as the parcel column holds it (rate, name, items_net, net, tax, as exact
+     * decimal texts); null when the order states none, and empty when the carriage
+     * is at one rate.
+     *
+     * Placement states it beside the chain, for the parcel row core records
+     * before the carrier's onOrderAfterPlace. An order read anywhere else states
+     * none.
+     *
+     * @return array<int, array{rate: string, name: string, items_net: string, net: string, tax: string}>|null
+     *
+     * @since  3.0.0
+     */
+    public function shipmentTaxParts(): ?array
+    {
+        $parts = $this->row->shipping_tax_parts ?? null;
+
+        return $parts === null ? null : array_values((array) $parts);
     }
 
     /** @return int The chosen gateway's method id. @since 2.0.0 */

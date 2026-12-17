@@ -2,15 +2,15 @@
 <!--
     Order Items Form Definition
 
-    Used in TWO contexts (same pattern as order_payments.xml):
-    1. LIST (edit_order_items.php): loadSubForm()->getFieldset() for table headers
-    2. POPUP (edit_order_item.php): renderFieldset('order_item') for edit form
+    Used in TWO contexts:
+    1. LIST (edit_order_items.php): loadSubForm()->getFieldset() for the table's columns
+    2. POPUP (edit_order_item.php): it draws id, id_order, id_item and quantity (renderField); the line's money is
+       shown there as figures and changed through the price command, never through these fields
 
-    Hidden fields: not shown in list table, rendered as <input type="hidden"> in popup
-    Visible fields: shown as <th> in list, rendered as form controls in popup
-    Readonly fields: displayed in list, shown but not editable in popup
+    Hidden fields: not shown in list table
+    The money fields are an order's money (ordermoney): their step is the order currency's smallest unit
 -->
-<form>
+<form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
     <fieldset name="order_item">
 
         <!-- HIDDEN: System fields (not visible in list) -->
@@ -51,7 +51,7 @@
                 label="COM_ALFA_FORM_LBL_SKU"
                 readonly="true"
                 class="readonly"
-                description="COM_ALFA_SKU_DESC"
+                description=""
         />
 
         <!-- EDITABLE: the quantity. The price is not a field: the popup's -->
@@ -72,26 +72,23 @@
         <!-- columns, shown in the list; never posted back as an input.   -->
         <field
                 name="unit_price_tax_incl"
-                type="number"
+                type="ordermoney"
                 label="COM_ALFA_FORM_LBL_UNIT_PRICE"
                 description=""
                 readonly="true"
-                step="0.01"
         />
 
         <field
                 name="unit_price_tax_excl"
-                type="number"
+                type="ordermoney"
                 label="COM_ALFA_FORM_LBL_PRICE_TAX_EXCL"
-                step="0.01"
                 min="0"
         />
 
         <field
                 name="total_price_tax_incl"
-                type="number"
+                type="ordermoney"
                 label="COM_ALFA_FORM_LBL_TOTAL_PRICE"
-                step="0.01"
                 min="0"
         />
 
@@ -106,9 +103,8 @@
 
         <field
                 name="discount_amount_tax_incl"
-                type="number"
+                type="ordermoney"
                 label="COM_ALFA_FORM_LBL_DISCOUNT_AMOUNT"
-                step="0.01"
                 min="0"
         />
 

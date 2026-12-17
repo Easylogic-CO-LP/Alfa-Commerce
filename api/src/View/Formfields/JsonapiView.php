@@ -11,17 +11,19 @@ namespace Alfa\Component\Alfa\Api\View\Formfields;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Api\View\ApiItemView;
 use Alfa\Component\Alfa\Api\View\ListsRequestTasks;
-use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
+use Alfa\Component\Alfa\Api\View\ListsTranslations;
 
 /**
  * The Formfields view
  *
  * @since  1.0.0
  */
-class JsonApiView extends BaseApiView
+class JsonApiView extends ApiItemView
 {
     use ListsRequestTasks;
+    use ListsTranslations;
 
     /**
      * The fields to render item in the documents
@@ -37,7 +39,8 @@ class JsonApiView extends BaseApiView
         'field_label',
         'field_description',
         'type',
-        'required',
+        // Whether a field is required is its level in each section: registration, billing and shipping, each 0
+        // hidden, 1 optional or 2 required.
         'registration',
         'billing',
         'shipping',
@@ -47,6 +50,13 @@ class JsonApiView extends BaseApiView
         'users',
         'usergroups',
         'translations',
+        // What the field is to the shop (name, email, phone, country, address, city, postcode; null for a field of
+        // the merchant's own), and the field type's settings, a choice's options among them.
+        'role',
+        'params',
+        // The layout its value is shown with and its visibility rule, as its form shows them.
+        'display_layout',
+        'showon',
     ];
 
     /**
@@ -61,7 +71,6 @@ class JsonApiView extends BaseApiView
         'field_name',
         'name',
         'type',
-        'required',
         'registration',
         'billing',
         'shipping',
@@ -70,4 +79,16 @@ class JsonApiView extends BaseApiView
         'state',
         'group_title',
     ];
+
+    /**
+     * The translations a list row carries with include=translations (ListsTranslations).
+     *
+     * @return array{0: string, 1: string, 2: string[]}
+     *
+     * @since  3.0.0
+     */
+    protected function translationSource(): array
+    {
+        return ['#__alfa_form_fields', 'id_formfield', []];
+    }
 }

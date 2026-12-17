@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Api\Model;
 
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Model\PaymentModel as AdminPaymentModel;
+use Alfa\Component\Alfa\Api\Helper\ApiInclude;
 use Exception;
 use Joomla\CMS\Table\Table;
 
@@ -24,7 +25,7 @@ use Joomla\CMS\Table\Table;
  *
  * @since  2.0.0
  */
-class PaymentmethodModel extends AdminPaymentModel
+class PaymentmethodModel extends AdminPaymentModel implements AnswersItem
 {
     /**
      * The payment method's table: the administrator's Payment table.
@@ -49,7 +50,8 @@ class PaymentmethodModel extends AdminPaymentModel
     }
 
     /**
-     * Get the item with the per-language translation map attached.
+     * The record as the REST API answers it (the administrator's getItem() stays the one every method reads):
+     * get the item with the per-language translation map attached.
      *
      * @param int|null $pk The record id.
      *
@@ -57,11 +59,22 @@ class PaymentmethodModel extends AdminPaymentModel
      *
      * @since  2.0.0
      */
-    public function getItem($pk = null)
+    public function getApiItem($pk = null)
     {
-        $item = parent::getItem($pk);
+        $item = $this->getItem($pk);
 
+        // Its description in the request's language, as its name: what the checkout shows under the method.
         if ($item && !empty($item->id)) {
+            $item->description = MultilingualHelper::getTranslatedValue(
+                id:                (int) $item->id,
+                tableName:         '#__alfa_payments',
+                primaryColumnName: 'id_payment',
+                field:             'description',
+            );
+        }
+
+        // Every content language's texts, only when the read asks for them (include=translations).
+        if ($item && !empty($item->id) && ApiInclude::asks(ApiInclude::TRANSLATIONS)) {
             // Full per-language map ({"en_gb": {...}, "el_gr": {...}}) so API
             // clients can read every translation and PATCH back the same
             // per-language keys the admin form posts (name_el_gr, ...).

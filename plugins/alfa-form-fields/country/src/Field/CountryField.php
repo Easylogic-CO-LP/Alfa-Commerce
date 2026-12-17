@@ -9,6 +9,7 @@
 
 namespace Alfa\Plugin\AlfaFormFields\Country\Field;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Plugin\AlfaFormFields\Country\Extension\Country;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Field\ListField;
@@ -83,7 +84,9 @@ class CountryField extends ListField
      */
     protected function getLayoutPaths()
     {
-        $template = Factory::getApplication()->getTemplate();
+        $app = WebApp::of(Factory::getApplication());
+
+        $template = $app->getTemplate();
 
         return array_merge(
             [

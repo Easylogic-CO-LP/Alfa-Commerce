@@ -11,6 +11,15 @@
  * Abstract base for all Alfa commerce plugins (payments, shipments, etc.).
  * Provides the shared logging system, utility methods, and plugin lifecycle.
  *
+ *  Language
+ *
+ * A plugin carries its own strings, in its own language files
+ * (plg_<group>_<element>.ini and .sys.ini, keys named after the plugin, as
+ * PLG_ALFA_SHIPMENTS_STANDARD_ for the standard shipping plugin).
+ * The COM_ALFA_ keys are core's and not a plugin's to use: core keeps none
+ * for a plugin's screens, so a borrowed key can be gone in the next release
+ * and the screen then shows the key itself.
+ *
  *  Logging system
  *
  * Every plugin can maintain its own log table. The table schema is
@@ -48,7 +57,7 @@
  *   // Read logs with filters
  *   $logs = $this->loadLogs($orderId, 0, [
  *       'status' => 'completed',
- *       'created_on' => ['>=', '2025-01-01'],
+ *       'created_on' => ['>=', $sinceUtc],
  *   ]);
  *
  *   // Delete logs
@@ -56,6 +65,10 @@
  *
  *   // Get XML schema (for the logs view template)
  *   $xml = $this->getLogsSchema();
+ *
+ *   // An exception's text in a log line, a staff message or a log row: always through ErrorText, which removes the
+ *   // database user, host and schema and any credential the text carries
+ *   Log::add('Refund #' . $refundId . ' failed: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.payments.mygateway');
  *
  *  METHOD-LEVEL LOG (facts about a method, not about an order)
  *
@@ -122,8 +135,10 @@
 
 namespace Alfa\Component\Alfa\Administrator\Plugin;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Exception;
 use Joomla\CMS\Application\CMSApplicationInterface;
@@ -227,40 +242,51 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
         $this->completePageUrl = 'index.php?option=com_alfa&view=cart&layout=default_order_completed';
     }
 
-    //  ABSTRACT HOOKS: Every plugin must implement
+    //  DISPLAY HOOKS: optional, each drawn only where the plugin implements it
 
     /**
-     * Cart display hook.
+     * Cart display hook: optional.
      *
-     * Every plugin MUST set a layout, even if it is empty.
-     * Called during cart rendering for each active method.
+     * A plugin declares that it draws in the cart by implementing this handler
+     * in its own class: the core asks it only then
+     * (AlfaPluginHelper::draws()), and never asks the empty default here.
+     * Called during cart rendering for each offered method, after core has
+     * drawn the method. A plugin draws its panel under the method through the
+     * place its event offers: paymentMethods() on a payment plugin's event,
+     * shipmentMethods() on a shipping plugin's. One with nothing to add draws
+     * nothing.
      *
      * Available on $event:
-     *   $event->getRequest() -> MethodViewRequest: methodId, methodType,
-     *                          methodParams, isSelected, cartTotal (Money)
-     *   $event->setLayout('default_cart_view')   -> Layout file in tmpl/
-     *   $event->setLayoutData([...])             -> Data for the layout
+     *   $event->getRequest() -> MethodViewRequest: ->method (the Method,
+     *                          entire) and ->cart (the Cart, entire)
+     *   $event->paymentMethods() / $event->shipmentMethods()
+     *                        -> the method's panel: setLayout() (a file in
+     *                           tmpl/) and setData() (the data for it)
      *
-     * Usage example:
+     * Usage example (a payment plugin):
      * <code>
-     * $request = $event->getRequest();
+     * $method = $event->getMethod();
      *
-     * $event->setLayout('default_cart_view');
-     * $event->setLayoutData([
+     * $event->paymentMethods()->setLayout('default_cart_view')->setData([
      *     'method' => $method,
-     *     'cart'   => $cart,
      * ]);
      * </code>
+     *
+     * @api HOOK: called in cart rendering for each offered method, of a plugin whose own class implements it; a plugin
+     *      draws its panel through the place its event offers, or nothing.
      *
      * @param object $event CartViewEvent
      *
      *
      * @since  1.0.0
      */
-    abstract public function onCartView($event): void;
+    public function onCartView($event): void
+    {
+    }
 
     /**
-     * Cart assets hook: optional; a plugin with no script leaves it alone.
+     * Cart assets hook: optional; a plugin with no script leaves it alone, and the core asks it only of a plugin whose
+     * own class implements it (AlfaPluginHelper::draws()).
      *
      * WHERE A PANEL'S CODE IS DECLARED. Called once per plugin while the cart
      * page is built (storefront cart and order builder), for every plugin that
@@ -300,35 +326,43 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
     }
 
     /**
-     * Item display hook.
+     * Item display hook: optional.
      *
-     * Every plugin MUST set a layout, even if it is empty.
-     * Called during product page rendering for each active method.
+     * A plugin declares that it draws on the product page by implementing this
+     * handler in its own class: the core asks it only then
+     * (AlfaPluginHelper::draws()), and never asks the empty default here.
+     * Called during product page rendering for each method of a block, after
+     * core has drawn the method (its image, its title, its description). A
+     * plugin draws only to add something below that drawing.
      *
      * Available on $event:
      *   $event->getItem()    -> The product item object
      *   $event->getMethod()  -> The payment/shipment method record
-     *   $event->setLayout('default_item_view')   -> Layout file in tmpl/
-     *   $event->setLayoutData([...])             -> Data for the layout
+     *   $event->paymentMethods() / $event->shipmentMethods()
+     *                        -> below the method: setLayout() (a file in
+     *                           tmpl/) and setData() (the data for it)
+     *   $event->title(), $event->nearAddToCart()
+     *                        -> beside the title, next to the add-to-cart button
      *
-     * Usage example:
+     * Usage example (a payment plugin):
      * <code>
-     * $item   = $event->getItem();
-     * $method = $event->getMethod();
-     *
-     * $event->setLayout('default_item_view');
-     * $event->setLayoutData([
-     *     'method' => $method,
-     *     'item'   => $item,
+     * $event->paymentMethods()->setLayout('default_item_view')->setData([
+     *     'method' => $event->getMethod(),
+     *     'item'   => $event->getItem(),
      * ]);
      * </code>
+     *
+     * @api HOOK: called in product page rendering for each method of a block, of a plugin whose own class implements
+     *      it, after core has drawn the method; a plugin draws only to add something below it.
      *
      * @param object $event ItemViewEvent
      *
      *
      * @since  1.0.0
      */
-    abstract public function onItemView($event): void;
+    public function onItemView($event): void
+    {
+    }
 
     //  LOGGING: Public API
 
@@ -340,7 +374,8 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
      *
      * UPDATE (an 'id' that exists): ONLY the columns you pass are written.
      * Every other column keeps the value it already had; defaults are NOT
-     * re-applied. So amending one field is genuinely one field:
+     * re-applied. An id no row has is refused: nothing is written and 0 is
+     * answered. So amending one field is genuinely one field:
      *
      *   $this->log(['id' => $logId, 'id_order' => $order->id, 'status' => 'refunded']);
      *   // transaction_id, amount, created_on ... all untouched
@@ -366,6 +401,8 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
      *       'id_order' => $order->id,
      *       'status'   => 'refunded',
      *   ]);
+     *
+     * @api ANSWERS: the log row's id, or 0 when it could not be written.
      *
      * @param array $data Log data (key => value pairs matching logs.xml fields)
      *
@@ -408,6 +445,8 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
      *
      * The first call of a request creates or completes the log table when it
      * lacks something, as log() does, and never inside an open transaction.
+     *
+     * @api ANSWERS: the log row's id, or 0 when it could not be written.
      *
      * @param int $methodId The payment/shipment method id (> 0).
      * @param array $data Log data (key => value pairs matching logs.xml fields).
@@ -461,6 +500,9 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
      * error. Inside an open transaction a table that lacks something is left
      * as it is, and reads as "nothing logged" too.
      *
+     * @api WRITE: the method's own log rows, newest first; the first call of a request creates or completes the log
+     *      table.
+     *
      * @param int $methodId The payment/shipment method id.
      * @param array $filters Optional extra filters (see loadLogs()).
      * @param int $limit Maximum rows; 0 = all.
@@ -495,7 +537,7 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
         } catch (Throwable $e) {
             $this->reportLogFailure(
                 'loadMethodLogs(): the method-level log of method #' . $methodId . ' could not be read ('
-                . $e->getCode() . ') ' . $e->getMessage(),
+                . $e->getCode() . ') ' . ErrorText::of($e),
             );
 
             return [];
@@ -529,7 +571,7 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
                     ->where($db->quoteName($this->logMethodField) . ' = ' . $methodId),
             )->loadResult() === 1;
         } catch (Throwable $e) {
-            $this->reportLogFailure('logForMethod(): row #' . $logId . ' could not be read (' . $e->getCode() . ') ' . $e->getMessage());
+            $this->reportLogFailure('logForMethod(): row #' . $logId . ' could not be read (' . $e->getCode() . ') ' . ErrorText::of($e));
 
             return false;
         }
@@ -566,6 +608,17 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
 
         try {
             if ($logId > 0) {
+                // An id names a row that is there: one that is not is refused, never answered as written.
+                $exists = (int) $db->setQuery(
+                    'SELECT COUNT(*) FROM ' . $db->quoteName($tableName) . ' WHERE ' . $db->quoteName('id') . ' = ' . $logId,
+                )->loadResult();
+
+                if ($exists === 0) {
+                    $this->reportLogFailure('Log row #' . $logId . ' ' . $this->logRowLabel($data) . ' not written to ' . $tableName . ': no row has that id.');
+
+                    return 0;
+                }
+
                 // UPDATE: only what the caller passed
                 $assignments = [];
 
@@ -615,7 +668,7 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
         } catch (Throwable $e) {
             $this->reportLogFailure(
                 'Log row ' . ($logId > 0 ? '#' . $logId . ' ' : '') . $this->logRowLabel($data)
-                . ' not written to ' . $tableName . ' (' . $e->getCode() . ') ' . $e->getMessage(),
+                . ' not written to ' . $tableName . ' (' . $e->getCode() . ') ' . ErrorText::of($e),
             );
 
             return 0;
@@ -744,6 +797,8 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
      *       '__raw'      => 'DATE(created_on) = CURDATE()',       // Raw SQL
      *   ]);
      *
+     * @api READ ONLY: the order's log rows, or null when the table does not exist.
+     *
      * @param int $orderId Order ID
      * @param int $identifierId Payment/shipment ID (0 = all)
      * @param array $filters Optional extra filters
@@ -826,6 +881,8 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
      *   foreach ($xml->fields->fieldset->field as $field) { ... }
      *
      *
+     * @api READ ONLY: this plugin's logs.xml, or null.
+     *
      * @since  1.0.0
      */
     protected function getLogsSchema(): ?SimpleXMLElement
@@ -842,6 +899,8 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
      *
      * Format: #__alfa_{type}_{name}_logs
      * Example: #__alfa_payments_standard_logs
+     *
+     * @api READ ONLY: this plugin's log table's name.
      *
      * @param int $prefix 0 = no prefix, 1 = real prefix, 2 = #__ prefix
      *
@@ -874,6 +933,8 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
      * a message to every logger registered for its category: a name shared
      * between gateways files each one's lines in whichever gateway registered
      * a logger first, and drops them entirely when none did.
+     *
+     * @api READ ONLY: this plugin's own Joomla Log category.
      *
      * @return string Category to pass as Log::add()'s third argument.
      *
@@ -926,7 +987,7 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
                 'text_file' => $this->logFileName(),
                 'text_file_no_php' => false,
             ],
-            Log::ALL,
+            AlfaLog::priorities(),
             [$this->logCategory()],
         );
     }
@@ -1078,7 +1139,7 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
             $lacks = $table->lacks();
         } catch (Throwable $e) {
             $this->reportLogFailure(
-                'Log table ' . $table->name() . ' could not be read (' . $e->getCode() . ') ' . $e->getMessage(),
+                'Log table ' . $table->name() . ' could not be read (' . $e->getCode() . ') ' . ErrorText::of($e),
             );
 
             return false;
@@ -1194,7 +1255,7 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
 
     //  Utility
 
-    /**
+    /*
      * WHO AN ORDER IS FOR IS THE ORDER'S OWN QUESTION, not this base class's.
      *
      * `customer($order)` and `recipient($order)` used to live here and were a
@@ -1298,14 +1359,14 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
      * turns it into M14BT and hands district M1 to district M14: the reason
      * a normalise-then-compare approach was rejected.
      *
-     * EXCEPT DIGITS AND SPACES ONLY (2.2.1). Greek postcodes are written
+     * EXCEPT DIGITS AND SPACES ONLY. Greek postcodes are written
      * "412 22", Swedish "123 45", Czech and Slovak "110 00". A value or a bound
      * made only of digits and spaces is read as its digits and compared as that
      * number, so "412 22" and "41222" both meet a band written "41000" to
      * "41999" or "410 00" to "419 99". Compared naturally, "412" read below
      * "41000" and the row was missed.
      *
-     * A BAND MAY BE WHOLE POSTCODES OR THEIR FIRST DIGITS (2.2.1). When both
+     * A BAND MAY BE WHOLE POSTCODES OR THEIR FIRST DIGITS. When both
      * limits are set, made of digits of one length, and shorter than a value of
      * digits, the value's first digits of that length are compared: "410" to
      * "419" meets every postcode from "410 00" to "419 99", written with the
@@ -1354,7 +1415,7 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
 
         $subject = self::digitsOf($subject);
 
-        // A band of first digits (2.2.1): its limits (one or both) digits of one length, shorter than the value's.
+        // A band of first digits: its limits (one or both) digits of one length, shorter than the value's.
         $prefix = self::prefixLength(subject: $subject, min: $hasMin ? $min : null, max: $hasMax ? $max : null);
 
         if ($prefix > 0) {
@@ -1384,8 +1445,7 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
     }
 
     /**
-     * A value or a bound made only of digits and spaces, as its digits ("412 22" as "41222"); anything else as given
-     * (2.2.1).
+     * A value or a bound made only of digits and spaces, as its digits ("412 22" as "41222"); anything else as given.
      *
      * @param mixed $value The value or the bound.
      *
@@ -1403,7 +1463,7 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
     }
 
     /**
-     * The length of the first digits a band compares, or 0 for a band of whole values (2.2.1): a value of digits
+     * The length of the first digits a band compares, or 0 for a band of whole values: a value of digits
      * against limits of digits shorter than it, both limits of one length, or one limit alone (an upper limit with no
      * floor, or a floor with no upper limit) of three digits or more, a postcode group. A limit alone of one or two
      * digits ("1" set to require a postcode) and limits of different lengths compare as whole numbers.

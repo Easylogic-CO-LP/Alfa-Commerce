@@ -27,22 +27,26 @@ $wa->useStyle('com_alfa.admin')
     ->useScript('bootstrap.modal')
     ->useScript('com_alfa.actions')
     // The setup card's failure notice (Alfa.notify).
-    ->usePreset('com_alfa.toast');
+    ->usePreset('com_alfa.toast')
+    // The follow of the checks the page shows running: the tiles and the top line drawn again in place as each ends.
+    ->useScript('com_alfa.admin.dashboard-follow');
 
 // The endpoints the card JS calls; the card markup itself is the layout's contract.
 $this->getDocument()->addScriptOptions('com_alfa.setup', [
     'cardUrl'      => Route::_('index.php?option=com_alfa&task=setup.card', false),
     'stateUrl'     => Route::_('index.php?option=com_alfa&task=setup.state', false),
     'provisionUrl' => Route::_('index.php?option=com_alfa&task=setup.provision', false),
+    'ignoreUrl'    => Route::_('index.php?option=com_alfa&task=setup.ignore', false),
+    'showAgainUrl' => Route::_('index.php?option=com_alfa&task=setup.showAgain', false),
     'token'        => Session::getFormToken(),
 ]);
 
 // The card's failure notice: a refused request's body is never shown to the operator.
 Text::script('COM_ALFA_SETUP_REQUEST_FAILED');
 ?>
-<div class="alfa-dashboard">
+<div class="dashboard">
     <?php // The download store's direct-download protection: only while it is not verified. ?>
-    <?php echo LayoutHelper::render('downloads.protection', ['always' => false], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+    <?php echo LayoutHelper::render('downloads.protection', ['always' => false], null, ['component' => 'com_alfa', 'client' => 1]); ?>
     <header class="dash-head">
         <h1 class="dash-title">
             <?php echo $this->storeName !== ''
@@ -65,6 +69,8 @@ Text::script('COM_ALFA_SETUP_REQUEST_FAILED');
             </button>
         </h1>
         <p class="dash-sub"><?php echo Text::_('COM_ALFA_DASHBOARD_SUB'); ?></p>
+        <?php // How fresh everything the page shows is, as one moment, and Update all: every check the page reads. ?>
+        <?php echo LayoutHelper::render('dashboard.checks', ['checks' => $this->checks], null, ['component' => 'com_alfa', 'client' => 1]); ?>
     </header>
 
     <?php echo $this->cardHtml; ?>
@@ -74,8 +80,9 @@ Text::script('COM_ALFA_SETUP_REQUEST_FAILED');
           // period control governs none of them, so it is not printed above them.
           // Sitting there it read as broken: a merchant clicked it, the four numbers
           // under it did not move, and the conclusion was that the filter did nothing. ?>
-    <?php echo $this->surfaces[DashboardSurface::Top->value] ?? ''; ?>
-    <?php echo $this->surfaces[DashboardSurface::Metrics->value] ?? ''; ?>
+    <?php // Each surface in a place of its own, which the follow of the checks draws again as a check ends. ?>
+    <div data-dashboard-surface="<?php echo DashboardSurface::Top->value; ?>"><?php echo $this->surfaces[DashboardSurface::Top->value] ?? ''; ?></div>
+    <div data-dashboard-surface="<?php echo DashboardSurface::Metrics->value; ?>"><?php echo $this->surfaces[DashboardSurface::Metrics->value] ?? ''; ?></div>
 
     <?php // Here, immediately above the first card it actually changes. PLAIN LINKS,
           // not a script: the choice is remembered in user state, so a link both answers
@@ -97,9 +104,6 @@ Text::script('COM_ALFA_SETUP_REQUEST_FAILED');
     </nav>
 
     <?php foreach ([DashboardSurface::Main, DashboardSurface::Side, DashboardSurface::Bottom] as $surface) : ?>
-        <?php echo $this->surfaces[$surface->value] ?? ''; ?>
+        <div data-dashboard-surface="<?php echo $surface->value; ?>"><?php echo $this->surfaces[$surface->value] ?? ''; ?></div>
     <?php endforeach; ?>
-
-    <?php // The Easylogic credit, on the overview only (2.2.1). ?>
-    <?php echo LayoutHelper::render('dashboard.credit', [], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
 </div>

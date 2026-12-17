@@ -14,6 +14,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Field\Traits\HasMultilingualNamesTrait;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Exception;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Field\TextField;
@@ -62,6 +63,17 @@ use SimpleXMLElement;
  *          label="COM_ALFA_FIELD_NAME"
  *          required="true" />
  *
+ * hint_from names another field of the form whose value is every input's placeholder, as it is written: a module's
+ * title per language (JSON mode, hint_from="title") shows the module's own title, which a language left empty keeps.
+ * Such a field falls back to another value, so on a site of one content language it is not shown (its one box would
+ * be a second box for that value): it draws no label and no box, only hidden inputs that carry what it holds, every
+ * language's, so a save keeps it, and it shows again once a second language is published
+ * (MultilingualHelper::singleContentLanguage(), the rule textOrFallback() reads it by).
+ *
+ * default_hint is the placeholder of the default language's input alone, where hint stays the other inputs' while
+ * nothing stands in for them: a page section's title, required in the shop's main language, says so in that box
+ * (default_hint="COM_ALFA_FORM_HINT_PAGESECTION_TITLE_REQUIRED", Required (main language)).
+ *
  * @since  1.0.0
  */
 class MultilingualTextField extends TextField implements MultilingualFieldInterface
@@ -69,6 +81,23 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
     use HasMultilingualNamesTrait;
 
     protected $type = 'MultilingualText';
+
+    /**
+     * The placeholder read from another field of the form (hint_from), shown as it is written; '' for none.
+     *
+     * @since  3.0.0
+     */
+    private string $hintText = '';
+
+    /**
+     * In JSON mode, the {language: text} map as stored, every language's, those not published now included: what the
+     * field carries while it is not shown.
+     *
+     * @var array<string, string>
+     *
+     * @since  3.0.0
+     */
+    private array $storedMap = [];
 
     //  Lifecycle
 
@@ -109,6 +138,9 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
             } else {
                 $map = (array) $value;
             }
+
+            $this->storedMap = array_filter($map, static fn (mixed $text): bool => is_string($text));
+            $this->hideWhereNotNeeded();
 
             $arrayValue = [];
 
@@ -163,8 +195,42 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
         }
 
         $this->value = $arrayValue;
+        $this->hideWhereNotNeeded();
 
         return $result;
+    }
+
+    /**
+     * A field that falls back to another value (hint_from) is not shown on a site of one content language: Joomla then
+     * draws its input alone (FormField::renderField()), which carries what it holds as hidden inputs.
+     *
+     * @since  3.0.0
+     */
+    private function hideWhereNotNeeded(): void
+    {
+        if ((string) ($this->element['hint_from'] ?? '') !== '' && MultilingualHelper::singleContentLanguage()) {
+            $this->hidden = true;
+        }
+    }
+
+    /**
+     * What a field not shown carries: one hidden input per language it holds, every language's in JSON mode, so a save
+     * keeps the texts of a language not published now as well.
+     *
+     * @since  3.0.0
+     */
+    private function carriedInputs(): string
+    {
+        $esc = static fn (string $text): string => htmlspecialchars($text, ENT_COMPAT, 'UTF-8');
+        $carried = $this->isJsonMode() ? $this->storedMap : (is_array($this->value) ? $this->value : []);
+        $html = '';
+
+        foreach ($carried as $formatted => $text) {
+            $name = $this->isJsonMode() ? $this->name . '[' . $formatted . ']' : $this->buildLanguageInputName((string) $formatted);
+            $html .= '<input type="hidden" name="' . $esc($name) . '" value="' . $esc((string) $text) . '" />';
+        }
+
+        return $html;
     }
 
     /**
@@ -197,12 +263,25 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
      */
     protected function getInput(): string
     {
-        Factory::getApplication()->getDocument()->getWebAssetManager()
-            ->useStyle('com_alfa.multilingual-fields');
+        // Not shown (a field that falls back to another value, on a site of one content language): what it holds only.
+        if ($this->hidden) {
+            return $this->carriedInputs();
+        }
+
+        $app = WebApp::of(Factory::getApplication());
+
+        // The field also renders outside the component (the Options screen, a plugin's or a module's form), where
+        // the component's assets are not registered yet.
+        $assets = $app->getDocument()->getWebAssetManager();
+        $assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+        $assets->useStyle('com_alfa.multilingual-fields')
+            ->useScript('com_alfa.multilingual-fields');
 
         $languages = LanguageHelper::getLanguages('lang_code');
         $isMultilang = count($languages) > 1;
         $isRequired = $this->required;
+        $hintFrom = (string) ($this->element['hint_from'] ?? '');
+        $this->hintText = $hintFrom !== '' ? trim((string) $this->form->getValue($hintFrom)) : '';
         $defaultLangCode = $this->defaultLangCode();
         $jsonMode = $this->isJsonMode();
 
@@ -229,7 +308,7 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
             $required = $isRequired && $isDefault;
 
             $items .= '<div class="ml-field-item">'
-                . $this->buildInputHtml($inputId, $inputName, $val, $required)
+                . $this->buildInputHtml($inputId, $inputName, $val, $required, $isDefault, $this->fallbackHint($values, $formatted))
                 . ($isMultilang ? $this->buildFlagHtml($language) : '')
                 . '</div>';
         }
@@ -311,6 +390,8 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
      * @param string $name The input element name (array notation).
      * @param string $value The pre-filled value for this language.
      * @param bool $required Whether to add `required` and `.required` class.
+     * @param bool $isDefault Whether it is the default language's box, the one the others fall back to.
+     * @param string $fallback What a visitor of its language reads while it is empty (fallbackHint()), shown faintly.
      *
      * @return string HTML <input> tag.
      *
@@ -321,6 +402,8 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
         string $name,
         string $value,
         bool $required = false,
+        bool $isDefault = false,
+        string $fallback = '',
     ): string {
         // Strip 'required' that parent::setup() injected into $this->class.
         // The second ?: 'form-control' guards against $this->class being *only*
@@ -347,8 +430,27 @@ class MultilingualTextField extends TextField implements MultilingualFieldInterf
         if ($this->disabled) {
             $attrs['disabled'] = 'disabled';
         }
-        if (!empty($this->hint)) {
+        // The placeholder: another field's text (hint_from), else the default language's own (default_hint) in its box,
+        // else what the storefront shows in this language while the box is empty, else the field's own hint. The script
+        // keeps the third live as the default language's box is typed in (multilingual-fields.js).
+        $defaultHint = (string) ($this->element['default_hint'] ?? '');
+
+        if ($this->hintText !== '') {
+            $attrs['placeholder'] = $this->hintText;
+        } elseif ($isDefault && $defaultHint !== '') {
+            $attrs['placeholder'] = Text::_($defaultHint);
+        } elseif ($fallback !== '') {
+            $attrs['placeholder'] = $fallback;
+        } elseif (!empty($this->hint)) {
             $attrs['placeholder'] = Text::_($this->hint);
+        }
+
+        if ($this->hintText === '') {
+            if ($isDefault) {
+                $attrs['data-ml-default'] = '';
+            } elseif ($this->showsFallback()) {
+                $attrs['data-ml-fallback'] = !empty($this->hint) ? Text::_($this->hint) : '';
+            }
         }
 
         // HTML5 native required: only on the default-language input

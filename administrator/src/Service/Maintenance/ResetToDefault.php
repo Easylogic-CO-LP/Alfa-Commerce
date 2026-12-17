@@ -11,12 +11,17 @@ namespace Alfa\Component\Alfa\Administrator\Service\Maintenance;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\SyncHelper;
 use Alfa\Component\Alfa\Administrator\Service\Download\Storage;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\User\User;
+use Joomla\Component\Config\Administrator\Model\ComponentModel;
 use Joomla\Database\DatabaseInterface;
 use RuntimeException;
 
@@ -26,12 +31,13 @@ use RuntimeException;
  *
  * WHAT IT CHANGES, and nothing else:
  *   - the component Options, to what an installation of this version writes
- *     ({@see ComponentOptions::DEFAULTS}); an Option with no installed value is removed, so it
- *     reads its built-in default, as on a fresh install. Three are kept as they are: the download
- *     store's path (the store, and every file in it, stays where it is), the delivery destination
- *     the merchant mapped (a structural choice of the shop, not a default: kept, mapped or not), and
- *     the records kept among the Options ({@see ComponentOptions::CARRIED}: which menu items the
- *     setup created);
+ *     ({@see ComponentOptions::defaults()}); an Option with no installed value is removed, so it
+ *     reads its built-in default, as on a fresh install. Kept as they are: the download store's
+ *     path (the store, and every file in it, stays where it is), the shop's structural choices
+ *     ({@see self::STRUCTURAL}: the delivery destination the merchant mapped and the default
+ *     currency, which the shop's prices stored for the default currency are in; kept, set or
+ *     not), and the records kept among the
+ *     Options ({@see ComponentOptions::CARRIED}: which menu items the setup created);
  *   - the price display of every customer group, the setting built from those Options: built
  *     again from the defaults, and each group following the shop's Options again.
  * The Options are saved through Joomla's own Options save, so whatever listens to an Options save
@@ -42,22 +48,28 @@ use RuntimeException;
  * scheduled tasks, guided tours, the enabled state of an extension, a user's own screen state, the
  * settings of another extension, permissions.
  *
- * A derived index that a changed Option makes stale is rebuilt by its own tool: the price index
- * follows `combination_adjust_target`, and the result says when Tools > Rebuild projections is
- * owed.
+ * Nothing is left to run by hand. The Options the price index is computed from, what makes a
+ * product new, are followed by the Options save itself, as any save of them is (System - Alfa
+ * Commerce Sync owes the catalogue job the products they move). The base of a fixed-amount price
+ * change (combination_adjust_target) feeds no stored price: a variant's adjustment keeps the base
+ * it was saved with, and only a price change with no base of its own follows it, priced when it is
+ * asked.
  *
  * @since  2.1.0
  */
 final class ResetToDefault
 {
     /**
-     * Options the price index is computed from.
+     * Options that are the shop's structural choices, not defaults: written back as they are stored.
+     * The delivery destination the merchant mapped; the default currency, which the prices stored for
+     * the default currency are in, so a reset never moves them to another currency, nor names a
+     * currency the shop does not publish.
      *
      * @var string[]
      *
-     * @since  2.1.0
+     * @since  3.0.0
      */
-    public const PRICE_INDEX_KEYS = ['combination_adjust_target'];
+    public const STRUCTURAL = ['delivery_place_field', 'default_currency'];
 
     /**
      * The site's connection.
@@ -100,17 +112,19 @@ final class ResetToDefault
     public function target(): array
     {
         $stored = ComponentOptions::stored(db: $this->db);
-        $target = ComponentOptions::DEFAULTS + ComponentOptions::carried(stored: $stored);
+        $target = ComponentOptions::defaults() + ComponentOptions::carried(stored: $stored);
         $store = Storage::currentRoot();
 
         if ($store !== null) {
             $target['downloads_storage_path'] = $store;
         }
 
-        // The save replaces the Options wholesale: the mapping is written back as it is, or it would
-        // be lost. An unmapped shop stays unmapped.
-        if (\array_key_exists('delivery_place_field', $stored)) {
-            $target['delivery_place_field'] = $stored['delivery_place_field'];
+        // The save replaces the Options wholesale: each structural choice is written back as it is, or
+        // it would be lost. One the shop never set stays as the installation writes it.
+        foreach (self::STRUCTURAL as $key) {
+            if (\array_key_exists($key, $stored)) {
+                $target[$key] = $stored[$key];
+            }
         }
 
         return $target;
@@ -144,7 +158,7 @@ final class ResetToDefault
 
         usort($options, static fn (array $a, array $b): int => strcmp($a['key'], $b['key']));
 
-        $display = SyncHelper::buildDefaultPricesDisplay(sourceParams: ComponentOptions::DEFAULTS);
+        $display = SyncHelper::buildDefaultPricesDisplay(sourceParams: ComponentOptions::defaults());
         $groups = [];
         $db = $this->db;
         $rows = $db->setQuery(
@@ -174,36 +188,37 @@ final class ResetToDefault
     }
 
     /**
-     * Reset the settings. The answer says what changed, whether the price index must be rebuilt, and
-     * why the audit record could not be written when it could not (the settings are reset all the
-     * same).
+     * Reset the settings. The answer says what changed, and why the audit record could not be written
+     * when it could not (the settings are reset all the same).
      *
      * @param User $user Who resets them.
      *
-     * @return array{options: int, groups: int, keys: string[], rebuild: bool, audit: string|null}
+     * @return array{options: int, groups: int, keys: string[], audit: string|null}
      *
-     * @throws RuntimeException When the user may not, or Joomla's Options save refuses.
+     * @throws RefusedException When the user may not (403), or the shop is in maintenance (409); nothing was changed.
+     * @throws RuntimeException When Joomla's Options save or the write of the groups' price display fails.
      *
      * @since  2.1.0
      */
     public function apply(User $user): array
     {
         if (!self::permitted(user: $user)) {
-            throw new RuntimeException(Text::_('COM_ALFA_RESET_ERROR_NOT_PERMITTED'), 403);
+            throw new RefusedException(new Refusal(code: 'forbidden', sentence: Text::_('COM_ALFA_RESET_ERROR_NOT_PERMITTED'), status: 403));
         }
 
         if (MaintenanceState::active()) {
-            throw new RuntimeException(Text::_('COM_ALFA_CLEAR_ERROR_IN_MAINTENANCE'), 409);
+            throw RefusedException::conflict(code: 'maintenance', sentence: Text::_('COM_ALFA_CLEAR_ERROR_IN_MAINTENANCE'));
         }
 
         $before = $this->preview();
         $keys = array_column($before['options'], 'key');
+        $storedBefore = ComponentOptions::stored(db: $this->db);
+        $target = $this->target();
 
         // Joomla's own Options save: the same path, events and cache cleaning as the Options form.
         $app = Factory::getApplication();
         $app->getLanguage()->load('com_config', JPATH_ADMINISTRATOR);
-        $model = $app->bootComponent('com_config')->getMVCFactory()
-            ->createModel('Component', 'Administrator', ['ignore_request' => true]);
+        $model = Models::create(ComponentModel::class, ['ignore_request' => true]);
         $model->save([
             'id' => (int) $this->db->setQuery(
                 $this->db->getQuery(true)
@@ -213,13 +228,16 @@ final class ResetToDefault
                     ->where($this->db->quoteName('element') . ' = ' . $this->db->quote('com_alfa')),
             )->loadResult(),
             'option' => 'com_alfa',
-            'params' => $this->target(),
+            'params' => $target,
         ]);
 
         ComponentOptions::forgetCachedRecords();
 
-        $groups = $before['groups'] === [] ? 0 : SyncHelper::applyDefaultPricesDisplay(db: $this->db, sourceParams: ComponentOptions::DEFAULTS);
-        $rebuild = array_intersect($keys, self::PRICE_INDEX_KEYS) !== [];
+        // Online sales and the missing translation rule back to their defaults: the stored pages follow, as after any
+        // write of the Options.
+        ComponentOptions::followStoredPages(before: $storedBefore, after: $target);
+
+        $groups = $before['groups'] === [] ? 0 : SyncHelper::applyDefaultPricesDisplay(db: $this->db, sourceParams: ComponentOptions::defaults());
         $run = gmdate('Ymd\THis\Z') . '-' . bin2hex(random_bytes(4));
         $audit = null;
 
@@ -233,10 +251,10 @@ final class ResetToDefault
                 line: sprintf('Reset to default: %d Options (%s) and the price display of %d customer groups.', \count($keys), implode(', ', $keys) ?: 'none', $groups),
             );
         } catch (RuntimeException $e) {
-            $audit = $e->getMessage();
+            $audit = ErrorText::of($e);
         }
 
-        return ['options' => \count($keys), 'groups' => $groups, 'keys' => $keys, 'rebuild' => $rebuild, 'audit' => $audit];
+        return ['options' => \count($keys), 'groups' => $groups, 'keys' => $keys, 'audit' => $audit];
     }
 
     /**

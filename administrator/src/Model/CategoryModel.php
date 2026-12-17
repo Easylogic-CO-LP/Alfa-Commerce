@@ -13,21 +13,27 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Event\Catalog\PricesChangedEvent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualAliasConfig;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
+use Alfa\Component\Alfa\Administrator\Model\Traits\HasFeaturedTrait;
+use Alfa\Component\Alfa\Administrator\Service\BatchRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueFacts;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\EntityChangeNotifier;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RuleScopeGuard;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ScopeDeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\VisibilityNotifier;
-use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
+use Alfa\Component\Alfa\Administrator\Service\Search\SearchScope;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
@@ -46,6 +52,16 @@ use Throwable;
  */
 class CategoryModel extends AlfaAdminModel
 {
+    use HasFeaturedTrait;
+
+    /**
+     * The records carry an edit lock: their form takes it and the list's Check-in releases it.
+     *
+     * @var bool
+     * @since  3.0.0
+     */
+    protected $checks_out = true;
+
     /**
      * The admin-contract entity this model serves.
      *
@@ -55,7 +71,15 @@ class CategoryModel extends AlfaAdminModel
     protected string $alfaEntity = 'category';
 
     /**
-     * CONTRACT COVERAGE NOTES (decided at migration):
+     * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
+     *
+     * @var list<int>
+     * @since  3.0.0
+     */
+    protected array $listStates = [1, 0, 2, -2];
+
+    /*
+     * CONTRACT COVERAGE NOTES:
      * - delete() guards (a child left behind, or a category still set as an item's
      *   DEFAULT category) return before parent::delete(), so the contract's delete
      *   bracket fires only when something actually reaches the table: nothing was
@@ -79,11 +103,11 @@ class CategoryModel extends AlfaAdminModel
     public $typeAlias = 'com_alfa.category';
 
     /**
-     * @var null Item data
+     * @var array<int, object|false> The records getItem() read, by id.
      *
      * @since  1.0.0
      */
-    protected $item = null;
+    protected $item = [];
 
     /**
      * Value carrying "top level" through the batch dialog. It cannot be '0':
@@ -97,13 +121,14 @@ class CategoryModel extends AlfaAdminModel
     /**
      * Categories are reparented in place, so the core copy/move branch is
      * disabled; otherwise AdminModel's default ('category_id') would try to
-     * copy/move on an unrelated command name.
+     * copy/move on an unrelated command name. No command name turns it off:
+     * AdminModel::batch() copies or moves only under a name.
      *
-     * @var bool
+     * @var string
      *
      * @since  2.0.0
      */
-    protected $batch_copymove = false;
+    protected $batch_copymove = '';
 
     /**
      * Batch commands offered by the categories list. Deliberately parent only.
@@ -160,7 +185,7 @@ class CategoryModel extends AlfaAdminModel
         );
 
         if (empty($data)) {
-            $data = ($this->item === null ? $this->getItem() : $this->item);
+            $data = $this->getItem();
         }
 
         return $data;
@@ -242,41 +267,29 @@ class CategoryModel extends AlfaAdminModel
         }
 
         // A NEW parent must be available: not archived or trashed, and not inside an archived or trashed category
-        // (CategoryPickerPolicy). A parent the category already has is kept, whatever its state.
+        // (RecordPickerPolicy). A parent the category already has is kept, whatever its state.
         if ($parentId > 0 && $parentId !== $oldParentId) {
-            $parentRefused = CategoryPickerPolicy::refusedNew(posted: [$parentId], stored: []);
+            $parentRefused = RecordPickerPolicy::refusedNewCategories(posted: [$parentId], stored: []);
 
             if ($parentRefused !== []) {
-                $this->setError(Text::sprintf(
+                return $this->refuseField(pointer: '/parent_id', sentence: Text::sprintf(
                     'COM_ALFA_CATEGORY_PARENT_REFUSED',
-                    CategoryPickerPolicy::label(
-                        text:   CategoryPickerPolicy::names(ids: [$parentId])[$parentId] ?? '#' . $parentId,
+                    RecordPickerPolicy::label(
+                        text:   RecordPickerPolicy::categoryNames(ids: [$parentId])[$parentId] ?? '#' . $parentId,
                         reason: $parentRefused[$parentId],
                     ),
                 ));
-
-                return false;
             }
         }
 
-        // A thumbnail the gallery names must be an image file of the media folders (2.2.1, MediaHelper::thumbnailRefusals()):
+        // A thumbnail the gallery names must be an image file of the media folders (MediaHelper::thumbnailRefusals()):
         // a save naming any other is refused before anything is written, from the form and the API alike, so the
         // gallery keeps the thumbnails it stores.
         $thumbnailRefusals = MediaHelper::thumbnailRefusals(mediaData: (array) ($data['media'] ?? []));
 
         if ($thumbnailRefusals !== []) {
-            $this->setError(implode(' ', $thumbnailRefusals));
-
-            return false;
+            return $this->refuseField(pointer: '/media', sentence: implode(' ', $thumbnailRefusals), escaped: true);
         }
-
-        // Always. The cached category data, path and tree are now filtered by the
-        // visitor's allowlist, so editing ONLY "allowed users / user groups" (which
-        // changes neither the parent nor newness) must still invalidate them, or a
-        // category stays visible (or stays hidden) for the cache lifetime of a year.
-        // Categories are saved rarely, so clearing unconditionally is far cheaper
-        // than a condition that has to be remembered every time a field is added.
-        $needsCacheClearing = true;
 
         $data['meta_data'] = json_encode(['robots' => $data['robots'] ?? '']);
 
@@ -306,10 +319,12 @@ class CategoryModel extends AlfaAdminModel
         );
 
         if ($aliasClashes['refuse'] !== []) {
-            $this->setError(implode(' ', $aliasClashes['refuse']));
-
-            return false;
+            return $this->refuseField(pointer: $aliasClashes['at'], sentence: implode(' ', $aliasClashes['refuse']), code: 'taken', escaped: true);
         }
+
+        // What the products' catalogue data hold of the category (its state, its name and alias in each language), as
+        // it is before the save: its products are rebuilt below only when the save changes it (CatalogueFacts).
+        $factsBefore = $isNew ? null : CatalogueFacts::linked(db: $this->getDatabase(), table: '#__alfa_categories', languageKey: 'id_category', id: $pk);
 
         if (!parent::save($data)) {
             return false;
@@ -326,7 +341,7 @@ class CategoryModel extends AlfaAdminModel
             tableName:         '#__alfa_categories',
             data:              $data,
             aliasFields:       MultilingualAliasConfig::FIELDS['#__alfa_categories'],
-            aliasUniqueScope:  MultilingualAliasConfig::SCOPE['#__alfa_categories'] ?? [],
+            aliasUniqueScope:  MultilingualAliasConfig::SCOPE['#__alfa_categories'],
         );
 
         foreach ($aliasClashes['warn'] as $warning) {
@@ -342,6 +357,9 @@ class CategoryModel extends AlfaAdminModel
                 itemId:         $currentId,
                 mediaOrigin:    $this->name,
                 customFileName: $data['alias_' . $defaultLangTag] ?? '',
+                // A copy (the form's Save as Copy posts task save2copy with the original's id) takes the original's
+                // images as its own rows.
+                copiedFrom:     RequestScalar::cmd($input, 'task') === 'save2copy' ? RequestScalar::int($input, 'id') : 0,
             );
         }
 
@@ -358,24 +376,29 @@ class CategoryModel extends AlfaAdminModel
                 'warning',
             );
 
-            // Update cache clearing flag since we modified parent_id
-            $needsCacheClearing = true;
             $parentId = 0; // Update for cache clearing
         }
 
         AlfaHelper::setAssocsToDb($currentId, $data['allowedUsers'] ?? [], '#__alfa_categories_users', 'category_id', 'user_id');
         AlfaHelper::setAssocsToDb($currentId, $data['allowedUserGroups'] ?? [], '#__alfa_categories_usergroups', 'category_id', 'usergroup_id');
 
-        // Clear cache if needed
-        if ($needsCacheClearing) {
-            $this->clearRelatedCache($currentId, $oldParentId, $parentId);
-        }
+        // Always. The cached category data, path and tree are now filtered by the
+        // visitor's allowlist, so editing ONLY "allowed users / user groups" (which
+        // changes neither the parent nor newness) must still invalidate them, or a
+        // category stays visible (or stays hidden) for the cache lifetime of a year.
+        // Categories are saved rarely, so clearing unconditionally is far cheaper
+        // than a condition that has to be remembered every time a field is added.
+        $this->clearRelatedCache($currentId, $oldParentId, $parentId);
 
-        $this->resyncAssignedItems($currentId);
+        // Its own products, rebuilt when the save changed what their catalogue data hold of it: a description, a
+        // picture, a meta text or the layout is read live by the pages, so a save of those alone queues nothing.
+        if ($factsBefore === null || $factsBefore !== CatalogueFacts::linked(db: $this->getDatabase(), table: '#__alfa_categories', languageKey: 'id_category', id: $currentId)) {
+            $this->resyncAssignedItems($currentId);
+        }
 
         // AFTER the per-language rows are written (saveMultilingualData above) and the
         // items' documents are rebuilt (resyncAssignedItems()), and after the commit of
-        // any transaction the save runs in (2.2.1): a listener materialising this
+        // any transaction the save runs in: a listener materialising this
         // category re-reads names and descriptions, and one reading its items'
         // projection reads the audience the event describes. The visibility event is
         // the dangerous one: under inherit-from-default-category this changes the
@@ -398,48 +421,73 @@ class CategoryModel extends AlfaAdminModel
      * categories alone, so a rename cannot reach an item that does not list this
      * category itself.
      *
-     * Run unconditionally, not only when category names are searchable: with the
-     * setting off the projected text is identical and the indexer's hash comparison
+     * A save asks it only when it changed one of those (CatalogueFacts::linked()). Run
+     * whatever the search setting, not only when category names are searchable: with
+     * the setting off the projected text is identical and the indexer's hash comparison
      * makes the sweep write-free, whereas skipping it would leave a stale index the
      * day the setting is enabled.
      *
      * Never fatal: a search index is downstream of the catalogue and must not be
      * able to fail a save or a state change.
      *
+     * By the work policy (ProjectionManager::syncWhere()): the items are read with
+     * its LIMIT and rebuilt now when few enough, otherwise marked and left to the
+     * background work, which the operator is told.
+     *
      * @param int ...$categoryIds The saved, renamed or state-changed category ids.
      *
+     * @return bool False when the items were left to the background work (and the operator told so), else true.
      *
      * @since  2.0.0
      */
-    private function resyncAssignedItems(int ...$categoryIds): void
+    private function resyncAssignedItems(int ...$categoryIds): bool
     {
         $categoryIds = array_values(array_filter($categoryIds, static fn (int $id): bool => $id > 0));
 
         if ($categoryIds === []) {
-            return;
+            return true;
         }
 
         try {
-            $db = $this->getDatabase();
+            $done = (new ProjectionManager())->syncWhere(
+                condition: $this->assignedCondition(categoryIds: $categoryIds),
+                cause:     PricesChangedEvent::CAUSE_CATEGORY,
+                causeId:   \count($categoryIds) === 1 ? (int) $categoryIds[0] : 0,
+                // A category's name is in its products' search words only when the shop's search covers category names.
+                words:     SearchScope::fromConfig()->categories,
+            );
 
-            $affectedItems = array_map('intval', (array) $db->setQuery(
-                $db->getQuery(true)
-                    ->select('DISTINCT ' . $db->quoteName('item_id'))
-                    ->from($db->quoteName('#__alfa_items_categories'))
-                    ->whereIn($db->quoteName('category_id'), $categoryIds),
-            )->loadColumn());
-
-            if ($affectedItems !== []) {
-                (new ProjectionManager())->syncItems($affectedItems, cause: PricesChangedEvent::CAUSE_CATEGORY, causeId: \count($categoryIds) === 1 ? (int) $categoryIds[0] : 0);
+            if (!$done) {
+                $this->alfaSayCatalogueFollows();
             }
+
+            return $done;
         } catch (Throwable $e) {
             Log::add(
                 '[CategoryModel] Search re-sync failed for category(ies) '
-                . implode(', ', $categoryIds) . ': ' . $e->getMessage(),
+                . implode(', ', $categoryIds) . ': ' . ErrorText::of($e),
                 Log::WARNING,
                 'com_alfa',
             );
+
+            return true;
         }
+    }
+
+    /**
+     * The items assigned to some categories, as a condition on #__alfa_items (the work policy reads and marks by it).
+     *
+     * @param int[] $categoryIds The categories.
+     *
+     * @since  3.0.0
+     */
+    private function assignedCondition(array $categoryIds): string
+    {
+        $db = $this->getDatabase();
+        $categoryIds = array_values(array_filter(array_map('intval', $categoryIds), static fn (int $id): bool => $id > 0));
+
+        return $categoryIds === [] ? '0 = 1' : $db->quoteName('id') . ' IN (SELECT ' . $db->quoteName('item_id') . ' FROM ' . $db->quoteName('#__alfa_items_categories')
+            . ' WHERE ' . $db->quoteName('category_id') . ' IN (' . implode(',', $categoryIds) . '))';
     }
 
     /**
@@ -474,6 +522,43 @@ class CategoryModel extends AlfaAdminModel
     }
 
     /**
+     * The Categories list's Batch value, judged before anything is written: parent_id, "root" (or 0) for the top level,
+     * else the id of the category to move them under; '' (the dialog's "Select") is left alone, and the batch then
+     * changes nothing.
+     *
+     * @param array $commands The dialog's fields, as posted.
+     * @param list<int> $pks The categories.
+     *
+     * @return array{0: array, 1: list<Refusal>}
+     *
+     * @since  3.0.0
+     */
+    protected function judgeBatch(array $commands, array $pks): array
+    {
+        $parent = $commands['parent_id'] ?? '';
+
+        if ($parent === '') {
+            return [$commands, []];
+        }
+
+        if ($parent === self::BATCH_PARENT_ROOT || $parent === 0 || $parent === '0') {
+            $commands['parent_id'] = self::BATCH_PARENT_ROOT;
+
+            return [$commands, []];
+        }
+
+        $id = self::batchId(value: $parent);
+
+        if ($id === null) {
+            return [$commands, [new Refusal(code: 'invalid', sentence: Text::_('COM_ALFA_BATCH_PARENT_SEND'), pointer: '/batch/parent_id')]];
+        }
+
+        $commands['parent_id'] = (string) $id;
+
+        return [$commands, []];
+    }
+
+    /**
      * Batch command: file the selected categories under one new parent.
      *
      * The tree is a plain adjacency list, so the move IS the `parent_id` update and
@@ -487,7 +572,7 @@ class CategoryModel extends AlfaAdminModel
      * destination parent (auto-appending "-2" would change a live public URL behind
      * the merchant's back).
      *
-     * @param mixed $value 'root' for top level, otherwise the destination category id.
+     * @param string $value 'root' for top level, otherwise the destination category id (judgeBatch()).
      * @param array $pks The selected category ids.
      * @param array $contexts Per-id ACL asset names, keyed by id.
      *
@@ -498,25 +583,19 @@ class CategoryModel extends AlfaAdminModel
     protected function batchParent($value, $pks, $contexts)
     {
         $app = Factory::getApplication();
-        $raw = \is_array($value) ? (string) reset($value) : (string) $value;
-
-        if ($raw === '') {
-            return true;
-        }
-
-        $isRoot = $raw === self::BATCH_PARENT_ROOT;
-        $targetId = $isRoot ? 0 : (int) $raw;
+        $isRoot = $value === self::BATCH_PARENT_ROOT;
+        $targetId = $isRoot ? 0 : (int) $value;
         $nodes = $this->loadCategoryNodes();
 
-        // Anything that is neither the root sentinel nor a live category id is a
-        // stale or crafted request; do NOT let a junk string cast down to 0 and
-        // silently mean "top level". Trashed/archived destinations are refused too,
-        // and so is a destination inside an archived or trashed category.
+        // A destination that is not a live category is refused, and so is a trashed or archived one, or one inside
+        // an archived or trashed category.
         $tree = array_map(static fn (array $node): array => ['parent' => $node['parent_id'], 'state' => $node['state']], $nodes);
 
         if (!$isRoot && (!\in_array((int) ($nodes[$targetId]['state'] ?? -99), [0, 1], true)
-            || !CategoryPickerPolicy::offered(CategoryPickerPolicy::reason(id: $targetId, tree: $tree)))) {
-            $this->setError(Text::_('COM_ALFA_CATEGORY_BATCH_PARENT_INVALID'));
+            || !RecordPickerPolicy::offered(RecordPickerPolicy::categoryReason(id: $targetId, tree: $tree)))) {
+            $this->setError(new BatchRefusedException(refusals: [
+                new Refusal(code: 'refused', sentence: Text::_('COM_ALFA_CATEGORY_BATCH_PARENT_INVALID'), pointer: '/batch/parent_id'),
+            ]));
 
             return false;
         }
@@ -601,7 +680,7 @@ class CategoryModel extends AlfaAdminModel
 
         foreach ($refused as $key => $ids) {
             if ($ids !== []) {
-                $app->enqueueMessage(Text::sprintf($key, \count($ids), implode(', ', $ids)), 'warning');
+                $app->enqueueMessage(Text::sprintf($key, \count($ids), StaffWords::few($ids)), 'warning');
             }
         }
 
@@ -977,14 +1056,11 @@ class CategoryModel extends AlfaAdminModel
 
         // Permission first: the guards below query the tree and explain refusals, which a
         // user who may not delete categories must neither trigger nor read.
-        if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 
-        $db = $this->getDatabase();
+        $db = $this->alfaDriver();
 
         // GUARDS: children would lose their parent (broken tree) and items
         // their DEFAULT category; move those first, then delete.
@@ -1032,10 +1108,11 @@ class CategoryModel extends AlfaAdminModel
         // names them. The judgement locks the rule pivots it reads, so no rule editor
         // can empty a scope between it and the delete, and a refusal or a failure
         // leaves every row where it was.
-        $affectedItems = [];
+        $reached = [];
+        $projections = new ProjectionManager();
         $requested = $pks;
 
-        // Every delete veto, Alfa's and Joomla's, before the transaction and its locks (2.1.4, design 0.2): no plugin code
+        // Every delete veto, Alfa's and Joomla's, before the transaction and its locks: no plugin code
         // runs under them.
         if (!$this->alfaAskBeforeDelete(pks: (array) $pks)) {
             return false;
@@ -1057,13 +1134,11 @@ class CategoryModel extends AlfaAdminModel
 
                 // The last moment these can be read: every one of these items loses a
                 // category facet from its search document, and the rules scoped by the
-                // category stop reaching it.
-                $affectedItems = array_map('intval', (array) $db->setQuery(
-                    $db->getQuery(true)
-                        ->select('DISTINCT ' . $db->quoteName('item_id'))
-                        ->from($db->quoteName('#__alfa_items_categories'))
-                        ->whereIn($db->quoteName('category_id'), $pks),
-                )->loadColumn());
+                // category stop reaching it. Read by the work policy: few enough are
+                // rebuilt after the commit, more are marked here, in this transaction,
+                // and left to the background work.
+                // Their search words lose the category's name when the shop's search covers category names.
+                $reached = $projections->reachBefore(condition: $this->assignedCondition(categoryIds: $pks), words: SearchScope::fromConfig()->categories);
 
                 $this->alfaDeleteAsked = true;
 
@@ -1081,8 +1156,10 @@ class CategoryModel extends AlfaAdminModel
                     '#__alfa_categories_usergroups' => 'category_id',
                     '#__alfa_categories_users' => 'category_id',
                     '#__alfa_discount_categories' => 'category_id',
+                    '#__alfa_discount_excluded_categories' => 'category_id',
                     '#__alfa_payment_categories' => 'category_id',
                     '#__alfa_shipment_categories' => 'category_id',
+                    '#__alfa_shipment_excluded_categories' => 'category_id',
                     '#__alfa_tax_categories' => 'category_id',
                     '#__alfa_item_field_categories' => 'category_id',
                 ] as $pivotTable => $pivotColumn) {
@@ -1124,28 +1201,10 @@ class CategoryModel extends AlfaAdminModel
             CategoryHelper::clearCacheRecursive((int) $pk);
         }
 
-        if ($affectedItems !== []) {
-            // Both passes are one write of the price index as onAlfaPricesChanged announces it (2.2.0): one event.
-            PriceIndexSyncService::announcing(
-                cause:   PricesChangedEvent::CAUSE_CATEGORY,
-                causeId: \count($pks) === 1 ? (int) reset($pks) : 0,
-                work:    static function () use ($affectedItems): void {
-                    (new ProjectionManager())->syncItems($affectedItems);
-
-                    // PRICE INDEX: the items that lost a category lost the rules scoped by
-                    // it; every such rule kept another category, so nothing else moved.
-                    // Non-fatal: a failure logs a warning but must not undo the delete.
-                    try {
-                        (new PriceIndexSyncService())->syncItems($affectedItems);
-                    } catch (Throwable $priceIndexException) {
-                        Log::add(
-                            '[CategoryModel::delete] Price index re-sync failed: ' . $priceIndexException->getMessage(),
-                            Log::WARNING,
-                            'com_alfa',
-                        );
-                    }
-                },
-            );
+        // The items that lost a category lost the rules scoped by it (every such rule kept another category, so nothing
+        // else moved): every projection of theirs is rebuilt, the price index among them.
+        if ($reached !== [] && !$projections->syncReached(itemIds: $reached, cause: PricesChangedEvent::CAUSE_CATEGORY, causeId: \count($pks) === 1 ? (int) reset($pks) : 0)) {
+            $this->alfaSayCatalogueFollows();
         }
 
         // MULTILINGUAL: remove the per-language rows for the deleted categories.
@@ -1200,6 +1259,10 @@ class CategoryModel extends AlfaAdminModel
             // A state change decides whether the category's entity document may exist
             // at all; the listener re-reads the rows and draws that conclusion itself.
             EntityChangeNotifier::changed(entity: 'category', ids: (array) $pks);
+
+            // It decides too whether the products filed under it, or under a category below it, show at all (Products
+            // of an unpublished category): an engine that keeps a copy of the catalogue refreshes them.
+            VisibilityNotifier::changed(categoryIds: array_map('intval', (array) $pks));
         }
 
         return $result;
@@ -1243,6 +1306,9 @@ class CategoryModel extends AlfaAdminModel
     protected function prepareTable($table): void
     {
         $table->modified = Factory::getDate()->toSql();
+
+        // Featured or not: a REST write of false or null is not featured, never an empty value the column refuses.
+        $table->featured = (int) (bool) ($table->featured ?? 0);
 
         if (empty($table->publish_up)) {
             $table->publish_up = null;

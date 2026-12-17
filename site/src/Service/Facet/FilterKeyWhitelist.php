@@ -39,7 +39,7 @@ use Alfa\Component\Alfa\Site\Model\ManufacturersModel;
  *
  * Why the list is keyed on the model class
  * Never on the view and never on the route. The AJAX facet endpoint
- * (`modules/mod_alfa_filters/src/Helper/AlfaFiltersHelper.php:233-237`) builds the site
+ * of a filters module builds the site
  * ItemsModel with `ignore_request => false` on a URL that is `option=com_ajax`, has NO view at
  * all, and carries an Itemid belonging to a different menu. A view-keyed or route-keyed list
  * would silently kill every AJAX facet refresh on the site.
@@ -63,8 +63,7 @@ use Alfa\Component\Alfa\Site\Model\ManufacturersModel;
  * have one: a defaults-derived list would be empty and would kill the whole filter panel. It is
  * built from the `<field name="...">` definitions in `components/com_alfa/forms/filter_*.xml` plus
  * the URL-only keys that have a real `getState('filter....')` reader, each corroborated by a live
- * request. The audit that produced it, with the source and the live proof for every single row,
- * is `C1-WHITELIST.md` / `C1-whitelist.json`.
+ * request.
  *
  * Deliberate exclusions
  *   - `groups_mode`: grouping is permanently ANY/OR. See
@@ -75,6 +74,10 @@ use Alfa\Component\Alfa\Site\Model\ManufacturersModel;
  *     overwrites it from the TOP-LEVEL `category_id` request var immediately after
  *     `parent::populateState()`. It stays a fully working INTERNAL state key; only the URL form
  *     is refused. This list governs the request branch only, never programmatic `setState()`.
+ *   - `featured` on ManufacturersModel and CategoriesModel: a module's tabs set it
+ *     through `setState()`, and the Manufacturers menu item's Only featured through the page's
+ *     options; no page of theirs narrows to the featured ones from its address.
+ *     The products listing takes it (its menu item's preset and a module's View all link).
  *
  * @since  2.0.0
  */
@@ -83,7 +86,7 @@ final class FilterKeyWhitelist
     /**
      * Model class => the filter keys that class accepts from the request.
      *
-     * Every row is source-proven and live-proven in `C1-WHITELIST.md`. Keep the two in step.
+     * Every row is a key a site filter form defines or a getState() reader reads.
      *
      * @var array<class-string, string[]>
      *
@@ -95,9 +98,13 @@ final class FilterKeyWhitelist
             'search',
             'category',
             'manufacturer',
+            'label',    // the shop's labels a product ticks (OR within)
+            'discount', // the discount rules a product's price comes from now (OR within)
             'price_min',
             'price_max',
             'on_sale',
+            'new',      // 1: only the products the shop counts as new (NewProducts)
+            'featured', // 1: only the featured products
             'discount_amount_min',
             'discount_percent_min',
             'stock',    // in / out: the view's radio, the module's checkboxes

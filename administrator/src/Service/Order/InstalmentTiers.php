@@ -14,6 +14,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\MoneyInputFormat;
 use InvalidArgumentException;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Factory;
 
 /**
@@ -50,6 +51,8 @@ final class InstalmentTiers
      * amount, grants nothing. The threshold is read at the amount's currency
      * scale and compared as Money, never as a float. On equal thresholds the
      * larger count wins. Nothing configured or nothing reached is 1.
+     *
+     * @api READ ONLY: the highest instalment count the method's tiers allow for an amount.
      *
      * @param array $params The method's params.
      * @param Money $amount The amount to be collected.
@@ -105,6 +108,8 @@ final class InstalmentTiers
      * What one instalment costs, per count, as a disclosure: the first part of
      * the total split with Money::allocate(), which is the largest part.
      *
+     * @api READ ONLY: what one instalment costs per count, as a disclosure.
+     *
      * @param Money $total The amount the customer pays.
      * @param int $max The highest count on offer.
      *
@@ -127,6 +132,8 @@ final class InstalmentTiers
      * The count to show as selected, so a cart re-render keeps the customer's
      * choice: this request's cartform[instalments], else the remembered one.
      *
+     * @api READ ONLY: the count to show as chosen: this request's choice, else the remembered one.
+     *
      * @param int $max The highest count on offer.
      *
      * @return int From 1 to $max.
@@ -138,9 +145,12 @@ final class InstalmentTiers
         $app = Factory::getApplication();
         $cartform = $app->getInput()->post->get('cartform', [], 'array');
 
-        $chosen = \array_key_exists(self::CART_INPUT, $cartform)
-            ? (int) $cartform[self::CART_INPUT]
-            : (int) $app->getUserState(self::STATE_KEY, 1);
+        // The remembered choice lives in a web request's user state; anywhere else there is none, and the count is 1.
+        $chosen = match (true) {
+            \array_key_exists(self::CART_INPUT, $cartform) => (int) $cartform[self::CART_INPUT],
+            $app instanceof CMSWebApplicationInterface => (int) $app->getUserState(self::STATE_KEY, 1),
+            default => 1,
+        };
 
         return max(1, min($chosen, max(1, $max)));
     }
@@ -149,6 +159,8 @@ final class InstalmentTiers
      * Remember the customer's choice for the gateway visit. Called on every
      * placement, 1 included, so an earlier order's choice cannot carry over.
      *
+     * @api SESSION ONLY: keeps the buyer's choice for the gateway visit.
+     *
      * @param int $count The chosen count.
      *
      *
@@ -156,11 +168,18 @@ final class InstalmentTiers
      */
     public static function remember(int $count): void
     {
-        Factory::getApplication()->setUserState(self::STATE_KEY, max(1, $count));
+        $app = Factory::getApplication();
+
+        // Kept for the gateway visit, which is a web request; outside one there is no visit to keep it for.
+        if ($app instanceof CMSWebApplicationInterface) {
+            $app->setUserState(self::STATE_KEY, max(1, $count));
+        }
     }
 
     /**
      * Read the remembered choice and clear it.
+     *
+     * @api SESSION ONLY: reads the remembered choice and clears it; 1 when none.
      *
      * @return int The choice, or 1 when there is none.
      *
@@ -169,6 +188,12 @@ final class InstalmentTiers
     public static function take(): int
     {
         $app = Factory::getApplication();
+
+        // Outside a web request nothing was remembered: 1, as when none was.
+        if (!$app instanceof CMSWebApplicationInterface) {
+            return 1;
+        }
+
         $chosen = (int) $app->getUserState(self::STATE_KEY, 1);
 
         $app->setUserState(self::STATE_KEY, null);

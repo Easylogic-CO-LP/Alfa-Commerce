@@ -16,6 +16,7 @@ use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
 use DateTimeZone;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
+use Joomla\Database\ParameterType;
 use RuntimeException;
 use Throwable;
 
@@ -135,10 +136,13 @@ final class DocumentHelper
      * language -> site default, from the per-language aux tables), else the
      * shipped ini constant for core types (COM_ALFA_DOCTYPE_<LAST_SEGMENT>),
      * else the humanised last alias segment; pack types read sensibly
-     * without a language string. Memoised per request.
+     * without a language string. Memoised per request. A name that cannot
+     * be read is an error, not a label made up in its place.
      *
      * @param string $docType The type alias.
+     * @param string $langTag The language read ('' for the current one).
      *
+     * @throws RuntimeException When the type's name cannot be read ({@see MultilingualHelper::getTranslatedValue()}).
      *
      * @since  2.0.0
      */
@@ -154,18 +158,14 @@ final class DocumentHelper
         $row = self::typeRow($docType);
 
         if ($row !== null) {
-            try {
-                $translated = MultilingualHelper::getTranslatedValue(
-                    id:                (int) $row->id,
-                    tableName:         '#__alfa_document_types',
-                    primaryColumnName: 'id_document_type',
-                    field:             'name',
-                    langTag:           $langTag,
-                );
-            } catch (Throwable) {
-                // Aux tables absent (pre-sync installs): fall through.
-                $translated = '';
-            }
+            // A language without its tables yet reads as one with no name; a name that cannot be read is an error.
+            $translated = MultilingualHelper::getTranslatedValue(
+                id:                (int) $row->id,
+                tableName:         '#__alfa_document_types',
+                primaryColumnName: 'id_document_type',
+                field:             'name',
+                langTag:           $langTag,
+            );
 
             if ($translated !== '') {
                 return $cache[$cacheKey] = $translated;
@@ -188,11 +188,14 @@ final class DocumentHelper
     /**
      * A type's label as a notification's parameter ({@see NotificationText}): the registry row's names in every content
      * language, else the shipped key of a core type (COM_ALFA_DOCTYPE_<LAST_SEGMENT>), else the humanised last alias
-     * segment, as {@see self::typeLabel()} chooses them. Each reader reads it in their language.
+     * segment, as {@see self::typeLabel()} chooses them. Each reader reads it in their language. A language without its
+     * tables yet has no name there; names that cannot be read are an error, not a label made up in their place.
      *
      * @param string $docType The type alias.
      *
      * @return array<string, mixed>|string
+     *
+     * @throws RuntimeException When the type's names cannot be read ({@see MultilingualHelper::getMultilingualData()}).
      *
      * @since  2.1.4
      */
@@ -202,14 +205,10 @@ final class DocumentHelper
         $names = [];
 
         if ($row !== null) {
-            try {
-                foreach (MultilingualHelper::getMultilingualDataFlat((int) $row->id, 'id_document_type', '#__alfa_document_types') as $field => $value) {
-                    if (str_starts_with((string) $field, 'name_') && (string) $value !== '') {
-                        $names[substr((string) $field, 5)] = (string) $value;
-                    }
+            foreach (MultilingualHelper::getMultilingualDataFlat((int) $row->id, 'id_document_type', '#__alfa_document_types') as $field => $value) {
+                if (str_starts_with((string) $field, 'name_') && (string) $value !== '') {
+                    $names[substr((string) $field, 5)] = (string) $value;
                 }
-            } catch (Throwable) {
-                // Aux tables absent (pre-sync installs): fall through.
             }
         }
 
@@ -484,6 +483,21 @@ final class DocumentHelper
     public static function requiresBuyerVat(string $docType): bool
     {
         return (int) (self::typeRow($docType)->requires_buyer_tax_id ?? 0) === 1;
+    }
+
+    /**
+     * Whether a document of THIS type must name the document it corrects. Its family decides: a credit must, since
+     * what it corrects caps what it may credit; a document of any other family names none, since naming one is being
+     * a credit ({@see \Alfa\Component\Alfa\Administrator\Service\DocumentTypes\DocumentTypeRegistry::originalRule()}).
+     * The issue asks it on every path: the order screen, the REST API and the background corrections.
+     *
+     * @param string $docType The type alias.
+     *
+     * @since  3.0.0
+     */
+    public static function requiresOriginal(string $docType): bool
+    {
+        return self::familyOf($docType) === self::FAMILY_CREDIT;
     }
 
     /**
@@ -861,6 +875,33 @@ final class DocumentHelper
         }
 
         return $credited;
+    }
+
+    /**
+     * The documents that correct a document and still stand, by their numbers, the first made first. While there is
+     * one, the document is not voided.
+     *
+     * @param int $documentId The corrected document.
+     *
+     * @return list<string>
+     *
+     * @since  3.0.0
+     */
+    public static function activeCorrectives(int $documentId): array
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+
+        return $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('number_formatted'))
+                ->from($db->quoteName('#__alfa_documents'))
+                ->where([
+                    $db->quoteName('id_corrects') . ' = :documentId',
+                    $db->quoteName('status') . ' <> ' . self::STATUS_VOIDED,
+                ])
+                ->order($db->quoteName('id'))
+                ->bind(':documentId', $documentId, ParameterType::INTEGER),
+        )->loadColumn() ?: [];
     }
 
     /**

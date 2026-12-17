@@ -68,6 +68,6 @@ abstract class AlfaHtmlView extends HtmlView
             $this->pagination->setAdditionalUrlParam('modal', '1');
         }
 
-        return parent::display($tpl);
+        parent::display($tpl);
     }
 }

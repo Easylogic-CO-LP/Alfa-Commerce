@@ -9,6 +9,7 @@
 
 namespace Alfa\Module\AlfaFilters\Site\Field;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Module\AlfaFilters\Site\Section\FilterSections;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\FormField;
@@ -31,6 +32,12 @@ defined('_JEXEC') or die;
  * preference that is reconciled against the live sections on every render, never as a
  * snapshot that decides what exists. That is what lets a field added next month appear in
  * this panel, in its backend position, with nobody reopening a single module.
+ *
+ * Each group's row (the categories, the manufacturers, the labels, an item field) has a
+ * number box: how many of its options the group shows before Show more. Empty, the group
+ * takes the module's number (Groups tab), which the box shows as its placeholder; 0 shows all
+ * of its options. The numbers are stored with the arrangement, only for the rows drawn, so a
+ * deleted field's number goes with its row on the next save.
  *
  * Grouping is not offered here. Whether a field's values collapse into groups is that
  * field's own setting and is deliberately not repeated per module.
@@ -67,6 +74,8 @@ class FilterSectionsField extends FormField
         $this->loadAssets();
 
         $esc = static fn ($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+        // The module's own number of options before Show more (Groups tab), the placeholder of every group's box.
+        $moduleLength = max(0, (int) ($this->form ? $this->form->getValue('group_length', 'params', 8) : 8));
         $html = [];
 
         $html[] = '<div class="afx-sections" data-afx-sections'
@@ -96,6 +105,16 @@ class FilterSectionsField extends FormField
             $html[] = '<span class="afx-section-kind">' . $esc(Text::_(
                 $isField ? 'MOD_ALFAFILTERS_SECTIONS_KIND_FIELD' : 'MOD_ALFAFILTERS_SECTIONS_KIND_FIXED',
             )) . '</span>';
+
+            // A group of options: its own number before Show more, empty for the module's.
+            if ($isField || \in_array($key, FilterSections::FIXED_BEFORE, true)) {
+                $html[] = '<input type="number" class="form-control form-control-sm afx-section-length" data-afx-length'
+                    . ' min="0" step="1" inputmode="numeric"'
+                    . ' value="' . $esc($saved['lengths'][$key] ?? '') . '"'
+                    . ' placeholder="' . $esc($moduleLength) . '"'
+                    . ' title="' . $esc(Text::_('MOD_ALFAFILTERS_SECTIONS_LENGTH')) . '"'
+                    . ' aria-label="' . $esc(FilterSections::label($key, $fields) . ': ' . Text::_('MOD_ALFAFILTERS_SECTIONS_LENGTH')) . '">';
+            }
             $html[] = '<button type="button" class="afx-section-eye" aria-pressed="' . ($isHidden ? 'false' : 'true') . '"'
                 . ' title="' . $esc(Text::_('MOD_ALFAFILTERS_SECTIONS_TOGGLE')) . '">'
                 . '<span class="icon-eye' . ($isHidden ? '-slash' : '') . '" aria-hidden="true"></span>'
@@ -126,7 +145,9 @@ class FilterSectionsField extends FormField
      */
     private function loadAssets(): void
     {
-        $wa = Factory::getApplication()->getDocument()->getWebAssetManager();
+        $app = WebApp::of(Factory::getApplication());
+
+        $wa = $app->getDocument()->getWebAssetManager();
         $wa->getRegistry()->addExtensionRegistryFile('mod_alfa_filters');
         $wa->useStyle('mod_alfa_filters.sections')->useScript('mod_alfa_filters.sections');
 

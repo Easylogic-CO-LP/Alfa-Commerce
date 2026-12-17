@@ -12,13 +12,17 @@ namespace Alfa\Component\Alfa\Site\Model;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Site\Pagination\AlfaPagination;
 use Alfa\Component\Alfa\Site\Service\Facet\FilterKeyWhitelist;
+use Joomla\CMS\Application\CMSApplicationInterface;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Application\SiteApplication;
-use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Multilanguage;
 use Joomla\CMS\MVC\Model\ListModel;
+use Joomla\CMS\Router\Route;
 
 /**
  * URL-based List Model
@@ -31,9 +35,9 @@ use Joomla\CMS\MVC\Model\ListModel;
 abstract class UrlListModel extends ListModel
 {
     /**
-     * Application instance
+     * The running application: the site, or the REST API and the search service that drive these models headless.
      *
-     * @var \Joomla\CMS\Application\CMSApplication
+     * @var CMSApplicationInterface
      */
     protected $app;
 
@@ -70,6 +74,16 @@ abstract class UrlListModel extends ListModel
      * building its sub-categories), so the host page's URL filters don't leak in.
      */
     protected bool $ignoreRequest = false;
+
+    /**
+     * The filters of a list's address a caller hands this model in place of the request's (filter[...] as the address
+     * gives it): the list is then the one a shopper sees on the page with those filters ticked. Null when none was
+     * handed ({@see self::filterAs()}).
+     *
+     * @var array<string, mixed>|null
+     * @since  3.0.0
+     */
+    protected ?array $addressFilters = null;
 
     /**
      * Constructor
@@ -310,14 +324,64 @@ abstract class UrlListModel extends ListModel
      */
     protected function usePlaceholder(string $param): bool
     {
-        $params = method_exists($this->app, 'getParams')
-            ? $this->app->getParams('com_alfa')
-            : ComponentHelper::getParams('com_alfa');
+        $params = PageParams::of($this->app);
 
-        return (bool) $params->get($param, 1);
+        return (bool) $params->get($param, ComponentOptions::defaults()[$param] ?? null);
     }
 
     // State management
+
+    /**
+     * Read the list as its page reads it with these filters in its address, in place of the request's: each key this
+     * model reads from filter[...], in the shape its readers take, set on its state by the very reading of the page's
+     * own address ({@see self::readAddressFilters()}), and the page's rules for an address that carries filters with
+     * them (a menu item's presets do not apply, a field's ShowOn rule does). ['manufacturer' => '3,7', 'on_sale' => '1',
+     * 'fields' => [5 => '12,13']] is the page at ?filter[manufacturer]=3,7&filter[on_sale]=1&filter[fields][5]=12,13. A
+     * key the model does not read is left out, as the page leaves it out.
+     *
+     * For a model driven by setState() (ignore_request), or handed before a request-driven model's state is first read.
+     *
+     * @param array<string, mixed> $filters The filters, by the address's key.
+     *
+     * @return $this
+     *
+     * @since  3.0.0
+     */
+    public function filterAs(array $filters): static
+    {
+        $this->addressFilters = $filters;
+        $this->readAddressFilters(filters: $filters);
+
+        return $this;
+    }
+
+    /**
+     * The one reading of a list's address filters (filter[...]): each key this model reads set on its state as
+     * filter.<key>, its value in the shape the readers take ({@see self::normalizeFilterValue()}); any other key left
+     * out.
+     *
+     * WHITELISTED, NOT ACCEPTED-THEN-IGNORED. A key this model does not read has no effect on the query, but
+     * robots/noindex, hreflang and pagination hrefs all key off a filter's mere PRESENCE, so an invented key used to
+     * mint crawlable, deindexed variants of this page from the address bar. Refusing it here keeps it out of state, and
+     * every surface that reads state is fixed at once. See {@see FilterKeyWhitelist} for the contract and for why an
+     * omission there silently kills a live filter.
+     *
+     * @param array<string, mixed> $filters The filters, by the address's key.
+     *
+     * @since  3.0.0
+     */
+    protected function readAddressFilters(array $filters): void
+    {
+        $allowed = FilterKeyWhitelist::forModel(static::class);
+
+        foreach ($filters as $name => $value) {
+            if (!FilterKeyWhitelist::accepts($name, $allowed)) {
+                continue;
+            }
+
+            $this->setState('filter.' . $name, $this->normalizeFilterValue($value, $name));
+        }
+    }
 
     /**
      * Populate state from URL
@@ -331,10 +395,12 @@ abstract class UrlListModel extends ListModel
         $defaults = $this->getDefaults();
         $input = $this->app->getInput();
 
-        // Clear all session state - URL is the only source
-        $this->app->setUserState($this->context . '.filter', null);
-        $this->app->setUserState($this->context . '.list', null);
-        $this->app->setUserState($this->context . '.limitstart', null);
+        // Clear all session state - URL is the only source (a run without a web request has none)
+        if ($this->app instanceof CMSWebApplicationInterface) {
+            $this->app->setUserState($this->context . '.filter', null);
+            $this->app->setUserState($this->context . '.list', null);
+            $this->app->setUserState($this->context . '.limitstart', null);
+        }
 
         // List params from URL or defaults (defaults only when ignoring the request,
         // e.g. a programmatic sub-listing; the caller sets state via setState()).
@@ -347,28 +413,12 @@ abstract class UrlListModel extends ListModel
         $limitstart = $limit ? (int) (floor($limitstart / $limit) * $limit) : 0;
         $this->setState('list.start', $limitstart);
 
-        // Filters from URL (skipped when ignoring the request).
-        //
-        // WHITELISTED, NOT ACCEPTED-THEN-IGNORED. A key this model does not read has no effect on
-        // the query, but robots/noindex, hreflang and pagination hrefs all key off a filter's mere
-        // PRESENCE, so an invented key used to mint crawlable, deindexed variants of this page
-        // from the address bar. Refusing it here keeps it out of state, and every surface that
-        // reads state is fixed at once. See {@see FilterKeyWhitelist} for the contract and for why
-        // an omission there silently kills a live filter.
-        //
-        // This gate governs the REQUEST branch only. Programmatic setState() callers (sub-models,
-        // menu presets, the cart owners, the API controllers) are unaffected.
-        if (!$this->ignoreRequest) {
-            $filters = $input->get('filter', [], 'array');
-            $allowed = FilterKeyWhitelist::forModel(static::class);
-
-            foreach ($filters as $name => $value) {
-                if (!FilterKeyWhitelist::accepts($name, $allowed)) {
-                    continue;
-                }
-
-                $this->setState('filter.' . $name, $this->normalizeFilterValue($value, $name));
-            }
+        // Filters from the request's address (skipped when ignoring the request, or when a caller handed
+        // the model an address's filters in its place: filterAs()). This reading governs the address's
+        // filters only; programmatic setState() callers (sub-models, menu presets, the cart owners, the API
+        // controllers) are unaffected.
+        if (!$this->ignoreRequest && $this->addressFilters === null) {
+            $this->readAddressFilters(filters: $input->get('filter', [], 'array'));
         }
 
         // Layout
@@ -445,7 +495,7 @@ abstract class UrlListModel extends ListModel
         // NOT parent::getPagination(). Core's Pagination constructor copies an allow-list of
         // REQUEST vars (format, option, controller, view, layout, task, template, templateStyle,
         // tmpl, tpl, id, Itemid) into every page link it builds (setUrlParamsFromRequest(),
-        // @since 5.2.0). The filter modules re-render this listing at ?tmpl=component, so every
+        // @since 5.2.0). A filters module re-renders this listing at ?tmpl=component, so every
         // page link came back carrying it and one click dropped the shopper on the bare component
         // template. AlfaPagination declares its base instead; see self::getLinkBase().
         //
@@ -603,6 +653,22 @@ abstract class UrlListModel extends ListModel
     }
 
     /**
+     * The listing's own address, with none of its state (filters, ordering, page): the one its page links are built on,
+     * for a form that sends the state as its fields.
+     *
+     * @return string The address from the site's root, its ampersands plain.
+     *
+     * @since  3.0.0
+     */
+    public function getAddress(): string
+    {
+        // What names the listing is read with the state.
+        $this->getState();
+
+        return Route::_('index.php?' . http_build_query($this->getLinkBase()), false);
+    }
+
+    /**
      * Get current non-default list params for URL building
      * @since  1.0.0
      */
@@ -659,9 +725,9 @@ abstract class UrlListModel extends ListModel
      * The third one is the whole point. getPagination() emits a list as `implode(',', ...)`, so a
      * one-element list is emitted WITHOUT a comma and comes back indistinguishable from a scalar;
      * the string branch below only ever split on a comma, so state held "337" and every reader
-     * typed to an array broke on it: `mod_alfa_filters/tmpl/default_filters.php:193` fataled
-     * ("Argument #2 ($activeCategories) must be of type array, string given") and :203 the same
-     * for `manufacturer`. That URL is not exotic: it is the site's OWN page-2 href after ticking
+     * typed to an array broke on it: a filters module's template fataled
+     * ("Argument #2 ($activeCategories) must be of type array, string given") and again a few lines
+     * on for `manufacturer`. That URL is not exotic: it is the site's OWN page-2 href after ticking
      * a single category. Shape can never decide this: "337" and "shirt" are the same shape, so
      * the FORM decides it: a field carrying `multiple="true"` is a list, always. See
      * {@see self::isListFilter()}. Scalar filters (search, price_min, on_sale ...) are untouched.
@@ -862,7 +928,7 @@ abstract class UrlListModel extends ListModel
             if (is_array($default)) {
                 return empty(array_diff($value, $default)) && empty(array_diff($default, $value));
             }
-            return empty($value) && ($default === '' || $default === []);
+            return empty($value) && $default === '';
         }
 
         return (string) $value === (string) $default;

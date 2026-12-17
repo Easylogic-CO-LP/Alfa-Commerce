@@ -11,20 +11,25 @@ namespace Alfa\Component\Alfa\Administrator\Service\Task;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\MaintenanceState;
+use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
+use DateTimeImmutable;
+use DateTimeInterface;
+use DateTimeZone;
 use InvalidArgumentException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
-use Joomla\CMS\User\User;
 use Joomla\Database\DatabaseDriver;
 use Joomla\Database\ParameterType;
 use Throwable;
 
 /**
- * The job runner (2.2.0, design 2.4): every trigger calls tick() with its own wall-clock budget, and a tick runs the
+ * The job runner: every trigger calls tick() with its own wall-clock budget, and a tick runs the
  * singles recovery owes first, then due jobs in short chunks, and stops before the budget is spent.
  *
  * Orchestration only: the lease, the retry, the budget, the checkpoint, the progress and the priority. It knows no
@@ -32,7 +37,10 @@ use Throwable;
  *
  * - A job is claimed by compare-and-set on its id (never SKIP LOCKED): the affected row count is the answer.
  * - A chunk commits the handler's domain writes, the heavy slot's renewal and the job's progress in one transaction,
- *   fenced by the claim: when either UPDATE finds the claim gone, the chunk is rolled back.
+ *   fenced by the claim: when either UPDATE finds the claim gone, the chunk is rolled back. A handler whose policy
+ *   names ownTransactions (its domain service keeps transactions of its own) works before that transaction opens and
+ *   its writes are committed by its service; the chunk's transaction then carries only the slot's renewal and the
+ *   progress, so a lost claim loses only the progress, and the handler's own claims make a second run harmless.
  * - One heavy job at a time: the heavy slot, taken by compare-and-set, renewed in every chunk, released on yield;
  *   taking it settles the running heavy rows nobody owns any more.
  * - A failed chunk is rolled back and the job retried after 30 s, doubling to an hour; failed after 8 in a row.
@@ -41,7 +49,7 @@ use Throwable;
  * Nothing runs while the connection holds a transaction or one of Alfa's named locks, while Alfa is in maintenance,
  * or while an update has paused the runner (`runner.paused_until`).
  *
- * THE CLOCK IN A LONG RUN (2.2.1). Joomla's Factory::getDate() keeps the time of its first call for the whole process,
+ * THE CLOCK IN A LONG RUN. Joomla's Factory::getDate() keeps the time of its first call for the whole process,
  * and a run started from the command line, a scheduler or a queue goes on long after that, so an instant that starts a
  * window, or is compared with one, in a handler or a service it reaches is read afresh: new Date('now', 'UTC'), or
  * UTC_TIMESTAMP() where the row is compared with the database's clock, as the runner's own leases and due times are.
@@ -50,8 +58,7 @@ use Throwable;
  * (every stamp and every read of what has not expired, through its now()), PriceIndexSyncService::writeChunk() (one
  * instant per chunk, the global boundaries read on their own fresh clock before it) and
  * InventoryEffectOutbox::enqueue() (UTC_TIMESTAMP()). The other reads of the cached clock are stamps that no window of
- * a run is measured from, or windows of a short administrator, storefront or API request; the one exception is
- * InventoryService::expireDueReservations(), which core never calls (its docblock says what it means for a caller).
+ * a run is measured from, or windows of a short administrator, storefront or API request.
  * Each place above compares like with like, a row stamped by PHP's clock with PHP's and one stamped by the database's
  * with the database's, so a drift between the web server's and the database server's clocks moves none of its windows.
  *
@@ -142,7 +149,7 @@ final class Runner
     public const META_LAST_TICK = 'runner.last_tick';
 
     /**
-     * The triggers' gates: rows of #__alfa_task_slots taken by compare-and-set for their span (design 2.7, D1). The
+     * The triggers' gates: rows of #__alfa_task_slots taken by compare-and-set for their span. The
      * storefront page that wins the page gate carries the kick; the guest endpoint and the API trigger work at most
      * once per span, whoever calls.
      *
@@ -207,6 +214,15 @@ final class Runner
     private static array $handlers = [];
 
     /**
+     * The extensions' job handlers made in this request, by owner and name.
+     *
+     * @var array<string, JobHandler>
+     *
+     * @since  3.0.0
+     */
+    private static array $extensionHandlers = [];
+
+    /**
      * One trigger's turn, bounded by its budget: the singles recovery owes, then due jobs chunk by chunk.
      *
      * The singles take the whole budget when no job is due and at most half of it when one is, so a job always
@@ -236,14 +252,8 @@ final class Runner
         }
 
         // The work recovery runs is no visitor's and no member of staff's: the tick acts as the neutral system actor,
-        // an empty user, and gives the request its own identity back afterwards (design 2.7, D8).
-        $identity = self::actAsSystem();
-
-        try {
-            return self::tickAsSystem(db: $db, trigger: $trigger, budgetMs: max(1, $budgetMs), onlyJob: $onlyJob, start: $start);
-        } finally {
-            self::restoreIdentity(identity: $identity);
-        }
+        // an empty user, and gives the request its own identity back afterwards.
+        return SystemActor::around(static fn (): TickResult => self::tickAsSystem(db: $db, trigger: $trigger, budgetMs: max(1, $budgetMs), onlyJob: $onlyJob, start: $start));
     }
 
     /**
@@ -297,9 +307,11 @@ final class Runner
     }
 
     /**
-     * Whether a trigger has work to run now, in one statement (design 2.7): a pending job due, a running job whose lease
+     * Whether a trigger has work to run now, in one statement: a pending job due, a running job whose lease
      * passed, a single recovery would take, a waiting price set whose job is gone, a stock movement owed with no
-     * drain job to apply it, or an item's rebuild owed past the grace with no catalogue job. A heavy job running under a live lease is not due, so pages stop kicking by themselves.
+     * drain job to apply it, an item's rebuild owed past the grace with no catalogue job, or a stored price period that
+     * began, older than the lag, and is not announced yet, or a change owed to a consumer of the shop's changes, due
+     * now, with no delivery job. A heavy job running under a live lease is not due, so pages stop kicking by themselves.
      * A failure answers false, logged: a page never fails for it.
      *
      * @since  2.2.0
@@ -313,7 +325,7 @@ final class Runner
     }
 
     /**
-     * Whether work remains for an open administrator page to keep asking for (DESIGN-2.2.0.md 9.44, amending 2.7), in
+     * Whether work remains for an open administrator page to keep asking for, in
      * one statement: what due() reads, and a job running under a live lease, which another worker holds now. The page
      * keeps asking while such a job runs; the claim rules decide who works it. A failure answers false, logged: the
      * page stops and the next page load asks again.
@@ -328,6 +340,56 @@ final class Runner
                 . $db->quote(DueRead::STATE_RUNNING) . ' AND ' . $db->quoteName('lease_until') . ' >= UTC_TIMESTAMP(3)'],
             failure: 'the remaining-work read failed; the page stops asking',
         );
+    }
+
+    /**
+     * In how many seconds the first waiting job may start, when one starts within an open administrator page's stretch
+     * of asking (STAFF_REPEAT_CAP_SECONDS): a job owed for a moment ahead, such as a check that gathers a burst of
+     * changes into one run. A page loaded before that moment then asks for its tick at it, so the job starts on time
+     * with no cron and no other page load. One read on the due index; null when none starts within the stretch, and a
+     * failure answers null, logged.
+     *
+     * @since  3.0.0
+     */
+    public static function startsIn(): ?int
+    {
+        $db = self::db();
+
+        try {
+            $seconds = $db->setQuery(
+                'SELECT TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(3), MIN(' . $db->quoteName('run_after') . ')) FROM ' . $db->quoteName(DueRead::TABLE)
+                . ' WHERE ' . $db->quoteName('type') . ' = ' . $db->quote(DueRead::TYPE_JOB)
+                . ' AND ' . $db->quoteName('state') . ' = ' . $db->quote(DueRead::STATE_PENDING)
+                . ' AND ' . $db->quoteName('run_after') . ' > UTC_TIMESTAMP(3)'
+                . ' AND ' . $db->quoteName('run_after') . ' <= UTC_TIMESTAMP(3) + INTERVAL ' . self::STAFF_REPEAT_CAP_SECONDS . ' SECOND'
+                . ' AND ' . DueRead::runnableOwner(db: $db),
+            )->loadResult();
+        } catch (Throwable $e) {
+            Tasks::log(entry: 'Runner: the next start read failed; no page waits for it: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
+
+            return null;
+        }
+
+        return $seconds === null ? null : max(0, (int) $seconds);
+    }
+
+    /**
+     * When an open administrator page asks for its next tick, in milliseconds: at once while work is due (0); a second
+     * after the start of a job that waits for one within the page's stretch (startsIn()), so the job is due when the
+     * tick comes; or never (null), and the page asks nothing.
+     *
+     * @param bool $remains Whether work is due now (remains()).
+     * @param int|null $startsIn In how many seconds the first waiting job starts (startsIn()); null for none.
+     *
+     * @since  3.0.0
+     */
+    public static function kickDelayMs(bool $remains, ?int $startsIn): ?int
+    {
+        return match (true) {
+            $remains => 0,
+            $startsIn === null => null,
+            default => ($startsIn + 1) * 1000,
+        };
     }
 
     /**
@@ -347,7 +409,7 @@ final class Runner
 
             return (bool) $db->setQuery(implode(' UNION ALL ', $union) . ' LIMIT 1')->loadResult();
         } catch (Throwable $e) {
-            Tasks::log(entry: 'Runner: ' . $failure . ': ' . $e::class . ': ' . $e->getMessage(), priority: Log::WARNING);
+            Tasks::log(entry: 'Runner: ' . $failure . ': ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
 
             return false;
         }
@@ -374,15 +436,15 @@ final class Runner
 
             return $db->getAffectedRows() === 1;
         } catch (Throwable $e) {
-            Tasks::log(entry: 'Runner: the gate ' . $gate . ' could not be taken: ' . $e::class . ': ' . $e->getMessage(), priority: Log::WARNING);
+            Tasks::log(entry: 'Runner: the gate ' . $gate . ' could not be taken: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
 
             return false;
         }
     }
 
     /**
-     * The probes of due(), each a SELECT of one column that reads at most one row. Every name they need is DueRead's
-     * (2.2.1), so the read every storefront page and API request makes loads no job class, nor Tasks or
+     * The probes of due(), each a SELECT of one column that reads at most one row. Every name they need is DueRead's,
+     * so the read every storefront page and API request makes loads no job class, nor Tasks or
      * InventoryEffectOutbox; those load when a job runs.
      *
      * @param DatabaseDriver $db The connection.
@@ -397,18 +459,21 @@ final class Runner
         $job = $db->quoteName('type') . ' = ' . $db->quote(DueRead::TYPE_JOB);
         $probes = [
             'SELECT 1 FROM ' . $tasks . ' WHERE ' . $job . ' AND ' . $db->quoteName('state') . ' = ' . $db->quote(DueRead::STATE_PENDING)
-                . ' AND ' . $db->quoteName('run_after') . ' <= UTC_TIMESTAMP(3)',
+                . ' AND ' . $db->quoteName('run_after') . ' <= UTC_TIMESTAMP(3) AND ' . DueRead::runnableOwner(db: $db),
             'SELECT 1 FROM ' . $tasks . ' WHERE ' . $job . ' AND ' . $db->quoteName('state') . ' = ' . $db->quote(DueRead::STATE_RUNNING)
-                . ' AND ' . $db->quoteName('lease_until') . ' < UTC_TIMESTAMP(3)',
+                . ' AND ' . $db->quoteName('lease_until') . ' < UTC_TIMESTAMP(3) AND ' . DueRead::runnableOwner(db: $db),
         ];
 
         foreach (DueRead::singleProbes(db: $db) as $single) {
             $probes[] = $single;
         }
 
-        $probes[] = 'SELECT 1 FROM ' . $db->quoteName('#__alfa_price_group_sets', 's') . ' WHERE ' . self::waitingSetWithoutJob(db: $db);
+        $probes[] = 'SELECT 1 FROM ' . $db->quoteName('#__alfa_price_contexts', 's') . ' WHERE ' . self::waitingSetWithoutJob(db: $db);
         $probes[] = 'SELECT 1 FROM ' . $db->quoteName('#__alfa_inventory_effect_outbox') . ' WHERE ' . self::owedMovementWithoutDrain(db: $db);
         $probes[] = 'SELECT 1 FROM ' . $db->quoteName('#__alfa_items') . ' WHERE ' . self::markWithoutCatalogueJob(db: $db);
+        $probes[] = DueRead::windowsProbe(db: $db, until: DueRead::windowsUntil());
+        $probes[] = 'SELECT 1 FROM ' . $db->quoteName(DueRead::OUTBOUND_DELIVERIES, 'd') . ' WHERE ' . DueRead::outboundOwedWhere(db: $db);
+        $probes[] = 'SELECT 1 FROM ' . $db->quoteName(DueRead::DECLARATIONS, 'wd') . ' WHERE ' . DueRead::scheduleOwedWhere(db: $db);
 
         return $probes;
     }
@@ -416,7 +481,7 @@ final class Runner
     /**
      * An item's rebuild mark older than the singles' grace that no catalogue job has been asked for since it was
      * written, while no catalogue job is pending or running: a save that died after its commit and before its
-     * rebuild (2.2.0, Q-L). A failed job is not active here: it stands for staff, and the mark still gets its job, whose
+     * rebuild (Q-L). A failed job is not active here: it stands for staff, and the mark still gets its job, whose
      * success closes the failed one. A mark a job has already walked and kept (a rebuild that failed again) waits for
      * the next request of the job, so an item that always fails never keeps the pages kicking.
      *
@@ -431,13 +496,14 @@ final class Runner
 
         return $db->quoteName('projection_dirty_at') . ' <= UTC_TIMESTAMP(6) - INTERVAL ' . DueRead::GRACE_SECONDS . ' SECOND'
             . ' AND ' . $db->quoteName('projection_dirty_at') . ' > COALESCE((SELECT MAX(' . $db->quoteName('created_at') . ') FROM ' . $tasks
-            . ' WHERE ' . $db->quoteName('handler') . ' = ' . $handler . "), '1000-01-01 00:00:00')"
-            . ' AND NOT EXISTS (SELECT 1 FROM ' . $tasks . ' WHERE ' . $db->quoteName('active_key') . ' = ' . $handler . ')';
+            . ' WHERE ' . $db->quoteName('owner') . ' = ' . $db->quote(DueRead::CORE_OWNER) . ' AND ' . $db->quoteName('handler') . ' = ' . $handler . "), '1000-01-01 00:00:00')"
+            . ' AND NOT EXISTS (SELECT 1 FROM ' . $tasks . ' WHERE ' . $db->quoteName('owner') . ' = ' . $db->quote(DueRead::CORE_OWNER) . ' AND ' . $db->quoteName('active_key') . ' = ' . $handler . ')';
     }
 
     /**
-     * A waiting price set with no job of its scope, pending, running or failed: a set whose job a hand deletion or a
-     * test's cleanup removed. A failed job stands for staff (the attention notice) and is not replaced.
+     * A waiting pricing context of the price index with no job of its scope,
+     * pending, running or failed: a context whose job a hand deletion or a test's cleanup removed. A failed job stands
+     * for staff (the attention notice) and is not replaced. The table is aliased s.
      *
      * @param DatabaseDriver $db The connection.
      *
@@ -446,13 +512,13 @@ final class Runner
     private static function waitingSetWithoutJob(DatabaseDriver $db): string
     {
         return $db->quoteName('s.prepared_at') . ' IS NULL AND NOT EXISTS (SELECT 1 FROM ' . $db->quoteName(DueRead::TABLE, 't')
-            . ' WHERE ' . $db->quoteName('t.handler') . ' = ' . $db->quote(DueRead::PRICE_SET_PREPARE)
+            . ' WHERE ' . $db->quoteName('t.owner') . ' = ' . $db->quote(DueRead::CORE_OWNER) . ' AND ' . $db->quoteName('t.handler') . ' = ' . $db->quote(DueRead::PRICE_SET_PREPARE)
             . ' AND ' . $db->quoteName('t.state') . ' IN (' . implode(', ', array_map([$db, 'quote'], [DueRead::STATE_PENDING, DueRead::STATE_RUNNING, DueRead::STATE_FAILED])) . ')'
-            . ' AND ' . $db->quoteName('t.scope_key') . ' = CONCAT(' . $db->quote(DueRead::PRICE_SET_PREPARE . ':') . ', CONVERT(' . $db->quoteName('s.digest') . ' USING utf8mb4)) COLLATE utf8mb4_unicode_ci)';
+            . ' AND ' . $db->quoteName('t.scope_key') . ' = CONCAT(' . $db->quote(DueRead::PRICE_SET_PREPARE . ':') . ', CAST(' . $db->quoteName('s.id') . ' AS CHAR)) COLLATE utf8mb4_unicode_ci)';
     }
 
     /**
-     * A stock movement owed, pending or under a claim gone stale (which the drain settles as a failed try, 2.2.1), with
+     * A stock movement owed, pending or under a claim gone stale (which the drain settles as a failed try), with
      * no drain job to apply it. A movement that failed waits for the bell's throttled check
      * (InventoryEffectOutbox::syncNotice()), so a movement that always fails never keeps the pages kicking.
      *
@@ -465,15 +531,18 @@ final class Runner
         return '(' . $db->quoteName('status') . ' = ' . $db->quote(DueRead::MOVEMENT_PENDING)
             . ' OR ' . DueRead::abandonedClaimWhere($db) . ')'
             . ' AND NOT EXISTS (SELECT 1 FROM ' . $db->quoteName(DueRead::TABLE, 't')
-            . ' WHERE ' . $db->quoteName('t.handler') . ' = ' . $db->quote(DueRead::STOCK_EFFECTS_DRAIN)
+            . ' WHERE ' . $db->quoteName('t.owner') . ' = ' . $db->quote(DueRead::CORE_OWNER) . ' AND ' . $db->quoteName('t.handler') . ' = ' . $db->quote(DueRead::STOCK_EFFECTS_DRAIN)
             . ' AND ' . $db->quoteName('t.state') . ' IN (' . $db->quote(DueRead::STATE_PENDING) . ', ' . $db->quote(DueRead::STATE_RUNNING) . '))';
     }
 
     /**
      * The work a tick owes before it looks for due jobs: a job for each waiting price set with no job of its scope
      * (one whose job failed is not among them), the drain while movements are owed, the catalogue job for a rebuild
-     * mark older than the grace that no job was asked for, and the prune of finished tasks once an hour
-     * (TasksPruneJob::owe()). Each is logged and left on a failure: the tick goes on.
+     * mark older than the grace that no job was asked for, every owner's scheduled jobs (core's prune once an hour and
+     * tidy of the price index once a day among them, WorkDeclarations::oweSchedules()), the deliveries owed to the
+     * consumers of the shop's changes, the hourly check of the plugins owning background work, and the
+     * announcement of the stored price periods that began
+     * (PriceIndexSyncService::announceOpenedWindows()). Each is logged and left on a failure: the tick goes on.
      *
      * @param DatabaseDriver $db The connection.
      *
@@ -484,11 +553,11 @@ final class Runner
         try {
             // Each waiting set whose job is gone gets its job; a set whose job failed is left to staff, whatever
             // happens to the others (the Tools button and the update queue every waiting set, their own planning).
-            foreach ($db->setQuery('SELECT ' . $db->quoteName('s.digest') . ' FROM ' . $db->quoteName('#__alfa_price_group_sets', 's') . ' WHERE ' . self::waitingSetWithoutJob(db: $db))->loadColumn() ?: [] as $digest) {
-                Job\PriceSetPrepareJob::enqueueFor(digest: (string) $digest);
+            foreach ($db->setQuery('SELECT ' . $db->quoteName('s.id') . ' FROM ' . $db->quoteName('#__alfa_price_contexts', 's') . ' WHERE ' . self::waitingSetWithoutJob(db: $db))->loadColumn() ?: [] as $contextId) {
+                Job\PriceSetPrepareJob::enqueueFor(contextId: (int) $contextId);
             }
         } catch (Throwable $e) {
-            Tasks::log(entry: 'Runner: the waiting price sets could not be queued: ' . $e::class . ': ' . $e->getMessage(), priority: Log::WARNING);
+            Tasks::log(entry: 'Runner: the waiting price sets could not be queued: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
         }
 
         try {
@@ -496,7 +565,7 @@ final class Runner
                 Job\StockEffectsDrainJob::enqueue();
             }
         } catch (Throwable $e) {
-            Tasks::log(entry: 'Runner: the stock movements owed could not be queued: ' . $e::class . ': ' . $e->getMessage(), priority: Log::WARNING);
+            Tasks::log(entry: 'Runner: the stock movements owed could not be queued: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
         }
 
         try {
@@ -504,52 +573,38 @@ final class Runner
                 Job\CatalogueRebuildJob::enqueue();
             }
         } catch (Throwable $e) {
-            Tasks::log(entry: 'Runner: the rebuilds owed could not be queued: ' . $e::class . ': ' . $e->getMessage(), priority: Log::WARNING);
+            Tasks::log(entry: 'Runner: the rebuilds owed could not be queued: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
         }
 
         try {
-            Job\TasksPruneJob::owe(db: $db);
+            Job\OutboundDeliveryJob::owe(db: $db);
         } catch (Throwable $e) {
-            Tasks::log(entry: 'Runner: the prune of finished tasks could not be queued: ' . $e::class . ': ' . $e->getMessage(), priority: Log::WARNING);
+            Tasks::log(entry: 'Runner: the deliveries owed to the consumers of the shop\'s changes could not be queued: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
         }
-    }
 
-    /**
-     * Make the application's identity the neutral system actor for the tick: an empty user. Answers the identity to
-     * give back, or null where there is no application.
-     *
-     * @since  2.2.0
-     */
-    private static function actAsSystem(): ?User
-    {
         try {
-            $app = Factory::getApplication();
-        } catch (Throwable) {
-            return null;
+            WorkDeclarations::oweSchedules(db: $db);
+        } catch (Throwable $e) {
+            Tasks::log(entry: 'Runner: the scheduled jobs could not be queued: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
         }
 
-        $identity = $app->getIdentity() ?? new User();
-        $app->loadIdentity(new User());
+        try {
+            WorkDeclarations::checkEnabled(db: $db);
+        } catch (Throwable $e) {
+            Tasks::log(entry: 'Runner: the plugins owning background work could not be compared with the extensions: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
+        }
 
-        return $identity;
-    }
-
-    /**
-     * Give the request its own identity back after the tick.
-     *
-     * @param User|null $identity What actAsSystem() answered.
-     *
-     * @since  2.2.0
-     */
-    private static function restoreIdentity(?User $identity): void
-    {
-        if ($identity !== null) {
-            Factory::getApplication()->loadIdentity($identity);
+        try {
+            PriceIndexSyncService::announceOpenedWindows();
+        } catch (Throwable $e) {
+            Tasks::log(entry: 'Runner: the price periods that began could not be announced: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
         }
     }
 
     /**
      * Owe a job: a new one for the scope, or the scope's active one joined (one statement on the unique active key).
+     * The engine's write behind the one chain: core's code and an extension's ask through BackgroundWork, and the
+     * runner's own owe step through it or here. A job's claim order is its policy's.
      *
      * A job joined once it has started (running, or pending with progress after a yield, a failure or a settle) is
      * marked to run once more from the start when its handler asks for it; one that never ran merges as it is. Its
@@ -560,19 +615,23 @@ final class Runner
      * @param string $handler The handler's name.
      * @param string $scopeKey What it covers: one active job per scope.
      * @param array<string, mixed> $payload What the handler needs.
-     * @param int|null $priority Its claim order when it must go ahead of its handler's own (the daily backstop of
-     *                           tasks.prune); null for the handler's. A join keeps the higher of the two.
+     * @param string $owner Whose work it is: com_alfa, or the plugin that declared it; one active job per owner and
+     *                      scope.
+     * @param DateTimeInterface|null $notBefore Not before this moment; null for now. Joining a job that waits keeps the
+     *                                          earlier of the two moments, unless it waits out a failure's backoff.
      *
      * @throws InvalidArgumentException When no job handler has that name, or the scope key is not the handler's.
      *
+     * @internal
+     *
      * @since  2.2.0
      */
-    public static function enqueue(string $handler, string $scopeKey, array $payload, ?int $priority = null): EnqueueResult
+    public static function enqueue(string $handler, string $scopeKey, array $payload, string $owner = DueRead::CORE_OWNER, ?DateTimeInterface $notBefore = null): EnqueueResult
     {
-        $implementation = self::handler(name: $handler);
+        $implementation = self::handler(name: $handler, owner: $owner);
 
         if ($implementation === null) {
-            throw new InvalidArgumentException('No job handler is named ' . $handler . '.');
+            throw new InvalidArgumentException('No job handler is named ' . $handler . ' for ' . $owner . '.');
         }
 
         if ($scopeKey !== $handler && !str_starts_with($scopeKey, $handler . ':')) {
@@ -583,33 +642,44 @@ final class Runner
         $db = self::db();
         $json = json_encode(['version' => $policy->version] + $payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         $weight = $policy->weight === JobPolicy::HEAVY ? JobPolicy::HEAVY : JobPolicy::LIGHT;
-        $priority ??= $policy->priority;
+        $priority = $policy->priority;
         $rerun = $policy->rerunOnMerge ? 1 : 0;
         $origin = Tasks::origin();
         $userId = Tasks::userId();
-        $maxFailures = self::MAX_FAILURES;
+        // A job that calls other systems waits every step of the tasks' ladder: a failure is counted before it is
+        // compared, so it is allowed one failure more than the ladder has waits, and fails at the one after the last.
+        $maxFailures = $policy->callsOut ? \count(Tasks::BACKOFF_SECONDS) + 1 : self::MAX_FAILURES;
+        $at = $notBefore === null ? null : DateTimeImmutable::createFromInterface($notBefore)->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s.v');
+        $runAfter = $at === null ? 'UTC_TIMESTAMP(3)' : 'GREATEST(UTC_TIMESTAMP(3), :runAfter)';
 
         for ($attempt = 1; ; $attempt++) {
             try {
                 $query = $db->getQuery(true)->setQuery(
                     'INSERT INTO ' . $db->quoteName(Tasks::TABLE)
-                    . ' (' . implode(', ', $db->quoteName(['type', 'handler', 'scope_key', 'weight', 'priority', 'payload', 'run_after', 'max_failures', 'origin', 'created_by', 'created_at', 'updated_at'])) . ')'
-                    . ' VALUES (' . $db->quote(Tasks::TYPE_JOB) . ', :handler, :scope, :weight, :priority, :payload, UTC_TIMESTAMP(3), :maxFailures, :origin, :user, UTC_TIMESTAMP(6), UTC_TIMESTAMP(3))'
+                    . ' (' . implode(', ', $db->quoteName(['type', 'owner', 'handler', 'scope_key', 'weight', 'priority', 'payload', 'run_after', 'max_failures', 'origin', 'created_by', 'created_at', 'updated_at'])) . ')'
+                    . ' VALUES (' . $db->quote(Tasks::TYPE_JOB) . ', :owner, :handler, :scope, :weight, :priority, :payload, ' . $runAfter . ', :maxFailures, :origin, :user, UTC_TIMESTAMP(6), UTC_TIMESTAMP(3))'
                     . ' ON DUPLICATE KEY UPDATE ' . $db->quoteName('id') . ' = LAST_INSERT_ID(' . $db->quoteName('id') . '), '
                     . $db->quoteName('rerun') . ' = IF(:rerunOnMerge = 1 AND (' . $db->quoteName('state') . ' = ' . $db->quote(Tasks::STATE_RUNNING) . ' OR ' . $db->quoteName('done_units') . ' > 0), 1, ' . $db->quoteName('rerun') . '), '
-                    . $db->quoteName('priority') . ' = GREATEST(' . $db->quoteName('priority') . ', :mergePriority), '
+                    // A waiting job joined keeps the earlier moment; one waiting out a failure's backoff keeps its wait.
+                    . $db->quoteName('run_after') . ' = IF(' . $db->quoteName('state') . ' = ' . $db->quote(Tasks::STATE_PENDING) . ' AND ' . $db->quoteName('failures') . ' = 0, LEAST('
+                    . $db->quoteName('run_after') . ', ' . ($at === null ? 'UTC_TIMESTAMP(3)' : 'GREATEST(UTC_TIMESTAMP(3), :joinAfter)') . '), ' . $db->quoteName('run_after') . '), '
                     . $db->quoteName('updated_at') . ' = UTC_TIMESTAMP(3)',
                 )
+                    ->bind(':owner', $owner)
                     ->bind(':handler', $handler)
                     ->bind(':scope', $scopeKey)
                     ->bind(':weight', $weight)
                     ->bind(':priority', $priority, ParameterType::INTEGER)
-                    ->bind(':mergePriority', $priority, ParameterType::INTEGER)
                     ->bind(':payload', $json)
                     ->bind(':maxFailures', $maxFailures, ParameterType::INTEGER)
                     ->bind(':origin', $origin)
                     ->bind(':user', $userId, ParameterType::INTEGER)
                     ->bind(':rerunOnMerge', $rerun, ParameterType::INTEGER);
+
+                if ($at !== null) {
+                    $query->bind(':runAfter', $at)->bind(':joinAfter', $at);
+                }
+
                 $db->setQuery($query)->execute();
                 $result = new EnqueueResult(id: (int) $db->insertid(), merged: $db->getAffectedRows() !== 1);
                 Tasks::noteForRequest(id: $result->id, merged: $result->merged);
@@ -629,15 +699,32 @@ final class Runner
     }
 
     /**
-     * A job handler by name, made once per request; null when this version has none of that name. The registry is
-     * closed in 2.2.0: core's handlers only.
+     * The handler of an owner's job of a name, made once per request; null when there is none: core's from its own
+     * map; an extension's built from its declaration ({@see PluginJob}), while the plugin declares a job of that name.
      *
      * @param string $name The handler's name.
+     * @param string $owner Whose work it is: com_alfa, or the plugin that declared it.
      *
      * @since  2.2.0
      */
-    public static function handler(string $name): ?JobHandler
+    public static function handler(string $name, string $owner = DueRead::CORE_OWNER): ?JobHandler
     {
+        if ($owner !== DueRead::CORE_OWNER) {
+            $key = $owner . '|' . $name;
+
+            if (isset(self::$extensionHandlers[$key])) {
+                return self::$extensionHandlers[$key];
+            }
+
+            $declaration = WorkDeclarations::find(owner: $owner, name: $name);
+
+            if ($declaration === null || $declaration['kind'] !== Tasks::TYPE_JOB) {
+                return null;
+            }
+
+            return self::$extensionHandlers[$key] = new PluginJob(owner: PluginId::of($owner), declaration: $declaration);
+        }
+
         if (isset(self::$handlers[$name])) {
             return self::$handlers[$name];
         }
@@ -663,14 +750,26 @@ final class Runner
                 . ' AND ' . $db->quoteName('value') . " > DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-%d %H:%i:%s')",
             )->loadResult();
         } catch (Throwable $e) {
-            Tasks::log(entry: 'Runner: the pause could not be read; the tick does nothing: ' . $e::class . ': ' . $e->getMessage(), priority: Log::WARNING);
+            Tasks::log(entry: 'Runner: the pause could not be read; the tick does nothing: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
 
             return true;
         }
     }
 
     /**
-     * Core's job handlers by name (2.2.0, design 2.5; the jobs themselves are written in part C4).
+     * The names of core's own job handlers, from which core's declarations are written ({@see WorkDeclarations}).
+     *
+     * @return list<string>
+     *
+     * @since  3.0.0
+     */
+    public static function coreHandlerNames(): array
+    {
+        return array_keys(self::coreHandlers());
+    }
+
+    /**
+     * Core's job handlers by name.
      *
      * @return array<string, class-string<JobHandler>>
      *
@@ -681,20 +780,59 @@ final class Runner
         return [
             Job\PriceSetPrepareJob::NAME => Job\PriceSetPrepareJob::class,
             Job\StockEffectsDrainJob::NAME => Job\StockEffectsDrainJob::class,
+            // The stock figures of the products a section of the inventory audit lists, repaired one after the other.
+            Job\StockRepairJob::NAME => Job\StockRepairJob::class,
             Job\SearchRebuildJob::NAME => Job\SearchRebuildJob::class,
+            // The shop's own word index, written for every product it owes: its build, and once an hour what is left.
+            Job\WordIndexJob::NAME => Job\WordIndexJob::class,
             Job\CatalogueRebuildJob::NAME => Job\CatalogueRebuildJob::class,
             Job\TasksPruneJob::NAME => Job\TasksPruneJob::class,
-            // The gallery's thumbnails, recreated from Tools > Media (2.2.0, part C21).
+            // The price index's retired generations and ended periods, removed.
+            Job\PriceIndexTidyJob::NAME => Job\PriceIndexTidyJob::class,
+            // The price check, once a day, and its bell notice.
+            Job\PriceAuditJob::NAME => Job\PriceAuditJob::class,
+            // The stock check (the inventory audit), once a day, and its bell notice.
+            Job\StockAuditJob::NAME => Job\StockAuditJob::class,
+            // The store-setup checklist, every six hours and after a change it reads, and its notification.
+            Job\SetupChecklistJob::NAME => Job\SetupChecklistJob::class,
+            // The orders' reconciliation check, once a day and after a change of an order's facts, and its notice.
+            Job\ReconciliationJob::NAME => Job\ReconciliationJob::class,
+            // The Dashboard's figures, every hour and when the Dashboard is opened on figures out of date.
+            Job\DashboardFiguresJob::NAME => Job\DashboardFiguresJob::class,
+            // The carts past their retention window, deleted once a day.
+            Job\CartRetentionJob::NAME => Job\CartRetentionJob::class,
+            // A discount rule's reach, when the card's estimate says it is too much work for the form's request.
+            Job\DiscountReachJob::NAME => Job\DiscountReachJob::class,
+            // The gallery's thumbnails, recreated from Tools > Media.
             Job\ThumbnailsRecreateJob::NAME => Job\ThumbnailsRecreateJob::class,
+            // The images a REST API write gave as addresses, fetched and stored.
+            Job\MediaFetchJob::NAME => Job\MediaFetchJob::class,
+            // What a consumer of the shop's changes is owed, delivered.
+            Job\OutboundDeliveryJob::NAME => Job\OutboundDeliveryJob::class,
+            // A card dispute's deadline, three days before it: the staff reminder.
+            Job\DisputeRemindJob::NAME => Job\DisputeRemindJob::class,
+            // The back-in-stock e-mails of a product whose stock rose, once it can be bought.
+            Job\StockAlertsJob::NAME => Job\StockAlertsJob::class,
+            // The back-in-stock requests once a day: the sent ones past their days deleted, the waiting ones owed.
+            Job\StockAlertsDailyJob::NAME => Job\StockAlertsDailyJob::class,
+            // The names of the countries and regions in one content language, downloaded once.
+            Job\PlaceNamesJob::NAME => Job\PlaceNamesJob::class,
+            // A new version of the countries and regions list, brought to the regions of a country staff loaded.
+            Job\PlaceRegionsJob::NAME => Job\PlaceRegionsJob::class,
+            // The order of the countries and regions in one content language, made for every place.
+            Job\PlaceOrderJob::NAME => Job\PlaceOrderJob::class,
         ];
     }
 
     /**
-     * The newest job of a scope, whatever its state: what a page that started it reads to show its progress.
+     * The newest job of a scope, whatever its state: what a page that started it reads to show its progress, and when
+     * it ended, what it reported.
      *
      * @param string $scopeKey The scope.
      *
-     * @return array{id: int, state: string, done: int, total: int, error: string}|null Null when the scope never had a job.
+     * @return array{id: int, state: string, done: int, total: int, error: string, finished_at: string|null, result: array|null}|null
+     *                                                                                                                                Null when the scope never had a job. finished_at is UTC; result is the report the job wrote with its finish,
+     *                                                                                                                                decoded, null when it wrote none.
      *
      * @since  2.2.0
      */
@@ -704,9 +842,10 @@ final class Runner
         $type = Tasks::TYPE_JOB;
         $row = $db->setQuery(
             $db->getQuery(true)
-                ->select($db->quoteName(['id', 'state', 'done_units', 'total_units', 'last_error']))
+                ->select($db->quoteName(['id', 'state', 'done_units', 'total_units', 'last_error', 'finished_at', 'result']))
                 ->from($db->quoteName(Tasks::TABLE))
                 ->where($db->quoteName('type') . ' = :type')
+                ->where($db->quoteName('owner') . ' = ' . $db->quote(DueRead::CORE_OWNER))
                 ->where($db->quoteName('scope_key') . ' = :scope')
                 ->order($db->quoteName('id') . ' DESC')
                 ->bind(':type', $type)
@@ -715,10 +854,18 @@ final class Runner
             1,
         )->loadAssoc();
 
-        return \is_array($row) ? [
+        if (!\is_array($row)) {
+            return null;
+        }
+
+        $result = $row['result'] === null ? null : json_decode((string) $row['result'], true);
+
+        return [
             'id' => (int) $row['id'], 'state' => (string) $row['state'], 'done' => (int) $row['done_units'],
             'total' => (int) $row['total_units'], 'error' => (string) ($row['last_error'] ?? ''),
-        ] : null;
+            'finished_at' => $row['finished_at'] === null ? null : (string) $row['finished_at'],
+            'result' => \is_array($result) ? $result : null,
+        ];
     }
 
     /**
@@ -825,7 +972,12 @@ final class Runner
             return 'lost';
         }
 
-        $handler = self::handler(name: (string) $row['handler']);
+        // Cancelled while it ran, and its worker stopped: settled cancelled at the claim, no step run.
+        if ((int) $row['cancel_requested'] === 1) {
+            return self::settleCancelled(db: $db, id: $id, owner: $owner, jobOwner: (string) $row['owner'], handler: (string) $row['handler']);
+        }
+
+        $handler = self::handler(name: (string) $row['handler'], owner: (string) $row['owner']);
 
         if ($handler === null) {
             self::fail(db: $db, id: $id, owner: $owner, error: Tasks::errorKey('COM_ALFA_TASKS_ERROR_NO_HANDLER', (string) $row['handler']), final: true);
@@ -864,12 +1016,13 @@ final class Runner
             doneUnits: (int) $row['done_units'],
             totalUnits: (int) $row['total_units'],
             trigger: $trigger,
+            owner: (string) $row['owner'],
         );
 
         try {
             $total = max(0, $handler->total($run));
         } catch (Throwable $e) {
-            self::fail(db: $db, id: $id, owner: $owner, error: Tasks::failureLine($e, $id));
+            self::fail(db: $db, id: $id, owner: $owner, error: Tasks::failureLine($e, $id), failure: $e, longLadder: $policy->callsOut);
             $tally['failed']++;
 
             return 'failed';
@@ -897,6 +1050,7 @@ final class Runner
                 return $chunk;
             }
 
+            $total = $chunk->total ?? $total;
             $tally['chunks']++;
             $tally['units'] += $chunk->units;
 
@@ -915,7 +1069,9 @@ final class Runner
     }
 
     /**
-     * One chunk: the handler's writes, the heavy slot's renewal and the fenced progress (or finish) in one transaction.
+     * One chunk: the handler's writes, the heavy slot's renewal and the fenced progress (or finish) in one transaction;
+     * a handler whose policy names ownTransactions works before that transaction opens, its writes committed by its
+     * domain service.
      *
      * @param DatabaseDriver $db The connection.
      * @param JobHandler $handler The handler.
@@ -935,11 +1091,33 @@ final class Runner
         $done = null;
 
         if ($handler->policy()->ownTransactions) {
+            $failure = null;
+
             try {
                 $done = $handler->chunk($run, $units);
+            } catch (OwnerUnavailable $e) {
+                return self::waitForOwner(db: $db, run: $run, owner: $owner, why: ErrorText::of($e));
             } catch (Throwable $e) {
-                $tally['deadlocks'] += MysqlError::number(error: $e) === 1213 ? 1 : 0;
-                self::fail(db: $db, id: $run->id, owner: $owner, error: Tasks::failureLine($e, $run->id));
+                $failure = $e;
+            }
+
+            // A tick runs no job inside a transaction, so a level open now is one the step left open: rolled back before
+            // anything is recorded, and the step failed, as a task that leaves one is.
+            if (TransactionState::level($db) > 0) {
+                $left = new TaskError('COM_ALFA_TASKS_ERROR_STEP_LEFT_OPEN');
+
+                for ($guard = TransactionState::level($db); $guard > 0; $guard--) {
+                    if (TransactionState::rollBackLevel(db: $db, failure: $failure ?? $left)) {
+                        break;
+                    }
+                }
+
+                $failure ??= $left;
+            }
+
+            if ($failure !== null) {
+                $tally['deadlocks'] += MysqlError::number(error: $failure) === 1213 ? 1 : 0;
+                self::fail(db: $db, id: $run->id, owner: $owner, error: Tasks::failureLine($failure, $run->id), failure: $failure, longLadder: $handler->policy()->callsOut);
                 $tally['failed']++;
 
                 return 'failed';
@@ -959,18 +1137,29 @@ final class Runner
             }
 
             $kept = (!$heavy || self::renewSlot(db: $db, owner: $owner)) && self::fence(db: $db, run: $run, chunk: $chunk, owner: $owner);
+        } catch (OwnerUnavailable $e) {
+            TransactionState::rollBackLevel(db: $db, failure: $e);
+
+            return self::waitForOwner(db: $db, run: $run, owner: $owner, why: ErrorText::of($e));
         } catch (Throwable $e) {
             TransactionState::rollBackLevel(db: $db, failure: $e);
             $tally['deadlocks'] += MysqlError::number(error: $e) === 1213 ? 1 : 0;
-            self::fail(db: $db, id: $run->id, owner: $owner, error: Tasks::failureLine($e, $run->id));
+            self::fail(db: $db, id: $run->id, owner: $owner, error: Tasks::failureLine($e, $run->id), failure: $e, longLadder: $handler->policy()->callsOut);
             $tally['failed']++;
 
             return 'failed';
         }
 
         if (!$kept) {
-            // The claim is another tick's now: nothing of this chunk is kept.
+            // Cancelled while this step ran: the step keeps nothing (a step that calls other systems moves no
+            // bookmark), and the job is settled cancelled now that its step has ended.
             TransactionState::rollBackLevel($db);
+
+            if (self::cancelRequested(db: $db, id: $run->id, owner: $owner)) {
+                return self::settleCancelled(db: $db, id: $run->id, owner: $owner, jobOwner: $run->owner, handler: $run->handler);
+            }
+
+            // The claim is another tick's now: nothing of this chunk is kept.
             $tally['lost']++;
             Tasks::log(entry: 'Runner: job #' . $run->id . ' (' . $run->handler . '): its lease passed to another tick; the chunk was rolled back.', priority: Log::WARNING);
 
@@ -982,13 +1171,124 @@ final class Runner
         } catch (Throwable $e) {
             TransactionState::rollBackLevel(db: $db, failure: $e);
             $tally['deadlocks'] += MysqlError::number(error: $e) === 1213 ? 1 : 0;
-            self::fail(db: $db, id: $run->id, owner: $owner, error: Tasks::failureLine($e, $run->id));
+            self::fail(db: $db, id: $run->id, owner: $owner, error: Tasks::failureLine($e, $run->id), failure: $e, longLadder: $handler->policy()->callsOut);
             $tally['failed']++;
 
             return 'failed';
         }
 
         return $chunk;
+    }
+
+    /**
+     * Whether a job this claim still holds was cancelled while it ran.
+     *
+     * @param DatabaseDriver $db The connection.
+     * @param int $id The job.
+     * @param string $owner The claim.
+     *
+     * @since  3.0.0
+     */
+    private static function cancelRequested(DatabaseDriver $db, int $id, string $owner): bool
+    {
+        return (bool) $db->setQuery(
+            'SELECT 1 FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE ' . $db->quoteName('id') . ' = ' . $id . ' AND ' . $db->quoteName('state') . ' = ' . $db->quote(Tasks::STATE_RUNNING)
+            . ' AND ' . $db->quoteName('lease_owner') . ' = ' . $db->quote($owner) . ' AND ' . $db->quoteName('cancel_requested') . ' = 1',
+        )->loadResult();
+    }
+
+    /**
+     * Settle a job cancelled while it ran, once no step of it runs any more: cancelled, its lease cleared, so its scope
+     * is free only now; its plugin told in the same transaction. A request of the same scope that came after the cancel
+     * joined the running row (rerun): the cancelled walk goes, and that request's walk starts from the beginning now,
+     * never beside the cancelled step.
+     *
+     * @param DatabaseDriver $db The connection.
+     * @param int $id The job.
+     * @param string $owner The claim.
+     * @param string $jobOwner Whose work it is.
+     * @param string $handler Its name, for the log.
+     *
+     * @return string cancelled, or lost when the claim is no longer this tick's.
+     *
+     * @since  3.0.0
+     */
+    private static function settleCancelled(DatabaseDriver $db, int $id, string $owner, string $jobOwner, string $handler): string
+    {
+        $rerun = $db->quoteName('rerun') . ' = 1';
+        $db->transactionStart(true);
+
+        try {
+            // rerun is read before it is cleared: assignments run left to right on both release databases.
+            $settled = Tasks::changed(
+                db: $db,
+                query: $db->getQuery(true)
+                    ->update($db->quoteName(Tasks::TABLE))
+                    ->set($db->quoteName('state') . ' = IF(' . $rerun . ', ' . $db->quote(Tasks::STATE_PENDING) . ', ' . $db->quote(Tasks::STATE_CANCELLED) . ')')
+                    ->set($db->quoteName('checkpoint') . ' = IF(' . $rerun . ', NULL, ' . $db->quoteName('checkpoint') . ')')
+                    ->set($db->quoteName('done_units') . ' = IF(' . $rerun . ', 0, ' . $db->quoteName('done_units') . ')')
+                    ->set($db->quoteName('run_after') . ' = IF(' . $rerun . ', UTC_TIMESTAMP(3), ' . $db->quoteName('run_after') . ')')
+                    ->set($db->quoteName('finished_at') . ' = IF(' . $rerun . ', NULL, UTC_TIMESTAMP(3))')
+                    ->set($db->quoteName('cancel_requested') . ' = IF(' . $rerun . ', 0, 1)')
+                    ->set($db->quoteName('rerun') . ' = 0')
+                    ->set($db->quoteName('lease_owner') . ' = NULL')
+                    ->set($db->quoteName('lease_until') . ' = NULL')
+                    ->set($db->quoteName('updated_at') . ' = UTC_TIMESTAMP(3)')
+                    ->where($db->quoteName('id') . ' = :id')
+                    ->where($db->quoteName('state') . ' = ' . $db->quote(Tasks::STATE_RUNNING))
+                    ->where($db->quoteName('lease_owner') . ' = :owner')
+                    ->where($db->quoteName('cancel_requested') . ' = 1')
+                    ->bind(':id', $id, ParameterType::INTEGER)
+                    ->bind(':owner', $owner),
+            ) === 1;
+            $row = $settled ? $db->setQuery(
+                $db->getQuery(true)
+                    ->select($db->quoteName(['state', 'history']))
+                    ->from($db->quoteName(Tasks::TABLE))
+                    ->where($db->quoteName('id') . ' = ' . $id),
+            )->loadAssoc() : null;
+            $cancelled = \is_array($row) && (string) $row['state'] === Tasks::STATE_CANCELLED;
+
+            if ($cancelled) {
+                WorkSettled::owe(owner: $jobOwner, id: $id, reason: self::cancelReason(history: Tasks::decodeHistory($row['history'])));
+            }
+
+            TransactionState::commitLevel($db);
+        } catch (Throwable $e) {
+            TransactionState::rollBackLevel(db: $db, failure: $e);
+            Tasks::log(entry: 'Runner: job #' . $id . ' (' . $handler . ') could not be settled cancelled; its lease lapses and the next claim settles it: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
+
+            return 'lost';
+        }
+
+        if ($settled) {
+            Tasks::log(entry: 'Runner: job #' . $id . ' (' . $handler . ' of ' . $jobOwner . ') ' . ($cancelled ? 'was cancelled; its step had ended.' : 'was cancelled and asked again: it starts again from the beginning.'), priority: Log::INFO);
+        }
+
+        return $settled ? 'cancelled' : 'lost';
+    }
+
+    /**
+     * A job whose plugin is disabled or gone: back to waiting with its bookmark, no attempt counted, its lease cleared;
+     * its declarations are marked disabled, so it is neither due nor claimed until the plugin is enabled.
+     *
+     * @param DatabaseDriver $db The connection.
+     * @param JobRun $run The job.
+     * @param string $owner The claim.
+     * @param string $why Why, for the log.
+     *
+     * @return string waits.
+     *
+     * @since  3.0.0
+     */
+    private static function waitForOwner(DatabaseDriver $db, JobRun $run, string $owner, string $why): string
+    {
+        // Marked here, after the step's transaction was rolled back, so the mark is kept.
+        WorkDeclarations::setEnabled(owner: $run->owner, enabled: false);
+        self::yieldJob(db: $db, id: $run->id, owner: $owner);
+        Tasks::log(entry: 'Runner: job #' . $run->id . ' (' . $run->handler . ') waits for its plugin: ' . $why, priority: Log::INFO);
+
+        return 'waits';
     }
 
     /**
@@ -1006,7 +1306,7 @@ final class Runner
     {
         $id = $run->id;
         $done = max(0, $chunk->units);
-        $total = max($run->totalUnits, $run->doneUnits + $done);
+        $total = max($chunk->total ?? $run->totalUnits, $run->doneUnits + $done);
         $checkpoint = $chunk->checkpoint === null ? null : json_encode($chunk->checkpoint, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         $query = $db->getQuery(true)->update($db->quoteName(Tasks::TABLE));
 
@@ -1020,6 +1320,7 @@ final class Runner
                 ->set($db->quoteName('finished_at') . ' = IF(' . $db->quoteName('rerun') . ' = 1, NULL, UTC_TIMESTAMP(3))')
                 ->set($db->quoteName('checkpoint') . ' = IF(' . $db->quoteName('rerun') . ' = 1, NULL, ' . ($checkpoint === null ? 'NULL' : ':checkpoint') . ')')
                 ->set($db->quoteName('run_after') . ' = IF(' . $db->quoteName('rerun') . ' = 1, UTC_TIMESTAMP(3), ' . $db->quoteName('run_after') . ')')
+                ->set($db->quoteName('result') . ' = IF(' . $db->quoteName('rerun') . ' = 1, NULL, ' . ($chunk->result === null ? 'NULL' : ':result') . ')')
                 ->set($db->quoteName('rerun') . ' = 0')
                 ->set($db->quoteName('lease_owner') . ' = NULL')
                 ->set($db->quoteName('lease_until') . ' = NULL');
@@ -1037,6 +1338,8 @@ final class Runner
             ->where($db->quoteName('id') . ' = :id')
             ->where($db->quoteName('state') . ' = ' . $db->quote(Tasks::STATE_RUNNING))
             ->where($db->quoteName('lease_owner') . ' = :owner')
+            // A job cancelled while it runs moves no bookmark and does not finish: the runner settles it cancelled.
+            ->where($db->quoteName('cancel_requested') . ' = 0')
             ->bind(':units', $done, ParameterType::INTEGER)
             ->bind(':total', $total, ParameterType::INTEGER)
             ->bind(':id', $id, ParameterType::INTEGER)
@@ -1046,13 +1349,26 @@ final class Runner
             $query->bind(':checkpoint', $checkpoint);
         }
 
+        $result = $chunk->result;
+
+        if ($chunk->finished && $result !== null) {
+            $query->bind(':result', $result);
+        }
+
         if (Tasks::changed(db: $db, query: $query) === 1) {
+            // An extension's job done (not run again) tells its plugin, in this transaction.
+            if ($chunk->finished && $run->owner !== DueRead::CORE_OWNER
+                && (string) $db->setQuery('SELECT ' . $db->quoteName('state') . ' FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE ' . $db->quoteName('id') . ' = ' . $id)->loadResult() === Tasks::STATE_DONE) {
+                WorkSettled::owe(owner: $run->owner, id: $id);
+            }
+
             return true;
         }
 
         // A row matched but left as it was (the same millisecond) changes nothing: asked under its lock.
         return !$chunk->finished && self::stillOwned(db: $db, sql: 'SELECT 1 FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE ' . $db->quoteName('id') . ' = ' . $id
-            . ' AND ' . $db->quoteName('state') . ' = ' . $db->quote(Tasks::STATE_RUNNING) . ' AND ' . $db->quoteName('lease_owner') . ' = ' . $db->quote($owner) . ' FOR UPDATE');
+            . ' AND ' . $db->quoteName('state') . ' = ' . $db->quote(Tasks::STATE_RUNNING) . ' AND ' . $db->quoteName('lease_owner') . ' = ' . $db->quote($owner)
+            . ' AND ' . $db->quoteName('cancel_requested') . ' = 0 FOR UPDATE');
     }
 
     /**
@@ -1080,6 +1396,7 @@ final class Runner
             ->where($db->quoteName('type') . ' = ' . $db->quote(Tasks::TYPE_JOB))
             ->where('((' . $db->quoteName('state') . ' = ' . $db->quote(Tasks::STATE_PENDING) . ' AND ' . $db->quoteName('run_after') . ' <= UTC_TIMESTAMP(3))'
                 . ' OR (' . $db->quoteName('state') . ' = ' . $db->quote(Tasks::STATE_RUNNING) . ' AND ' . $db->quoteName('lease_until') . ' < UTC_TIMESTAMP(3)))')
+            ->where(DueRead::runnableOwner(db: $db))
             ->bind(':owner', $owner)
             ->bind(':trigger', $trigger)
             ->bind(':id', $id, ParameterType::INTEGER);
@@ -1111,6 +1428,27 @@ final class Runner
                 ->bind(':same', $owner)
                 ->bind(':name', $name),
         ) === 1;
+    }
+
+    /**
+     * The reason given with the cancel of a running job, as its history recorded it when the cancel was asked: the
+     * plugin is told it when the job ends cancelled, as it is for a job cancelled while it waited.
+     *
+     * @param list<array<string, mixed>> $history The job's history.
+     *
+     * @return string The reason, or '' when none was given.
+     *
+     * @since  3.0.0
+     */
+    private static function cancelReason(array $history): string
+    {
+        foreach (array_reverse($history) as $entry) {
+            if (($entry['outcome'] ?? null) === 'cancel_requested') {
+                return (string) ($entry['reason'] ?? '');
+            }
+        }
+
+        return '';
     }
 
     /**
@@ -1196,7 +1534,7 @@ final class Runner
                     ->bind(':owner', $owner),
             );
         } catch (Throwable $e) {
-            Tasks::log(entry: 'Runner: the heavy slot stays held until its lease lapses (' . self::LEASE_SECONDS . ' s), its release failed: ' . $e::class . ': ' . $e->getMessage(), priority: Log::WARNING);
+            Tasks::log(entry: 'Runner: the heavy slot stays held until its lease lapses (' . self::LEASE_SECONDS . ' s), its release failed: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
         }
     }
 
@@ -1227,7 +1565,7 @@ final class Runner
                     ->bind(':owner', $owner),
             );
         } catch (Throwable $e) {
-            Tasks::log(entry: 'Runner: job #' . $id . ' stays claimed until its lease lapses (' . self::LEASE_SECONDS . ' s), its yield failed: ' . $e::class . ': ' . $e->getMessage(), priority: Log::WARNING);
+            Tasks::log(entry: 'Runner: job #' . $id . ' stays claimed until its lease lapses (' . self::LEASE_SECONDS . ' s), its yield failed: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
         }
     }
 
@@ -1263,33 +1601,44 @@ final class Runner
     }
 
     /**
-     * Record a failed chunk (already rolled back): one more failure, retried after 30 s doubling to an hour, failed
-     * for staff once failures reach max_failures (or at once when $final), the lease cleared.
+     * Record a failed chunk (already rolled back): one more failure, retried after 30 s doubling to an hour, or on the
+     * tasks' ladder (1 min to 24 h) for a job whose steps call other systems, at least as long as the failure asked;
+     * failed for staff once failures reach max_failures, or at once when no retry can help (no handler, or a failure
+     * that says so); the lease cleared. An extension's job that fails tells its plugin in the same transaction; a job
+     * whose handler listens (TaskSettleListener) has it told after the commit, as a single's handler is.
      *
      * @param DatabaseDriver $db The connection.
      * @param int $id The job.
      * @param string $owner The claim.
      * @param string $error What failed.
      * @param bool $final Whether no retry can help (no handler).
+     * @param Throwable|null $failure What failed: a TaskFailure says whether a retry can help and how long to wait.
+     * @param bool $longLadder Whether the job waits the tasks' ladder between tries.
      *
      * @since  2.2.0
      */
-    private static function fail(DatabaseDriver $db, int $id, string $owner, string $error, bool $final = false): void
+    private static function fail(DatabaseDriver $db, int $id, string $owner, string $error, bool $final = false, ?Throwable $failure = null, bool $longLadder = false): void
     {
         $error = mb_substr($error !== '' ? $error : 'unknown failure', 0, 1000);
+        $final = $final || ($failure instanceof TaskFailure && $failure->kind === TaskFailure::FAILED);
         $gone = $final ? '1' : $db->quoteName('failures') . ' >= ' . $db->quoteName('max_failures');
+        $step = $longLadder
+            ? 'ELT(LEAST(' . $db->quoteName('failures') . ', ' . \count(Tasks::BACKOFF_SECONDS) . '), ' . implode(', ', Tasks::BACKOFF_SECONDS) . ')'
+            : 'LEAST(' . self::BACKOFF_CAP_SECONDS . ', ' . self::BACKOFF_SECONDS . ' * POW(2, ' . $db->quoteName('failures') . ' - 1))';
+        $wait = 'GREATEST(' . ($failure instanceof TaskFailure ? $failure->after : 0) . ', ' . $step . ')';
+        $ended = null;
 
         try {
+            $db->transactionStart(true);
             // failures first: the later assignments read the new count (left to right on both release databases).
-            Tasks::changed(
+            $changed = Tasks::changed(
                 db: $db,
                 query: $db->getQuery(true)
                     ->update($db->quoteName(Tasks::TABLE))
                     ->set($db->quoteName('failures') . ' = ' . $db->quoteName('failures') . ' + 1')
                     ->set($db->quoteName('state') . ' = IF(' . $gone . ', ' . $db->quote(Tasks::STATE_FAILED) . ', ' . $db->quote(Tasks::STATE_PENDING) . ')')
                     ->set($db->quoteName('finished_at') . ' = IF(' . $gone . ', UTC_TIMESTAMP(3), NULL)')
-                    ->set($db->quoteName('run_after') . ' = IF(' . $gone . ', ' . $db->quoteName('run_after') . ', UTC_TIMESTAMP(3) + INTERVAL LEAST('
-                        . self::BACKOFF_CAP_SECONDS . ', ' . self::BACKOFF_SECONDS . ' * POW(2, ' . $db->quoteName('failures') . ' - 1)) SECOND)')
+                    ->set($db->quoteName('run_after') . ' = IF(' . $gone . ', ' . $db->quoteName('run_after') . ', UTC_TIMESTAMP(3) + INTERVAL ' . $wait . ' SECOND)')
                     ->set($db->quoteName('last_error') . ' = :error')
                     // A failure recorded is a claim that settled: the count of the claims that did not goes with it.
                     ->set($db->quoteName('checkpoint') . ' = IF(JSON_VALID(' . $db->quoteName('checkpoint') . '), JSON_REMOVE(' . $db->quoteName('checkpoint')
@@ -1304,11 +1653,31 @@ final class Runner
                     ->bind(':id', $id, ParameterType::INTEGER)
                     ->bind(':owner', $owner),
             );
+
+            if ($changed === 1) {
+                $ended = $db->setQuery(
+                    'SELECT ' . implode(', ', $db->quoteName(['id', 'type', 'handler', 'owner', 'state', 'subject_type', 'subject_id', 'payload', 'history']))
+                    . ' FROM ' . $db->quoteName(Tasks::TABLE) . ' WHERE ' . $db->quoteName('id') . ' = ' . $id,
+                )->loadAssoc();
+
+                if (\is_array($ended) && $ended['state'] === Tasks::STATE_FAILED) {
+                    WorkSettled::owe(owner: (string) $ended['owner'], id: $id);
+                }
+            }
+
+            TransactionState::commitLevel($db);
         } catch (Throwable $e) {
-            Tasks::log(entry: 'Runner: the failure of job #' . $id . ' could not be recorded; its lease lapses (' . self::LEASE_SECONDS . ' s): ' . $e::class . ': ' . $e->getMessage(), priority: Log::WARNING);
+            TransactionState::rollBackLevel(db: $db, failure: $e);
+            $ended = null;
+            Tasks::log(entry: 'Runner: the failure of job #' . $id . ' could not be recorded; its lease lapses (' . self::LEASE_SECONDS . ' s): ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
         }
 
         Tasks::log(entry: 'Runner: job #' . $id . ' failed' . ($final ? ' for good' : ' and is retried with backoff') . ': ' . $error, priority: $final ? Log::ERROR : Log::WARNING);
+
+        // Failed for good: its handler hears it once the failure is recorded (a check's bell says the run failed).
+        if (\is_array($ended) && $ended['state'] === Tasks::STATE_FAILED) {
+            Tasks::notifySettled(row: $ended, event: TaskSettlement::RUN, state: Tasks::STATE_FAILED, history: Tasks::decodeHistory($ended['history']), error: $error);
+        }
     }
 
     /**
@@ -1333,14 +1702,17 @@ final class Runner
 
             $handler = $run->handler;
             $scope = $run->scopeKey;
+            $runOwner = $run->owner;
             $failed = $db->setQuery(
                 $db->getQuery(true)
                     ->select($db->quoteName(['id', 'history']))
                     ->from($db->quoteName(Tasks::TABLE))
+                    ->where($db->quoteName('owner') . ' = :runOwner')
                     ->where($db->quoteName('handler') . ' = :handler')
                     ->where($db->quoteName('state') . ' = ' . $db->quote(Tasks::STATE_FAILED))
                     ->where($db->quoteName('type') . ' = ' . $db->quote(Tasks::TYPE_JOB))
                     ->where($db->quoteName('scope_key') . ' = :scope')
+                    ->bind(':runOwner', $runOwner)
                     ->bind(':handler', $handler)
                     ->bind(':scope', $scope),
             )->loadAssocList() ?: [];
@@ -1348,7 +1720,7 @@ final class Runner
             foreach ($failed as $row) {
                 $history = Tasks::encodeHistory([...Tasks::decodeHistory($row['history']), Tasks::entry(trigger: $trigger, userId: Tasks::userId(), outcome: 'closed', more: ['job' => $id])]);
                 $failedId = (int) $row['id'];
-                Tasks::changed(
+                $closed = Tasks::changed(
                     db: $db,
                     query: $db->getQuery(true)
                         ->update($db->quoteName(Tasks::TABLE))
@@ -1362,9 +1734,13 @@ final class Runner
                         ->bind(':history', $history)
                         ->bind(':id', $failedId, ParameterType::INTEGER),
                 );
+
+                if ($closed === 1) {
+                    WorkSettled::owe(owner: $runOwner, id: $failedId);
+                }
             }
         } catch (Throwable $e) {
-            Tasks::log(entry: 'Runner: the failed jobs of scope ' . $run->scopeKey . ' could not be closed by job #' . $run->id . ': ' . $e::class . ': ' . $e->getMessage(), priority: Log::WARNING);
+            Tasks::log(entry: 'Runner: the failed jobs of scope ' . $run->scopeKey . ' could not be closed by job #' . $run->id . ': ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
         }
     }
 
@@ -1392,6 +1768,7 @@ final class Runner
                 ->from($db->quoteName(Tasks::TABLE))
                 ->where($db->quoteName('type') . ' = ' . $db->quote(Tasks::TYPE_JOB))
                 ->where($due)
+                ->where(DueRead::runnableOwner(db: $db))
                 ->order($db->quoteName('priority') . ' DESC, ' . $db->quoteName('run_after') . ' ASC, ' . $db->quoteName('id') . ' ASC');
 
             if ($onlyJob !== null) {
@@ -1464,7 +1841,7 @@ final class Runner
             return $statement();
         } catch (Throwable $e) {
             $tally['deadlocks'] += MysqlError::number(error: $e) === 1213 ? 1 : 0;
-            Tasks::log(entry: 'Runner: a claim statement failed and is not taken: ' . $e::class . ': ' . $e->getMessage(), priority: Log::WARNING);
+            Tasks::log(entry: 'Runner: a claim statement failed and is not taken: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
 
             return false;
         }
@@ -1501,7 +1878,7 @@ final class Runner
                 ->bind(':again', $again);
             $db->setQuery($query)->execute();
         } catch (Throwable $e) {
-            Tasks::log(entry: 'Runner: runner.last_tick could not be written: ' . $e::class . ': ' . $e->getMessage(), priority: Log::WARNING);
+            Tasks::log(entry: 'Runner: runner.last_tick could not be written: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
         }
     }
 

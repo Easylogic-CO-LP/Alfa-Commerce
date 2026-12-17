@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Document;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderIdentity;
 use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationFacts;
 use Joomla\CMS\Factory;
@@ -24,15 +25,14 @@ use Throwable;
 /**
  * Incremental correction: keep the source document, issue only the difference.
  *
- * The document reconciliation contract, section 4A: "Keep the valid
- * source document and issue only the difference... This is the normal/default
- * recommended strategy."
+ * The valid source document is kept and only the difference is issued: the
+ * normal, recommended strategy.
  *
  * WHAT THIS CLASS IS, AND WHAT IT IS NOT. It is a PROPOSER. It reads the facts,
  * decides which direction the drift runs, turns that into picks, and hands them
  * to the SAME assembler and the SAME preview the manual path uses. It computes
- * no money of its own, not one figure, because section 7 and section 19 forbid a proposal
- * calculator standing beside a manual one.
+ * no money of its own, not one figure: a proposal calculator never stands
+ * beside a manual one.
  *
  *   ReconciliationFacts  -> what the drift IS
  *   CorrectionStrategies -> whether correcting is ALLOWED
@@ -41,20 +41,20 @@ use Throwable;
  *
  * THE TWO DIRECTIONS, and they take different documents:
  *
- *  - NEGATIVE DRIFT (section 16): the order is now below what active documents cover.
+ *  - NEGATIVE DRIFT: the order is now below what active documents cover.
  *    A credit note against ONE named source document, for the difference, never
  *    for more than that source's own remaining credit pool. Both bounds apply:
  *    the drift says what is NEEDED, the pool says what is PERMITTED, and the
  *    smaller wins. Its type is the one credit type paired with the source's
  *    type (DocumentHelper::pairedCreditType()); none or several is refused.
  *
- *  - POSITIVE DRIFT (section 15): the order is now above what active documents cover.
+ *  - POSITIVE DRIFT: the order is now above what active documents cover.
  *    Another ORDINARY sales document of the existing target type, covering only
  *    the undocumented delta and never restating the documented part. An order
  *    with no sales document takes the one type the automatic-issue rules of
  *    the shop's statuses choose for its buyer; none, or two that disagree, is
- *    refused, and so is a type that is disabled. Per the
- *    design, core v1 invents no supplementary or debit
+ *    refused, and so is a type that is disabled. Core
+ *    invents no supplementary or debit
  *    type, and `id_corrects` is NOT overloaded for it: that column is the
  *    credit/correction-cap axis and means something else.
  *
@@ -77,7 +77,7 @@ use Throwable;
  * so the preview shows it and the fingerprint binds it; a buyer the type's
  * requirements are not met by is named (REASON_BUYER_INSUFFICIENT).
  *
- * SEMANTIC DRIFT IS NOT CORRECTED HERE (section 17). A tax-rate or identity mismatch
+ * SEMANTIC DRIFT IS NOT CORRECTED HERE. A tax-rate or identity mismatch
  * is a DEFECT that no signed amount expresses; ReconciliationFacts says so in
  * its own words, that "the sum would be right and the document would still be
  * wrong". Manufacturing a money delta for it would be the "meaningless
@@ -209,8 +209,8 @@ final class IncrementalCorrection
     /**
      * A discount drifted in a way no amount can correct on its own: goods were
      * already credited, so its share of the goods kept is stored nowhere, or
-     * its tax semantic changed (OrderChargeLines::discountDrift()). Named, as
-     * section 17 names a semantic mismatch, rather than corrected with money.
+     * its tax semantic changed (OrderChargeLines::discountDrift()). Named as a
+     * semantic mismatch rather than corrected with money.
      *
      * @var string
      * @since 2.0.0
@@ -251,16 +251,16 @@ final class IncrementalCorrection
         $user ??= Factory::getApplication()->getIdentity();
         $facts = ReconciliationFacts::forOrder($orderId);
 
-        // section 17: a semantic mismatch is a defect that no signed amount expresses.
+        // A semantic mismatch is a defect that no signed amount expresses.
         // Reported before anything else, because issuing money against it would
         // clear the arithmetic and leave the document just as wrong.
         if (!empty($facts->mismatches)) {
             return self::refused(
                 self::REASON_SEMANTIC_MISMATCH,
-                implode(',', array_unique(array_map(
-                    static fn (object $m): string => (string) $m->kind,
+                Text::sprintf('COM_ALFA_CORRECTION_DETAIL_DIFFERS', implode(', ', array_unique(array_map(
+                    static fn (object $m): string => Text::_('COM_ALFA_RECON_MISMATCH_' . strtoupper($m->kind)),
                     $facts->mismatches,
-                ))),
+                )))),
                 self::DIRECTION_NONE,
             );
         }
@@ -280,7 +280,7 @@ final class IncrementalCorrection
         // A discount drift no amount can correct on its own is named: alone,
         // it is the answer; beside another drift, it rides the proposal.
         if ($charges->blocked !== [] && $drift['negative'] === [] && $drift['positive'] === [] && !$chargesOwed && !$chargesDue) {
-            $refusal = self::refused(self::REASON_DISCOUNT_NOT_ADDITIVE, self::blockedDetail($charges->blocked), self::DIRECTION_NONE);
+            $refusal = self::refused(self::REASON_DISCOUNT_NOT_ADDITIVE, self::blockedDiscounts($charges->blocked), self::DIRECTION_NONE);
             $refusal->blocked_discounts = $charges->blocked;
 
             return $refusal;
@@ -322,7 +322,7 @@ final class IncrementalCorrection
             try {
                 $language = DocumentHelper::creditLanguageTag(correctsId: $sourceDocumentId);
             } catch (Throwable $e) {
-                return self::refused('issuer_refused', $e->getMessage(), self::DIRECTION_NEGATIVE);
+                return self::refused(VoidAndReplace::REASON_ISSUER_REFUSED, DocumentWords::said($e), self::DIRECTION_NEGATIVE);
             }
 
             // A credit is made out to whoever the document it corrects was, as
@@ -333,7 +333,7 @@ final class IncrementalCorrection
             try {
                 $buyer = VoidAndReplace::buyerOf(DocumentHelper::getById($sourceDocumentId));
             } catch (RuntimeException $e) {
-                return self::refused(VoidAndReplace::REASON_BUYER_UNAVAILABLE, $e->getMessage(), self::DIRECTION_NEGATIVE);
+                return self::refused(VoidAndReplace::REASON_BUYER_UNAVAILABLE, DocumentWords::said($e), self::DIRECTION_NEGATIVE);
             }
             // What the drift NEEDS, bounded by what the named document still has on that line.
             $pool = OrderItemLines::remainingForCredit(correctsId: $sourceDocumentId);
@@ -394,7 +394,7 @@ final class IncrementalCorrection
             if (!$mayIssue) {
                 return self::refused(
                     CorrectionStrategies::REASON_NO_PERMISSION,
-                    'orders.edit + documents.create',
+                    CorrectionStrategies::permissionsDetail('orders.edit', 'documents.create'),
                     self::DIRECTION_POSITIVE,
                 );
             }
@@ -433,7 +433,7 @@ final class IncrementalCorrection
         if ($charges->offset) {
             return self::refused(
                 self::REASON_ZERO_TOTAL,
-                implode(', ', $charges->labels['shipping']),
+                Text::sprintf('COM_ALFA_CORRECTION_DETAIL_SHIPPING', implode(', ', $charges->labels['shipping'])),
                 self::DIRECTION_NEGATIVE,
             );
         }
@@ -444,7 +444,7 @@ final class IncrementalCorrection
     /**
      * Issue the correction the operator previewed, and nothing else.
      *
-     * section 6: what is committed is the exact result that was shown. The preview
+     * What is committed is the exact result that was shown. The preview
      * and the confirmation are two requests, and the order may change between
      * them. So the proposal is derived again here, the one way it is ever
      * derived, and issued only when its fingerprint is the one the confirmed
@@ -495,6 +495,27 @@ final class IncrementalCorrection
     private static function drifted(array $byKind): bool
     {
         return $byKind['shipping'] !== [] || $byKind['fees'] !== [];
+    }
+
+    /**
+     * Why a correction was not issued, in the operator's words: the sentence the correction modal's Issue shows (inside
+     * COM_ALFA_CORRECTION_UNAVAILABLE) and the REST API answers: the reason's sentence and, after it, the detail the
+     * modal shows under it. A credit unavailable on the order names the notes not yet recorded inside its sentence, and
+     * what the issuer refused is said in the issuer's sentence alone.
+     *
+     * @param object $proposal A proposal that is not available ({@see self::propose()}).
+     *
+     * @since   3.0.0
+     */
+    public static function refusalSentence(object $proposal): string
+    {
+        return match (true) {
+            $proposal->reason === CorrectionStrategies::REASON_CREDIT_UNAVAILABLE
+                => Text::sprintf('COM_ALFA_CREDIT_UNAVAILABLE_UNRECORDED', $proposal->detail),
+            $proposal->reason === VoidAndReplace::REASON_ISSUER_REFUSED && $proposal->detail !== '' => $proposal->detail,
+            default => Text::_('COM_ALFA_CORRECTION_REASON_' . strtoupper($proposal->reason))
+                . ($proposal->detail === '' ? '' : ' ' . StaffWords::alone($proposal->detail)),
+        };
     }
 
     /**
@@ -675,7 +696,7 @@ final class IncrementalCorrection
 
             return $refusal(
                 self::REASON_SALES_TYPE_AMBIGUOUS,
-                Text::sprintf('COM_ALFA_CORRECTION_DETAIL_ORDER_DOCUMENTS', $orderId, implode('; ', $named)),
+                Text::sprintf('COM_ALFA_CORRECTION_DETAIL_ORDER_DOCUMENTS', $orderId, StaffWords::items($named)),
             );
         }
 
@@ -737,7 +758,7 @@ final class IncrementalCorrection
 
         // Named by the label the operator knows; the alias rides beside it.
         if ($seriesId <= 0) {
-            $refusal = self::refused(self::REASON_NO_SERIES, DocumentHelper::typeLabel($docType), $direction);
+            $refusal = self::refused(self::REASON_NO_SERIES, Text::sprintf('COM_ALFA_CORRECTION_DETAIL_TYPE', DocumentHelper::typeLabel($docType)), $direction);
             $refusal->doc_type = $docType;
 
             return $refusal;
@@ -746,7 +767,11 @@ final class IncrementalCorrection
         $missing = self::missingBuyer($docType, $buyer);
 
         if ($missing !== []) {
-            return self::refused(self::REASON_BUYER_INSUFFICIENT, implode(', ', $missing), $direction);
+            return self::refused(
+                self::REASON_BUYER_INSUFFICIENT,
+                StaffWords::of('COM_ALFA_CORRECTION_DETAIL_MISSING', DocumentWords::buyerFields($missing)),
+                $direction,
+            );
         }
 
         // The buyer is part of the draft, so the preview shows it and the
@@ -795,8 +820,8 @@ final class IncrementalCorrection
 
         return (object) [
             'available' => $preview->valid,
-            'reason' => $preview->valid ? '' : 'issuer_refused',
-            'detail' => $preview->reason,
+            'reason' => $preview->valid ? '' : VoidAndReplace::REASON_ISSUER_REFUSED,
+            'detail' => DocumentWords::previewed($preview),
             'direction' => $direction,
             'draft' => $draft,
             'preview' => $preview,
@@ -895,18 +920,17 @@ final class IncrementalCorrection
     }
 
     /**
-     * The blocked discounts, named with their cause, for a refusal's detail.
+     * The blocked discounts, each named with its cause: a refusal's detail, and what the correction modal lists under a
+     * proposal that leaves them out.
      *
      * @param object[] $blocked OrderChargeLines::chargeDrift()->blocked.
      *
-     * @return string "SAVE10 (goods_credited), WELCOME (tax_changed)"
-     *
-     * @since   2.0.0
+     * @since   3.0.0
      */
-    private static function blockedDetail(array $blocked): string
+    public static function blockedDiscounts(array $blocked): string
     {
-        return implode(', ', array_map(
-            static fn (object $discount): string => "{$discount->label} ({$discount->reason})",
+        return StaffWords::items(array_map(
+            static fn (object $discount): string => $discount->label . ' - ' . Text::_('COM_ALFA_CORRECTION_DISCOUNT_' . strtoupper($discount->reason)),
             $blocked,
         ));
     }

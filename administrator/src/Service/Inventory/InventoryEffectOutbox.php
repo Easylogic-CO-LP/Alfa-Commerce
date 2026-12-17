@@ -11,7 +11,9 @@ namespace Alfa\Component\Alfa\Administrator\Service\Inventory;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Background\BackgroundWork;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
@@ -26,7 +28,6 @@ use Alfa\Component\Alfa\Administrator\Service\Task\TaskAttention;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Joomla\CMS\Cache\CacheControllerFactoryInterface;
 use Joomla\CMS\Factory;
-use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\Database\ParameterType;
 use RuntimeException;
@@ -100,17 +101,17 @@ final class InventoryEffectOutbox
 
     /**
      * A claim older than this is assumed to belong to a process that died. A drain that meets one settles it as a failed
-     * try (2.2.1): its claim counted the try, and it is tried again under {@see self::MAX_ATTEMPTS} and the wait of its
+     * try: its claim counted the try, and it is tried again under {@see self::MAX_ATTEMPTS} and the wait of its
      * step, as any failure ({@see self::settleAbandoned()}).
      */
     public const STALE_CLAIM_SECONDS = DueRead::STALE_CLAIM_SECONDS;
 
     /**
      * How many times a failed movement is tried before it waits for staff, spaced as the task engine spaces the retries
-     * of a single (2.2.1): tried at once, then once after each wait of {@see Tasks::BACKOFF_SECONDS} (1 minute to
+     * of a single: tried at once, then once after each wait of {@see Tasks::BACKOFF_SECONDS} (1 minute to
      * 24 hours, about 33 hours in all), counted from its last failure. A movement at the cap is no longer claimed; its
-     * order's or document's notice says so. Apply outstanding stock movements in Tools tries every failed movement at
-     * once, and a new status of an order tries that order's own failed movement at once, whether it waits for its next
+     * order's or document's notice says so. Apply outstanding stock movements in Background tries every failed movement
+     * at once, and a new status of an order tries that order's own failed movement at once, whether it waits for its next
      * step or reached the cap; a document's failed movement waits for its step or for Apply. A refused movement is
      * not a failed one: an order's is tried again by a status that changes its stock claim, a document's only by its
      * own task's Run again.
@@ -190,7 +191,7 @@ final class InventoryEffectOutbox
         // outbox is measured with: Factory::getDate() keeps the time of its
         // first call for the whole process, so an obligation recorded late in
         // a task run, a console command or a queue would look older by the
-        // run's age (2.2.1).
+        // run's age.
         $db->setQuery(
             'INSERT IGNORE INTO ' . $db->quoteName('#__alfa_inventory_effect_outbox')
             . ' (' . $db->quoteName('source_type') . ', ' . $db->quoteName('source_id') . ', '
@@ -226,7 +227,7 @@ final class InventoryEffectOutbox
         // again, due at once with a full set of tries: the new fact is a new
         // question, so the status change that states it tries it in its own
         // drain and says what happened, whatever wait a failure had left the
-        // row on (2.2.1). A row still pending or claimed is left exactly as it
+        // row on. A row still pending or claimed is left exactly as it
         // is: it is already outstanding, and resetting its claim would hand the
         // same work to a second worker.
         $db->setQuery(
@@ -313,9 +314,9 @@ final class InventoryEffectOutbox
      * document's notice, so it is announced whichever drain met it. A refusal
      * a stock before-event listener threw on purpose (InventoryRefusedException)
      * is one too; 'refusedByListener' names its source ids, and its notice asks
-     * staff to decide rather than to resolve an order line (2.2.1). A document's
+     * staff to decide rather than to resolve an order line. A document's
      * such refusal is also written as a task of its order that waits for staff
-     * in Tools > Tasks, whose Run again tries the movement once the plugin allows
+     * in Background, whose Run again tries the movement once the plugin allows
      * it ({@see OrderDocumentStock}); not when staff's own Run again met it.
      *
      * A failed obligation is claimed again until it has been tried
@@ -325,7 +326,7 @@ final class InventoryEffectOutbox
      * than the stale window) is settled as a failed try first, and goes on as
      * one: tried again in this pass when the wait of its step has passed since
      * that try began, and named in 'exhausted', with its notice, when that try
-     * was the last the cap allows (2.2.1).
+     * was the last the cap allows.
      *
      * A fulfilment refused because other claims reserve the stock it needs is
      * settled 'failed' like every retryable failure. 'reservedFloor' carries
@@ -336,8 +337,7 @@ final class InventoryEffectOutbox
      * 'refusalNotices', 'reservedFloorNotices' and 'failureNotices' carry the same
      * reasons as notification parameters (language keys and their values, never a
      * sentence translated in the request's language), for the notices a caller
-     * raises; 'failureNotices' only for a failure that has its own words (a unit
-     * held or without stock records), the others keep the service's message.
+     * raises and the order's history ({@see InventoryWords::failure()}).
      *
      * @param int $limit How many to take in one pass.
      * @param int|null $staleSeconds Reclaim window for claims whose worker died.
@@ -385,7 +385,7 @@ final class InventoryEffectOutbox
 
         foreach (self::candidates($db, $limit, $staleSeconds, $onlySourceId, $onlySourceType) as $row) {
             // A claim whose worker stopped: its try failed without a verdict. Settled as a failed try, it is claimed
-            // below only when the cap and the wait allow, as any failed movement (2.2.1).
+            // below only when the cap and the wait allow, as any failed movement.
             if ((string) $row->status === self::STATUS_CLAIMED && !self::settleAbandoned($db, $row, $staleSeconds, $summary)) {
                 continue;
             }
@@ -428,19 +428,19 @@ final class InventoryEffectOutbox
                     id:      (int) $row->id,
                     token:   $token,
                     status:  $status,
-                    error:   $e->getMessage(),
+                    error:   ErrorText::of($e),
                     payload: (string) $row->payload,
                 );
                 $summary['failed']++;
-                $summary['errors'][(int) $row->source_id] = $e->getMessage();
+                $summary['errors'][(int) $row->source_id] = ErrorText::of($e);
 
                 if ($status === self::STATUS_REFUSED) {
-                    $reason = self::refusalReason(failure: $e);
-                    $notice = self::refusalNotice(failure: $e);
+                    $notice = InventoryWords::failure($e);
+                    $reason = InventoryWords::said($notice);
                     $byListener = InventoryRefusedException::in($e) !== null;
 
                     $summary['refused']++;
-                    $summary['refusals'][(int) $row->source_id] = $e->getMessage();
+                    $summary['refusals'][(int) $row->source_id] = ErrorText::of($e);
                     $summary['refusalReasons'][(int) $row->source_id] = $reason;
                     $summary['refusalNotices'][(int) $row->source_id] = $notice;
 
@@ -448,7 +448,7 @@ final class InventoryEffectOutbox
                         $summary['refusedByListener'][(int) $row->source_id] = true;
                     }
 
-                    // A listener's refusal is staff's to decide (an order's on the order, a document's in Tools > Tasks,
+                    // A listener's refusal is staff's to decide (an order's on the order, a document's in Background,
                     // where its task is run again); a line with no stock identity is resolved on the Inventory audit
                     // page.
                     self::announceRefusal(
@@ -479,8 +479,8 @@ final class InventoryEffectOutbox
                         documentMessage: 'COM_ALFA_NOTIFY_STOCK_DOCUMENT_RESERVED_MSG',
                         terminal:        false,
                     );
-                } elseif ($e instanceof InventoryIntegrityException) {
-                    $summary['failureNotices'][(int) $row->source_id] = $e->noticeText();
+                } else {
+                    $summary['failureNotices'][(int) $row->source_id] = InventoryWords::failure($e);
                 }
 
                 // The last try the cap allows: the movement waits for staff from now on, and its notice says so.
@@ -491,7 +491,7 @@ final class InventoryEffectOutbox
 
                     self::announceRefusal(
                         row:             $row,
-                        reason:          $summary['reservedFloorNotices'][(int) $row->source_id] ?? $summary['failureNotices'][(int) $row->source_id] ?? $e->getMessage(),
+                        reason:          $summary['reservedFloorNotices'][(int) $row->source_id] ?? $summary['failureNotices'][(int) $row->source_id],
                         orderMessage:    'COM_ALFA_NOTIFY_STOCK_ORDER_EXHAUSTED_MSG',
                         documentMessage: 'COM_ALFA_NOTIFY_STOCK_DOCUMENT_EXHAUSTED_MSG',
                         terminal:        false,
@@ -505,7 +505,7 @@ final class InventoryEffectOutbox
                 };
 
                 Log::add(
-                    entry:    'Inventory effect for ' . $row->source_type . ' #' . $row->source_id . $verdict . $e->getMessage(),
+                    entry:    'Inventory effect for ' . $row->source_type . ' #' . $row->source_id . $verdict . ErrorText::of($e),
                     priority: Log::ERROR,
                     category: 'com_alfa.inventory',
                 );
@@ -592,8 +592,8 @@ final class InventoryEffectOutbox
     }
 
     /**
-     * Settle a claim whose worker stopped before its verdict (a fatal error, a killed process) as a failed try
-     * (2.2.1). Its claim counted the try, so it becomes a failed movement like any other: tried again once the wait
+     * Settle a claim whose worker stopped before its verdict (a fatal error, a killed process) as a failed try.
+     * Its claim counted the try, so it becomes a failed movement like any other: tried again once the wait
      * of its step of the ladder has passed since that try began, and below {@see self::MAX_ATTEMPTS} only. Before,
      * it was claimed again every {@see self::STALE_CLAIM_SECONDS} with no limit. One that reaches the cap this way
      * waits for staff, and its order's or document's notice says so, as for a movement whose last try failed. The
@@ -717,7 +717,7 @@ final class InventoryEffectOutbox
     private static function classify(Throwable $failure): string
     {
         // A listener of a stock before-event that refused the movement on purpose: a retry meets the same answer, so
-        // staff decide (2.2.1).
+        // staff decide.
         if (InventoryRefusedException::in($failure) !== null) {
             return self::STATUS_REFUSED;
         }
@@ -740,127 +740,14 @@ final class InventoryEffectOutbox
     }
 
     /**
-     * A refusal as the operator reads it: one translated sentence per order line
-     * the inventory service refused, by the line's reason. A line whose
-     * combination is gone, a line whose product is gone, and a line on an
-     * identity that can no longer be sold or reserved each read differently. A
-     * refusal that names no order line keeps the service's own message.
-     *
-     * The administrator strings are loaded here because a drain runs from any
-     * request that moves an order, a storefront payment callback included.
-     *
-     * @param Throwable $failure The refusal.
-     *
-     *
-     * @since  2.0.0
-     */
-    private static function refusalReason(Throwable $failure): string
-    {
-        $listener = InventoryRefusedException::in($failure);
-
-        if ($listener !== null) {
-            return $listener->sentence();
-        }
-
-        if (!$failure instanceof InventoryLineUnresolvedException || $failure->lines === []) {
-            return $failure->getMessage();
-        }
-
-        try {
-            Factory::getApplication()->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
-        } catch (Throwable $e) {
-            Log::add(
-                entry:    'Stock-effect refusal: the administrator strings could not be loaded: ' . $e->getMessage(),
-                priority: Log::WARNING,
-                category: 'com_alfa.inventory',
-            );
-        }
-
-        $sentences = [];
-
-        foreach ($failure->lines as $line) {
-            $lineId = (int) ($line['line_id'] ?? 0);
-            $itemId = (int) ($line['item_id'] ?? 0);
-            $combinationId = (int) ($line['combination_id'] ?? 0);
-
-            if (InventoryLineUnresolvedException::lineReason(line: $line) === InventoryLineUnresolvedException::REASON_NOT_CURRENT) {
-                $sentences[] = Text::sprintf(
-                    'COM_ALFA_INVENTORY_LINE_NOT_SELLABLE',
-                    $lineId,
-                    $combinationId > 0
-                        ? Text::sprintf('COM_ALFA_INVENTORY_LINE_UNIT_COMBINATION', $combinationId, $itemId)
-                        : Text::sprintf('COM_ALFA_INVENTORY_LINE_UNIT_ITEM', $itemId),
-                );
-
-                continue;
-            }
-
-            $sentences[] = $combinationId > 0
-                ? Text::sprintf('COM_ALFA_INVENTORY_LINE_UNRESOLVED', $lineId, $combinationId)
-                : Text::sprintf('COM_ALFA_INVENTORY_LINE_UNRESOLVED_PARENT', $lineId, $itemId);
-        }
-
-        return implode(' ', $sentences);
-    }
-
-    /**
-     * The same refusal as a notification's parameter: for an order line refusal,
-     * each line's sentence as a language key and its values, joined, so every reader
-     * and the notice's snapshot say it in one language ({@see self::refusalReason()},
-     * whose sentences these are); else the service's own message, as written.
-     *
-     * @param Throwable $failure The refusal.
-     *
-     * @since  2.1.4
-     */
-    private static function refusalNotice(Throwable $failure): mixed
-    {
-        $listener = InventoryRefusedException::in($failure);
-
-        if ($listener !== null) {
-            return $listener->sentence();
-        }
-
-        if (!$failure instanceof InventoryLineUnresolvedException || $failure->lines === []) {
-            return $failure->getMessage();
-        }
-
-        $sentences = [];
-
-        foreach ($failure->lines as $line) {
-            $lineId = (int) ($line['line_id'] ?? 0);
-            $itemId = (int) ($line['item_id'] ?? 0);
-            $combinationId = (int) ($line['combination_id'] ?? 0);
-
-            if (InventoryLineUnresolvedException::lineReason(line: $line) === InventoryLineUnresolvedException::REASON_NOT_CURRENT) {
-                $sentences[] = NotificationText::key(
-                    'COM_ALFA_INVENTORY_LINE_NOT_SELLABLE',
-                    $lineId,
-                    $combinationId > 0
-                        ? NotificationText::key('COM_ALFA_INVENTORY_LINE_UNIT_COMBINATION', $combinationId, $itemId)
-                        : NotificationText::key('COM_ALFA_INVENTORY_LINE_UNIT_ITEM', $itemId),
-                );
-
-                continue;
-            }
-
-            $sentences[] = $combinationId > 0
-                ? NotificationText::key('COM_ALFA_INVENTORY_LINE_UNRESOLVED', $lineId, $combinationId)
-                : NotificationText::key('COM_ALFA_INVENTORY_LINE_UNRESOLVED_PARENT', $lineId, $itemId);
-        }
-
-        return NotificationText::join(items: $sentences, separator: ' ');
-    }
-
-    /**
      * A document's movement a stock plugin refused waits for staff as a task of its order: written once, it fails at
-     * its first run with the plugin's words, and stands in Tools > Tasks, where Run again tries the movement
+     * its first run with the plugin's words, and stands in Background, where Run again tries the movement
      * ({@see OrderDocumentStock}). One task stands per document: while one waits (failed or held) the refusal is told
      * to it, its failure line becoming the new words ({@see Tasks::failedAgain()}); while one is still to run, it reads
      * the refusal then. A Run again in flight has read the refusal already and drains the movement itself
      * ({@see self::retryRefusedDocument()}): a drain that claimed the movement between that run's two statements
      * meets the refusal instead, and the run ends with nothing claimed, so the refusal is written as a task of its own,
-     * as when none stands (2.2.1). Advisory, as the notice: a task that cannot be written or told never changes the
+     * as when none stands. Advisory, as the notice: a task that cannot be written or told never changes the
      * verdict, unless its failure ended (or may have ended) the caller's transaction.
      *
      * @param object $row The obligation, as the drain read it.
@@ -899,7 +786,7 @@ final class InventoryEffectOutbox
             $rerunInFlight = $standing !== null && (string) $standing->state === Tasks::STATE_RUNNING && isset($standingPayload['rerun_of']);
 
             if ($standing === null || $rerunInFlight) {
-                Tasks::single(handler: $handler, subjectType: $subjectType, subjectId: $orderId, payload: ['document' => $documentId]);
+                BackgroundWork::core()->task($handler)->about($subjectType, $orderId)->with(['document' => $documentId])->enqueue();
             } elseif (\in_array((string) $standing->state, [Tasks::STATE_FAILED, Tasks::STATE_HELD], true)) {
                 Tasks::failedAgain(id: (int) $standing->id, error: OrderDocumentStock::refusalError(documentId: $documentId, refusal: $reason), trigger: 'request');
             }
@@ -910,7 +797,7 @@ final class InventoryEffectOutbox
 
             Log::add(
                 entry:    'The task for document #' . $documentId . "'s refused stock movement could not be written: "
-                          . $e->getMessage(),
+                          . ErrorText::of($e),
                 priority: Log::WARNING,
                 category: 'com_alfa.inventory',
             );
@@ -964,15 +851,15 @@ final class InventoryEffectOutbox
      *
      * @param object $row The outbox row.
      * @param mixed $reason The refusal as a notification parameter: language keys and
-     *                      their values ({@see self::refusalNotice()}), or the service's
-     *                      message as written; the screens escape it where they render it.
+     *                      their values, or words as written
+     *                      ({@see InventoryWords::failure()}); the screens escape it where they render it.
      * @param string $orderMessage Language key of an order's notice text; it takes one
      *                             value, the reason.
      * @param string $documentMessage Language key of a document's notice text; it takes
      *                                one value, the reason.
      * @param bool $terminal Whether a retry cannot apply the obligation.
      * @param int $decideOnOrder The order on which staff decide a stock plugin's refusal; 0 for none. A document's
-     *                           such refusal is decided in Tools > Tasks, where its task is run again.
+     *                           such refusal is decided in Background, where its task is run again.
      *
      *
      * @since  2.0.0
@@ -1025,7 +912,7 @@ final class InventoryEffectOutbox
 
             Log::add(
                 entry:    'Stock-effect refusal notice for ' . $row->source_type . ' #' . $row->source_id
-                          . ' could not be raised: ' . $e->getMessage(),
+                          . ' could not be raised: ' . ErrorText::of($e),
                 priority: Log::WARNING,
                 category: 'com_alfa.inventory',
             );
@@ -1163,8 +1050,7 @@ final class InventoryEffectOutbox
      *
      * @return array What the reconciliation reports.
      *
-     * @throws RuntimeException When a line would wait for stock with no reservation;
-     *                          its message is the operator's sentence.
+     * @throws InventoryClaimUnheldException When a line would wait for stock with no reservation.
      * @throws Throwable Whatever the reconciliation throws.
      *
      * @since  2.0.0
@@ -1191,7 +1077,7 @@ final class InventoryEffectOutbox
                 );
 
                 if ($unheld !== null) {
-                    throw new RuntimeException(message: $unheld);
+                    throw new InventoryClaimUnheldException(why: $unheld);
                 }
             }
 
@@ -1252,15 +1138,15 @@ final class InventoryEffectOutbox
      *
      * A movement a STOCK PLUGIN REFUSED is staff's to decide on the order itself (a new
      * status queues it again once the plugin allows it), so its notice links to the
-     * order, for the users who may edit orders (2.2.1). A document's movement so
-     * refused waits as a task in Tools > Tasks, whose Run again tries it, so its
+     * order, for the users who may edit orders. A document's movement so
+     * refused waits as a task in Background, whose Run again tries it, so its
      * notice links there, for the users who may open Tools.
      *
      * @param NotificationText|string $message The message: a key and its parameters (core), or literal text.
      * @param bool $refused Whether the movement was refused and waits for an order
      *                      line to be resolved.
      * @param int $decideOnOrder The order on which staff decide a plugin's refusal; 0 for none.
-     * @param bool $runAgainInTasks Whether staff decide a plugin's refusal of a document's movement in Tools > Tasks.
+     * @param bool $runAgainInTasks Whether staff decide a plugin's refusal of a document's movement in Background.
      *
      * @return array Options for NotificationHelper::push().
      *
@@ -1277,7 +1163,7 @@ final class InventoryEffectOutbox
                 $decideOnOrder > 0 => 'index.php?option=com_alfa&task=order.edit&id=' . $decideOnOrder,
                 $runAgainInTasks => TaskAttention::URL,
                 $refused => 'index.php?option=com_alfa&view=inventoryaudit',
-                default => 'index.php?option=com_alfa&view=tools#dbsync',
+                default => 'index.php?option=com_alfa&view=tasks',
             },
             'view' => ['action' => 'alfa.tools', 'asset' => 'com_alfa'],
             'link' => match (true) {
@@ -1293,7 +1179,7 @@ final class InventoryEffectOutbox
      * Whether an order still owes a stock movement for its claim: its obligation pending, failed or claimed, the rows
      * a drain may yet apply (a refused one waits for the operator, an applied one is done). One read through
      * idx_source, inside the caller's transaction: what a status change reads to decide whether its stock single has
-     * work (2.2.0).
+     * work.
      *
      * @param int $orderId The order.
      *
@@ -1338,7 +1224,7 @@ final class InventoryEffectOutbox
 
     /**
      * How many obligations the shop still owes: every one not applied and not refused, a failed one waiting for its
-     * next try of the ladder or for staff included (2.2.1). What staff are told is owed; outstandingCount() is what a
+     * next try of the ladder or for staff included. What staff are told is owed; outstandingCount() is what a
      * drain would take now.
      *
      * @since  2.2.1
@@ -1441,7 +1327,7 @@ final class InventoryEffectOutbox
      * The uncached check behind {@see self::syncNotice()}.
      *
      * Warnings whose movement is no longer owed are retired first. A movement still
-     * owed gets the stock.effects.drain job (2.2.0), unless the caller is that job.
+     * owed gets the stock.effects.drain job, unless the caller is that job.
      * Then one notice states how many owed movements nothing is currently warning
      * about; a movement whose order or document already shows its own notice is not
      * counted twice.
@@ -1489,7 +1375,7 @@ final class InventoryEffectOutbox
                     + self::noticeOptions(NotificationText::of('COM_ALFA_NOTIFY_STOCK_STRANDED_MSG', $unannounced)),
             );
         } catch (Throwable $e) {
-            Log::add('Stock-effect notice check failed: ' . $e->getMessage(), Log::WARNING, 'com_alfa.inventory');
+            Log::add('Stock-effect notice check failed: ' . ErrorText::of($e), Log::WARNING, 'com_alfa.inventory');
         }
 
         return true;
@@ -1583,8 +1469,7 @@ final class InventoryEffectOutbox
      * {@see self::claim()} puts it inside its conditional UPDATE: that one
      * statement is the concurrency guard. A claim whose worker stopped is not
      * claimable as it stands: the drain settles it as a failed try first
-     * ({@see self::settleAbandoned()}), so the cap and the wait hold for it too
-     * (2.2.1).
+     * ({@see self::settleAbandoned()}), so the cap and the wait hold for it too.
      *
      * @param object $db Database driver.
      *
@@ -1623,7 +1508,7 @@ final class InventoryEffectOutbox
     }
 
     /**
-     * Staff asked for the owed stock movements to be applied (Tools > Database Sync): every failed one is tried now,
+     * Staff asked for the owed stock movements to be applied (Background): every failed one is tried now,
      * whether it waits for its next step of the ladder or reached the cap, each with a full set of tries again.
      *
      * @return int How many were opened again.
@@ -1637,8 +1522,8 @@ final class InventoryEffectOutbox
 
     /**
      * A new status of the order: its own failed stock claim is tried now, whether it waits for its next step of the
-     * ladder or reached the cap, with a full set of tries again, as {@see self::reopenFailed()} does for every one
-     * (2.2.1). A change that keeps the order's claim re-states nothing ({@see self::enqueue()}), so without this its
+     * ladder or reached the cap, with a full set of tries again, as {@see self::reopenFailed()} does for every one.
+     * A change that keeps the order's claim re-states nothing ({@see self::enqueue()}), so without this its
      * drain would claim nothing until the row's wait had passed. A row pending or claimed is left as it is: it is
      * already outstanding, or its worker holds it.
      *

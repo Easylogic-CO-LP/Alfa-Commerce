@@ -37,8 +37,10 @@ if (!isset($payment, $remainder)) {
 
 // The action page is a real page, so the component's assets load normally.
 // AlfaAction (com_alfa.action-page) is already on every action page.
-Factory::getApplication()->getDocument()->getWebAssetManager()
-    ->useScript('com_alfa.credit-refund-partial');
+// com_alfa's asset registry, read here too: a page of another component, or a raw AJAX render, has not read it.
+$assets = Factory::getApplication()->getDocument()->getWebAssetManager();
+$assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+$assets->useScript('com_alfa.credit-refund-partial');
 
 $scale = $remainder->getCurrency()->getDecimalPlaces();
 
@@ -51,20 +53,20 @@ $maxAttr = number_format($remainder->getAmount(), $scale, '.', '');
 $minorUnit = $scale > 0 ? '0.' . str_repeat('0', $scale - 1) . '1' : '1';
 ?>
 
-<div class="alfa-credit-refund-partial" data-credit-refund>
+<div class="credit-refund-partial" data-credit-refund>
 
     <p class="mb-3">
         <?php echo Text::sprintf('COM_ALFA_CREDIT_REFUND_PARTIAL_INTRO', $remainder->format()); ?>
     </p>
 
     <div class="mb-3">
-        <label class="form-label" for="alfa-credit-refund-amount">
+        <label class="form-label" for="credit-refund-amount">
             <?php echo Text::_('COM_ALFA_CREDIT_REFUND_AMOUNT'); ?>
         </label>
 
         <input type="number"
                class="form-control"
-               id="alfa-credit-refund-amount"
+               id="credit-refund-amount"
                name="amount"
                required
                step="<?php echo htmlspecialchars($minorUnit, ENT_QUOTES, 'UTF-8'); ?>"

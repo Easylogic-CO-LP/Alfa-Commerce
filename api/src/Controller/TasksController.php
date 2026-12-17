@@ -12,6 +12,8 @@ namespace Alfa\Component\Alfa\Api\Controller;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
+use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskAccess;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskDocument;
@@ -24,15 +26,24 @@ use Joomla\CMS\MVC\Controller\ApiController;
 use Joomla\CMS\MVC\Controller\Exception\ResourceNotFound;
 use Joomla\CMS\MVC\Controller\Exception\Save;
 use Joomla\CMS\User\User;
+use Throwable;
 
 /**
- * The Tasks controller: what a save left to the shop's background work, and that work (design 2.9).
+ * The Tasks controller: what a save left to the shop's background work, and that work.
  *
  * GET v1/alfa/tasks/{id} answers a task to its creator, and to anyone with the permission of its work (Tools for a
  * job, the orders view for an order's single); to anyone else, and for a task that is gone, 404, so a task's existence
  * is never revealed. GET v1/alfa/tasks lists every task for Tools, filtered by filter[state], filter[type] and
  * filter[owner]. POST v1/alfa/tasks/{id}/process works that job for up to 2 seconds (Tools only): 200 with the task
  * when it is no longer waiting, else 202 Accepted with Location and Retry-After.
+ *
+ * The Background screen's actions, each by TaskStaff::act() as the screen's buttons, for Tools: POST .../resend and
+ * .../run-again (a failed or held single sent or run again for what it has not done: 201 with the new task),
+ * .../resolve {"reason"}, .../retry (a failed job back in the queue) and .../cancel {"reason"} (an extension's job):
+ * 200 with the task; meta.message is what the screen says. A refusal is the screen's sentence: 409 when the task is
+ * no longer in a state the action takes or its work does not offer it, 422 at /reason when the reason is missing.
+ * DELETE v1/alfa/tasks/{id} is the list's Delete: a finished entry (done, resolved or cancelled) goes, 204; any other
+ * is kept, 409.
  *
  * @since  2.2.0
  */
@@ -48,18 +59,17 @@ class TasksController extends ApiController
     public const RETRY_AFTER_SECONDS = 5;
 
     /**
-     * The most tasks one page of the list holds.
+     * The code of each of TaskStaff's refusals, as an answer's error names it.
      *
-     * @since  2.2.0
+     * @since  3.0.0
      */
-    private const PAGE_MAX = 100;
-
-    /**
-     * The tasks a page holds when the caller names no page[limit].
-     *
-     * @since  2.2.0
-     */
-    private const PAGE_DEFAULT = 20;
+    private const REFUSAL_CODES = [
+        TaskStaff::REFUSED_GONE => 'not_failed_or_held',
+        TaskStaff::REFUSED_NOT_OFFERED => 'not_offered',
+        TaskStaff::REFUSED_NO_REASON => 'reason_required',
+        TaskStaff::REFUSED_ACTIVE => 'job_active',
+        TaskStaff::REFUSED_NOT_CANCELLABLE => 'not_cancellable',
+    ];
 
     /**
      * The content type of the item.
@@ -97,12 +107,11 @@ class TasksController extends ApiController
             }
         }
 
-        // Joomla's displayList() reads page[limit] and page[offset] from the input and sets them as given, so the capped
-        // values are written there: an absent, non-numeric or lower limit is the default, a higher one the most.
-        $page = $this->input->get('page', [], 'array');
-        $limit = is_numeric($page['limit'] ?? null) ? (int) $page['limit'] : self::PAGE_DEFAULT;
-        $offset = is_numeric($page['offset'] ?? null) ? max(0, (int) $page['offset']) : 0;
-        $this->input->set('page', ['limit' => $limit < 1 ? self::PAGE_DEFAULT : min(self::PAGE_MAX, $limit), 'offset' => $offset]);
+        $this->boundListPage();
+
+        // The list's model, chosen here and never by the caller (the guards clear any ?model=): the documents' list,
+        // not the Background screen's, which reads the same rows for staff.
+        $this->input->set('model', 'taskdocuments');
 
         return parent::displayList();
     }
@@ -150,11 +159,7 @@ class TasksController extends ApiController
     {
         // On a POST the router puts the route's variables in the post bag, as for the order verbs.
         $id = RequestScalar::int($this->input->post, 'id', 0);
-        $row = $this->readable(id: $id);
-
-        if (!TaskAccess::canUseTools(user: $this->identity())) {
-            throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
-        }
+        $row = $this->toolsOn(id: $id);
 
         if ($row['type'] !== Tasks::TYPE_JOB) {
             throw new Save('Only a job can be processed; a single runs after the save that wrote it.', 409);
@@ -168,30 +173,228 @@ class TasksController extends ApiController
         }
 
         if (self::waiting(state: (string) $row['state'])) {
-            // Location before the status: PHP answers 302 for a Location sent while the status is not 201 or 3xx, and
-            // the status sent after it puts 202 back (the headers go out in the order they were set).
-            $this->app->setHeader('Location', TaskDocument::path(id: $id), true);
-            $this->app->setHeader('Retry-After', (string) self::RETRY_AFTER_SECONDS, true);
-            $this->app->setHeader('status', '202', true);
+            $this->acceptedFor(job: $id, retryAfter: self::RETRY_AFTER_SECONDS);
         }
 
         return $this->displayItem($id);
     }
 
     /**
-     * The checks a task's tasks make before the controller runs: the list is Tools'; one task's checks are its own.
+     * The Background screen's Resend: a failed or held e-mail sent again to the recipients not recorded as sent.
      *
-     * @param string $task The task about to run.
+     * POST v1/alfa/tasks/{id}/resend, no body. 201 with the new task, Location naming it.
      *
-     * @throws NotAllowed When the list is asked by a caller who may not use Tools.
+     * @return static
      *
-     * @since  2.2.0
+     * @since  3.0.0
      */
-    protected function assertAuthorisedForTask(string $task): void
+    public function resend()
     {
-        if ($task === 'displayList' && !TaskAccess::canUseTools(user: $this->identity())) {
+        return $this->staffAction(action: 'resend', reasoned: false);
+    }
+
+    /**
+     * The Background screen's Run again: a failed or held single run again for the parts not recorded as completed.
+     *
+     * POST v1/alfa/tasks/{id}/run-again, no body. 201 with the new task, Location naming it.
+     *
+     * @return static
+     *
+     * @since  3.0.0
+     */
+    public function runAgain()
+    {
+        return $this->staffAction(action: 'runAgain', reasoned: false);
+    }
+
+    /**
+     * The Background screen's Mark resolved: a failed or held single, or a failed job, closed with no action.
+     *
+     * POST v1/alfa/tasks/{id}/resolve {"reason": "Sent by hand"}. 200 with the task.
+     *
+     * @return static
+     *
+     * @since  3.0.0
+     */
+    public function resolve()
+    {
+        return $this->staffAction(action: 'resolve', reasoned: true);
+    }
+
+    /**
+     * The Background screen's Retry: a failed job back in the queue, its failures reset.
+     *
+     * POST v1/alfa/tasks/{id}/retry, no body. 200 with the job.
+     *
+     * @return static
+     *
+     * @since  3.0.0
+     */
+    public function retry()
+    {
+        return $this->staffAction(action: 'retry', reasoned: false);
+    }
+
+    /**
+     * The Background screen's Cancel: an extension's job that waits or runs stopped, a waiting one at once, a running
+     * one once its step has ended. Core's own work is never cancelled.
+     *
+     * POST v1/alfa/tasks/{id}/cancel {"reason": "Started by mistake"}. 200 with the job. No reason: 422 at /reason. Work
+     * that cannot be cancelled now (finished, core's own, a task that runs, being started): 409 not_cancellable with
+     * the sentence the screen shows (WorkCancel::refusal()).
+     *
+     * @return static
+     *
+     * @since  3.0.0
+     */
+    public function cancel()
+    {
+        return $this->staffAction(action: 'cancel', reasoned: true);
+    }
+
+    /**
+     * The Background list's Delete: a finished entry (done, resolved or cancelled) goes, by TaskStaff::deleteFinished()
+     * as the list deletes the rows checked. 204; an entry that is not finished is kept, 409 with the list's sentence.
+     *
+     * DELETE v1/alfa/tasks/{id}
+     *
+     * @param int|null $id Not used: the route's id.
+     *
+     * @return static
+     *
+     * @throws ResourceNotFound When there is no such task, or the caller may not read it.
+     * @throws NotAllowed When the caller may read it but may not use Tools.
+     * @throws Save When it could not be deleted (500), logged.
+     *
+     * @since  3.0.0
+     */
+    public function delete($id = null)
+    {
+        $id = $this->routeId('id');
+        $this->toolsOn(id: $id);
+
+        try {
+            $result = TaskStaff::deleteFinished(ids: [$id]);
+        } catch (Throwable $e) {
+            // Logged by deleteFinished().
+            throw new Save(Text::_('COM_ALFA_TASKS_ACTION_ERROR'), 500, $e);
+        }
+
+        if ($result['deleted'] !== 1) {
+            return $this->refuse([new Refusal(code: 'not_finished', sentence: Text::plural('COM_ALFA_TASKS_DELETE_KEPT', 1), status: Refusal::CONFLICT)]);
+        }
+
+        $this->app->setHeader('status', '204', true);
+
+        return $this;
+    }
+
+    /**
+     * What each task asks: the list is Tools', asked before it runs; one task, its processing and the screen's actions
+     * are decided by the task's record (its creator, or the permission of its work), then processing and the actions
+     * ask Tools too, so a task the caller may not read answers 404 whatever else the caller holds.
+     *
+     * @param string $task The task.
+     *
+     * @since  3.0.0
+     */
+    public function taskAccess(string $task): ?ApiTaskAccess
+    {
+        return match ($task) {
+            'displayList' => ApiTaskAccess::asks(TaskAccess::TOOLS_PERMISSION),
+            'displayItem' => ApiTaskAccess::perRecord(),
+            'process', 'resend', 'runAgain', 'resolve', 'retry', 'cancel', 'delete' => ApiTaskAccess::perRecord(TaskAccess::TOOLS_PERMISSION),
+            default => null,
+        };
+    }
+
+    /**
+     * One of the Background screen's actions on the route's task, by TaskStaff::act(): 200 with the task, or 201 with
+     * the new one a resend or a run again made (Location naming it); meta.message is what the screen says. A refusal
+     * answers the screen's sentence, 422 at /reason for a missing reason, 409 otherwise; an unexpected error, logged by
+     * act(), 500 with the screen's sentence.
+     *
+     * @param string $action The action, as TaskStaff::act() takes it.
+     * @param bool $reasoned Whether the action takes {"reason"}.
+     *
+     * @return static
+     *
+     * @throws ResourceNotFound When there is no such task, or the caller may not read it.
+     * @throws NotAllowed When the caller may read it but may not use Tools.
+     * @throws Save When a reasoned action's body is not a JSON object (422), or the action failed (500), logged.
+     *
+     * @since  3.0.0
+     */
+    private function staffAction(string $action, bool $reasoned)
+    {
+        $id = $this->routeId('id');
+        $this->toolsOn(id: $id);
+        $reason = '';
+        $warnings = [];
+
+        if ($reasoned) {
+            $body = $this->bodyObject('{"reason": "Sent by hand"}');
+            $warnings = $this->unknownKeys($body, ['reason'], 'the body');
+
+            if (\array_key_exists('reason', $body) && !\is_string($body['reason'])) {
+                return $this->refuse([new Refusal(code: 'reason_not_text', sentence: 'reason must be a text.', pointer: '/reason')]);
+            }
+
+            $reason = (string) ($body['reason'] ?? '');
+        }
+
+        try {
+            $acted = TaskStaff::act(action: $action, id: $id, userId: (int) $this->identity()->id, reason: $reason);
+        } catch (Throwable $e) {
+            if (!TaskStaff::isRefusal(e: $e)) {
+                throw new Save(Text::_('COM_ALFA_TASKS_ACTION_ERROR'), 500, $e);
+            }
+
+            $noReason = $e->getCode() === TaskStaff::REFUSED_NO_REASON;
+
+            return $this->refuse([new Refusal(
+                code: self::REFUSAL_CODES[$e->getCode()] ?? 'refused',
+                sentence: Text::_($e->getMessage()),
+                pointer: $noReason ? '/reason' : '',
+                status: $noReason ? Refusal::INVALID : Refusal::CONFLICT,
+            )]);
+        }
+
+        $document = $this->app->getDocument();
+        $document->addMeta('message', $acted['text']);
+
+        if ($warnings !== []) {
+            $document->addMeta('warnings', $warnings);
+        }
+
+        if ($acted['task'] !== $id) {
+            $this->acceptedFor(job: $acted['task'], status: 201);
+        }
+
+        return $this->displayItem($acted['task']);
+    }
+
+    /**
+     * The task's row read as its record allows, then Tools, as processing and the screen's actions ask.
+     *
+     * @param int $id The task.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws ResourceNotFound When there is no such task, or the caller may not read it.
+     * @throws NotAllowed When the caller may read it but may not use Tools.
+     *
+     * @since  3.0.0
+     */
+    private function toolsOn(int $id): array
+    {
+        $row = $this->readable(id: $id);
+
+        if (!TaskAccess::canUseTools(user: $this->identity())) {
             throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
         }
+
+        return $row;
     }
 
     /**

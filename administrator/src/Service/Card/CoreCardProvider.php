@@ -12,32 +12,37 @@ namespace Alfa\Component\Alfa\Administrator\Service\Card;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Card\AttentionStrip;
+use Alfa\Component\Alfa\Administrator\Card\AttentionTile;
 use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
 use Alfa\Component\Alfa\Administrator\Event\Card\CollectCardsEvent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ChartHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
-use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
-use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\StockAuditStore;
+use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationStore;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAudit;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceAuditStore;
+use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardFiguresStore;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardPeriod;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardStatsService;
 use Alfa\Component\Alfa\Administrator\Service\Stats\StatsCards;
+use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
 use Alfa\Component\Alfa\Administrator\Service\Task\RunnerHealth;
-use Alfa\Component\Alfa\Administrator\Service\Task\TaskDocument;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskStaff;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
-use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Router\Route;
 use Joomla\Database\DatabaseInterface;
-use Joomla\Database\ParameterType;
 use Throwable;
 
 /**
@@ -78,7 +83,7 @@ final class CoreCardProvider
     public const OWNER_NAME = 'com_alfa';
 
     /**
-     * Core's contributor identity, group.element (2.2.0): the reserved owner, never booted as a plugin.
+     * Core's contributor identity, group.element: the reserved owner, never booted as a plugin.
      *
      * @since  2.2.0
      */
@@ -91,20 +96,43 @@ final class CoreCardProvider
     private const LATEST_ROWS = 5;
 
     /**
-     * The most jobs the background-work card lists while they run or wait (NEW-7).
+     * The most jobs the background-work card lists while they run or wait.
      *
      * @since  2.2.0
      */
     private const ACTIVE_JOBS = 5;
 
     /**
-     * @var string The background-work card's title, on the Dashboard and in its refresh by the staff kick (entry 27).
+     * Core's tiles of the attention strip by id, with their places: the money the shop holds or gave away first, then
+     * the money in play, then the rest, a hundred apart so a plugin's tile takes a place before, between or after them
+     * by its own number ({@see AttentionTile::ordering()}).
+     *
+     * @var array<string, int>
+     *
+     * @since  3.0.0
+     */
+    public const TILES = [
+        'unfulfilled' => 100,
+        'promo' => 200,
+        'unpaid' => 300,
+        'gateway' => 400,
+        'failed' => 500,
+        'refunds' => 600,
+        'reconciliation' => 700,
+        'bestseller' => 800,
+        'outofstock' => 900,
+        'prices' => 1000,
+        'stock' => 1100,
+    ];
+
+    /**
+     * @var string The background-work card's title, on the Dashboard and in its refresh by the staff kick.
      * @since  2.2.0
      */
     public const BACKGROUND_TITLE = 'COM_ALFA_DASHCARD_RUNNER_HEALTH';
 
     /**
-     * @var string The background-work card's layout, on the Dashboard and in its refresh by the staff kick (entry 27).
+     * @var string The background-work card's layout, on the Dashboard and in its refresh by the staff kick.
      * @since  2.2.0
      */
     public const BACKGROUND_LAYOUT = 'card.health';
@@ -120,6 +148,12 @@ final class CoreCardProvider
      * @since  2.0.0
      */
     private ?StatsCards $cards = null;
+
+    /**
+     * @var array|null The Dashboard's kept figures, read once a request.
+     * @since  3.0.0
+     */
+    private ?array $figures = null;
 
     /**
      * Declare the core cards for whichever surface is being built.
@@ -149,9 +183,9 @@ final class CoreCardProvider
             ->width(25)
             ->subtitle('COM_ALFA_DASHCARD_ORDERS_TODAY_SUB')
             ->icon('receipt')
-            ->url(Route::_('index.php?option=com_alfa&view=orders&' . http_build_query(['filter' => ['date_range' => 'today']]), false))
+            ->url(Route::link('administrator', 'index.php?option=com_alfa&view=orders&' . http_build_query(['filter' => ['date_range' => 'today']]), false))
             ->when($canSeeOrders)
-            ->setLayoutData(fn (): array => ['value' => (string) $this->ordersToday()]);
+            ->setLayoutData(fn (): array => ['value' => $this->tile(name: 'orders_today')]);
 
         $event->metrics(self::ID, 'orders.awaiting', 'COM_ALFA_DASHCARD_ORDERS_AWAITING')
             ->ordering(200)
@@ -159,9 +193,9 @@ final class CoreCardProvider
             ->width(25)
             ->subtitle('COM_ALFA_DASHCARD_ORDERS_AWAITING_SUB')
             ->icon('clock')
-            ->url(Route::_('index.php?option=com_alfa&view=orders&' . http_build_query(['filter' => ['id_order_status' => (int) OrderStatusHelper::getInitialId(), 'date_range' => '', 'date_start' => '', 'date_end' => '']]), false))
+            ->url(Route::link('administrator', 'index.php?option=com_alfa&view=orders&' . http_build_query(['filter' => ['id_order_status' => (int) OrderStatusHelper::getInitialId(), 'date_range' => '', 'date_start' => '', 'date_end' => '']]), false))
             ->when($canSeeOrders)
-            ->setLayoutData(fn (): array => ['value' => (string) $this->ordersAwaiting()]);
+            ->setLayoutData(fn (): array => ['value' => $this->tile(name: 'orders_awaiting')]);
 
         // TODAY, not a fixed seven days.
         //
@@ -178,9 +212,9 @@ final class CoreCardProvider
             ->width(25)
             ->subtitle('COM_ALFA_DASHCARD_TAKINGS_SUB')
             ->icon('coins')
-            ->url($documentsUrl(Route::_('index.php?option=com_alfa&view=documents&' . http_build_query(['filter' => ['date_range' => 'today']]), false)))
+            ->url($documentsUrl(Route::link('administrator', 'index.php?option=com_alfa&view=documents&' . http_build_query(['filter' => ['date_range' => 'today']]), false)))
             ->when($canSeeOrders)
-            ->setLayoutData(fn (): array => ['value' => $this->takingsToday()]);
+            ->setLayoutData(fn (): array => ['value' => $this->takingsTile()]);
 
         $event->metrics(self::ID, 'stock.low', 'COM_ALFA_DASHCARD_STOCK_LOW')
             ->ordering(400)
@@ -188,15 +222,15 @@ final class CoreCardProvider
             ->width(25)
             ->subtitle('COM_ALFA_DASHCARD_STOCK_LOW_SUB')
             ->icon('box')
-            ->url(Route::_('index.php?option=com_alfa&view=items&' . http_build_query(['filter' => ['stock' => 'low']]), false))
+            ->url(Route::link('administrator', 'index.php?option=com_alfa&view=items&' . http_build_query(['filter' => ['stock' => 'low']]), false))
             ->when($canSeeItems)
-            ->setLayoutData(fn (): array => ['value' => (string) $this->lowStockUnits()]);
+            ->setLayoutData(fn (): array => ['value' => $this->tile(name: 'low_stock')]);
 
         $event->main(self::ID, 'orders.latest', 'COM_ALFA_DASHCARD_LATEST')
             ->ordering(110)
             ->setLayout('card.orders')
             ->icon('list')
-            ->url(Route::_('index.php?option=com_alfa&view=orders', false))
+            ->url(Route::link('administrator', 'index.php?option=com_alfa&view=orders', false))
             ->width(100)
             ->when($canSeeOrders)
             ->setLayoutData(fn (): array => ['rows' => $this->latestOrders()]);
@@ -212,26 +246,33 @@ final class CoreCardProvider
             ->ordering(100)
             ->setLayout('card.chart')
             ->width(100)
-            ->url($documentsUrl(Route::_('index.php?option=com_alfa&view=documents', false)))
+            ->url($documentsUrl(Route::link('administrator', 'index.php?option=com_alfa&view=documents', false)))
             ->when($canSeeOrders)
-            ->setLayoutData(fn (): array => $this->cards()->trend());
+            ->setLayoutData(fn (): array => $this->trendCard());
 
         // ON TOP, not at the bottom. Money that did not land and orders nobody has
         // touched are the one thing on this screen that asks to be acted on, and a
         // merchant should not have to scroll past every chart to find out. It renders
-        // NOTHING when both are zero, so the quiet shop still opens on its figures.
+        // NOTHING when no tile has anything to act on, so the quiet shop still opens on
+        // its figures. Its tiles are every tile declared on this event, core's below and
+        // the plugins', each shown to whoever may see it.
         $event->top(self::ID, 'orders.attention', 'COM_ALFA_DASHCARD_ATTENTION')
+            // Live: its tiles read the kept figures and the stored checks, one small read each, and a check runs on its
+            // own between two runs of the figures, so the strip is never served from the Dashboard's cache, which turns
+            // with the figures alone.
+            ->live()
             ->ordering(100)
             ->setLayout('card.attention')
             ->width(100)
-            ->when($canSeeOrders)
-            ->setLayoutData(fn (): array => $this->attentionCard());
+            ->setLayoutData(static fn (): array => AttentionStrip::rows(tiles: $event->tiles()));
 
-        // The background work (2.2.0), in the same strip, to a user who may use Tools: its health notice while it
+        $this->attentionTiles(event: $event);
+
+        // The background work, in the same strip, to a user who may use Tools: its health notice while it
         // stands, and one line for each job running or waiting, with its progress and a link to its progress page
-        // (NEW-7; read at page load). While neither is there its data is empty and the card is not shown (entry 27).
+        // (read at page load). While neither is there its data is empty and the card is not shown.
         $event->top(self::ID, 'runner.health', self::BACKGROUND_TITLE)
-            // Live: its job lines change while a job runs, so it is never served from the Dashboard's cache (entry 27).
+            // Live: its job lines change while a job runs, so it is never served from the Dashboard's cache.
             ->live()
             ->ordering(90)
             ->setLayout(self::BACKGROUND_LAYOUT)
@@ -242,7 +283,7 @@ final class CoreCardProvider
 
     /**
      * The background-work card's data, the one source of the card on the Dashboard and of its refresh by the staff kick
-     * (TasksController::backgroundCard(), entry 27): the health notice's sentence while it stands, and the jobs running
+     * (TasksController::backgroundCard()): the health notice's sentence while it stands, and the jobs running
      * or waiting. Empty while neither is there.
      *
      * @return array{text?: string, url?: string, jobs?: list<array{text: string, url: string}>}
@@ -258,10 +299,10 @@ final class CoreCardProvider
             $lastRun = RunnerHealth::lastRun();
             $at = static fn (string $utc): string => HTMLHelper::_('date', $utc, Text::_('DATE_FORMAT_LC5'));
 
-            // The notice's own sentence, its three values given, the times in the reader's zone (UX-30).
+            // The notice's own sentence, its three values given, the times in the reader's zone.
             $health = $waiting['count'] === 0 ? [] : [
                 'text' => Text::sprintf('COM_ALFA_NOTIFY_RUNNER_HEALTH_MSG', $at($waiting['since']), $waiting['count'], $at($lastRun['at'] ?? $waiting['since'])),
-                'url' => Route::_(RunnerHealth::URL, false),
+                'url' => Route::link('administrator', RunnerHealth::URL, false),
             ];
         }
 
@@ -271,9 +312,11 @@ final class CoreCardProvider
     }
 
     /**
-     * The jobs running or waiting, as the Dashboard's background-work card lists them (NEW-7): the job's label and how
-     * far it is ("Recreate thumbnails: 640 of 1500 (42%)", "Not counted yet" for a total not counted), and its progress
-     * page; read from the jobs list of Tools > Tasks, running first. A failed read lists none, logged.
+     * The jobs running or waiting, as the Dashboard's background-work card lists them: the job's label and how
+     * far it is ("Create thumbnails: 640 of 1500 (42%)", or what its state means while its total is not known), and
+     * its progress page on the Background screen, running first. The Dashboard's Update all, while any of its checks
+     * waits or runs, is one entry ("Updating the Dashboard: 2 of 5") leading to the Dashboard, where each tile shows its
+     * own; its checks are not listed again one by one. A failed read lists none, logged.
      *
      * @return list<array{text: string, url: string}>
      *
@@ -282,30 +325,28 @@ final class CoreCardProvider
     private static function activeJobs(): array
     {
         try {
-            $rows = TaskStaff::jobRows(limit: self::ACTIVE_JOBS);
+            $rows = TaskStaff::activeJobs(limit: self::ACTIVE_JOBS);
+            $update = (new DashboardFiguresStore())->update();
         } catch (Throwable $e) {
-            Tasks::log(entry: 'Dashboard: the jobs could not be read: ' . $e::class . ': ' . $e->getMessage(), priority: Log::ERROR);
+            Tasks::log(entry: 'Dashboard: the jobs could not be read: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::ERROR);
 
             return [];
         }
 
-        $jobs = [];
+        $jobs = $update === null ? [] : [[
+            'text' => Text::sprintf('COM_ALFA_DASHCARD_RUNNER_UPDATE', $update['done'], $update['total']),
+            'url' => Route::link('administrator', AttentionStrip::PAGE, false),
+        ]];
 
         foreach ($rows as $row) {
-            if (!\in_array($row['state'], [Tasks::STATE_RUNNING, Tasks::STATE_PENDING], true)) {
+            if ($update !== null && \in_array((int) $row['id'], $update['jobs'], true)) {
                 continue;
             }
 
-            $total = (int) $row['total_units'];
             $jobs[] = [
-                'text' => Text::sprintf(
-                    'COM_ALFA_DASHCARD_RUNNER_JOB',
-                    $row['label'] !== '' ? Text::_((string) $row['label']) : (string) $row['handler'],
-                    $total > 0
-                        ? Text::sprintf('COM_ALFA_TASKS_PROGRESS_UNITS', (int) $row['done_units'], $total, TaskDocument::percent(row: $row))
-                        : Text::_('COM_ALFA_TASKS_PROGRESS_NOT_COUNTED'),
-                ),
-                'url' => Route::_('index.php?option=com_alfa&view=tools&job=' . (int) $row['id'], false) . '#tasks',
+                // A job its extension cannot run says why it waits, in place of a start it will not keep.
+                'text' => Text::sprintf('COM_ALFA_DASHCARD_RUNNER_JOB', $row['labelText'], (string) ($row['waits'] ?? '') !== '' ? $row['waits'] : $row['progressText']),
+                'url' => Route::link('administrator', 'index.php?option=com_alfa&view=tasks&job=' . (int) $row['id'], false),
             ];
         }
 
@@ -336,172 +377,320 @@ final class CoreCardProvider
     }
 
     /**
-     * The findings, dressed: what kind of trouble it is, a number, a sentence that
-     * says what the number means, and a verb that goes where it can be dealt with.
+     * Core's tiles of the attention strip, declared as a plugin declares its own ({@see AttentionTile}): each finding the
+     * Dashboard's figures keep, read from the figures, and the three stored checks, each read from its own result. Their
+     * places are TILES: the money the shop holds or gave away first, then the money in play, then the rest.
      *
-     * The SERVICE decides what is true; this decides how it reads. Severity is a
-     * presentation judgement ("money taken and nothing shipped" is a different colour
-     * from "five products are out of stock"), so it lives here and not in the query.
+     * @param CollectCardsEvent $event The broadcast.
      *
-     * Returns an empty array when nothing is wrong, which the card contract reads as
-     * "do not render". A dashboard that reports daily that everything is fine is a
-     * dashboard nobody reads.
-     *
-     *
-     * @since  2.0.0
+     * @since  3.0.0
      */
-    private function attentionCard(): array
+    private function attentionTiles(CollectCardsEvent $event): void
     {
-        $stats = $this->stats();
-        $findings = $stats->attention(DashboardStatsService::STALE_HOURS);
+        $canSeeOrders = static fn (): bool => AlfaHelper::can(section: 'orders', action: 'view');
+        $canSeeItems = static fn (): bool => $canSeeOrders() && AlfaHelper::can(section: 'items', action: 'view');
+        // Each tile shows its data to a user who may view that data's own section: the out-of-stock and best-seller
+        // findings are catalogue data, the promotion finding cart-rule data; the price check and the stock check open
+        // pages that answer to core.admin alone.
+        $canAdmin = static fn (): bool => (bool) Factory::getApplication()->getIdentity()?->authorise('core.admin', 'com_alfa');
+        $gates = [
+            'bestseller' => $canSeeItems,
+            'outofstock' => $canSeeItems,
+            'promo' => static fn (): bool => $canSeeOrders() && AlfaHelper::can(section: 'cartrules', action: 'view'),
+            'prices' => $canAdmin,
+            'stock' => $canAdmin,
+        ];
+        $figures = new DashboardFiguresStore();
+        $checks = ['prices' => new PriceAuditStore(), 'stock' => new StockAuditStore(), 'reconciliation' => new ReconciliationStore()];
 
-        if ($findings === []) {
-            return [];
+        foreach (self::TILES as $id => $ordering) {
+            $event->attention(self::ID, $id)
+                ->reads($checks[$id] ?? $figures)
+                ->ordering($ordering)
+                ->when($gates[$id] ?? $canSeeOrders)
+                ->shows(isset($checks[$id])
+                    ? fn (AttentionTile $tile, array $status) => $this->checkTile(tile: $tile, id: $id, status: $status)
+                    : fn (AttentionTile $tile, array $status) => $this->figureTile(tile: $tile, id: $id, status: $status));
+        }
+    }
+
+    /**
+     * A finding of the figures, dressed: what kind of trouble it is, a number, a sentence that says what the number
+     * means, and a verb that goes where it can be dealt with. Nothing when the figures keep no such finding for the
+     * viewer's period: the tile is then not drawn, a dashboard that reports daily that everything is fine being one
+     * nobody reads.
+     *
+     * The SERVICE decides what is true; this decides how it reads. Severity is a presentation judgement ("money taken
+     * and nothing shipped" is a different colour from "five products are out of stock"), so it lives here and not in
+     * the query.
+     *
+     * @param AttentionTile $tile The tile.
+     * @param string $id The finding's key.
+     * @param array $status The figures' status (DashboardFiguresStore::status()).
+     *
+     * @since  3.0.0
+     */
+    private function figureTile(AttentionTile $tile, string $id, array $status): void
+    {
+        $figures = (array) ($status['summary']['figures'] ?? []);
+        $days = $this->stats()->days();
+        $finding = null;
+
+        // The findings as the Dashboard's job kept them for the viewer's period, and those of no period.
+        foreach ([...(array) ($figures['any'] ?? []), ...(array) ($figures['periods'][$days]['signals'] ?? [])] as $signal) {
+            if (($signal['key'] ?? '') === $id) {
+                $finding = $signal;
+
+                break;
+            }
         }
 
-        $days = $stats->days();
-        $rows = [];
+        if ($finding === null) {
+            return;
+        }
 
-        // WHERE A TILE LANDS IS THE LIST, ALREADY NARROWED TO THE FINDING: the same
-        // predicate the figure was counted with, as that list's own filter, so what
-        // the merchant reads here is what they see there. Only the keys named travel:
-        // the request replaces the list's remembered filters, so a stale status or
-        // search left behind last week cannot shrink the landing.
+        $extra = (array) ($finding['extra'] ?? []);
+        $count = (int) ($finding['count'] ?? 0);
+        $money = $this->cards()->money((float) ($finding['money'] ?? 0.0));
+
+        // WHERE A TILE LANDS IS THE LIST, ALREADY NARROWED TO THE FINDING: the same predicate the figure was counted
+        // with, as that list's own filter, so what the merchant reads here is what they see there. Only the keys named
+        // travel: the request replaces the list's remembered filters, so a stale status or search left behind last week
+        // cannot shrink the landing.
         $window = 'past_' . $days . 'days';
-        // The money on a tile is the shop currency's; orders in other currencies are
-        // counted, and said so.
+        // The money on a tile is the shop currency's; orders in other currencies are counted, and said so.
         $others = static fn (int $n): string => $n > 0 ? ' ' . Text::plural('COM_ALFA_DASHCARD_ATTENTION_OTHERS', $n) : '';
         // An order that names no currency is counted, has no value to add, and is said to have none.
         $noCurrency = static fn (int $n): string => $n > 0 ? ' ' . Text::plural('COM_ALFA_DASHCARD_ATTENTION_NO_CURRENCY', $n) : '';
-        $list = static fn (string $view, array $filter): string
-            => Route::_('index.php?option=com_alfa&view=' . $view . '&' . http_build_query(['filter' => $filter]), false);
-
-        // The card itself is gated by orders.view; the out-of-stock and best-seller findings are
-        // catalogue data, the same the low-stock tile shows only to a user who may view items,
-        // and the promotion finding is cart-rule data.
-        $canSeeItems = AlfaHelper::can(section: 'items', action: 'view');
-        $canSeeCartrules = AlfaHelper::can(section: 'cartrules', action: 'view');
-
-        // Those two tiles open an edit screen; a viewer who may see the data but not edit it
-        // keeps the tile without the link. They open through the edit task, which checks the
-        // record out and clears a post kept for another record.
+        // The best seller and the promotion open an edit screen; a viewer who may see the data but not edit it keeps the
+        // tile without the link. They open through the edit task, which checks the record out and clears a post kept
+        // for another record.
         $canEditItems = AlfaHelper::can(section: 'items', action: 'edit');
         $canEditCartrules = AlfaHelper::can(section: 'cartrules', action: 'edit');
 
-        foreach ($findings as $finding) {
-            if (
-                (\in_array($finding['key'], ['outofstock', 'bestseller'], true) && !$canSeeItems)
-                || ($finding['key'] === 'promo' && !$canSeeCartrules)
-            ) {
-                continue;
-            }
+        // The weight is the service's own ranking tier, as a colour: red for money the shop holds or gave away, amber
+        // for money in play, blue for housekeeping nobody has paid for yet.
+        match ($id) {
+            // Money in, nothing out. Red on any shop.
+            'unfulfilled' => $tile->severity('danger')
+                ->kind(Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_UNFULFILLED'))
+                ->figure(StatsCards::count($count))
+                ->sentence(Text::sprintf('COM_ALFA_DASHCARD_ATTENTION_UNFULFILLED', $money, (int) ($extra['hours'] ?? 0)) . $others((int) ($extra['others'] ?? 0)) . $noCurrency((int) ($extra['noCurrency'] ?? 0)))
+                ->link(Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_ORDERS'), self::list(view: 'orders', filter: ['payment' => 'paid', 'fulfilment' => 'unshipped', 'waiting' => 'untouched_48', 'date_range' => '', 'date_start' => '', 'date_end' => ''])),
+            // Still winnable, which is why the value is stated and not just the count.
+            'unpaid' => $tile->severity('warning')
+                ->kind(Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_UNPAID'))
+                ->figure(StatsCards::count($count))
+                ->sentence(Text::sprintf('COM_ALFA_DASHCARD_ATTENTION_UNPAID', $money, (int) ($extra['hours'] ?? 0)) . $others((int) ($extra['others'] ?? 0)) . $noCurrency((int) ($extra['noCurrency'] ?? 0)))
+                ->link(Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_ORDERS'), self::list(view: 'orders', filter: ['payment' => 'unpaid', 'waiting' => 'placed_48', 'date_range' => $window])),
+            // The finding a bare failure count cannot make: they have a culprit, and the list opens on that method's
+            // failed attempts.
+            'gateway' => $tile->severity('warning')
+                ->kind(Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_GATEWAY'))
+                ->figure(StatsCards::count($count))
+                ->sentence(Text::sprintf('COM_ALFA_DASHCARD_ATTENTION_GATEWAY', (int) ($extra['total'] ?? 0), (string) ($extra['gateway'] ?? ''), (int) ($extra['share'] ?? 0)))
+                ->link(Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_PAYMENTS'), self::list(view: 'orders', filter: ['payment' => 'failed', 'date_range' => $window] + ((int) ($extra['method_id'] ?? 0) > 0 ? ['id_payment_method' => (int) $extra['method_id']] : []))),
+            'failed' => $tile->severity('warning')
+                ->kind(Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_FAILED'))
+                ->figure(StatsCards::count($count))
+                ->sentence(Text::sprintf('COM_ALFA_DASHCARD_ATTENTION_FAILED', $money, $days))
+                ->link(Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_ORDERS'), self::list(view: 'orders', filter: ['payment' => 'failed', 'date_range' => $window])),
+            // The cross-reference: what sells, against what is left of it.
+            'bestseller' => $tile->severity('info')
+                ->kind(Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_BESTSELLER'))
+                ->figure(StatsCards::count($count))
+                ->sentence(Text::sprintf('COM_ALFA_DASHCARD_ATTENTION_BESTSELLER', NotificationText::readParameter($extra['name'] ?? ''), $money)
+                    . ((int) ($extra['more'] ?? 0) > 0 ? ' ' . Text::plural('COM_ALFA_DASHCARD_ATTENTION_BESTSELLER_MORE', (int) $extra['more']) : ''))
+                ->link(Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_ITEM'), $canEditItems ? Route::link('administrator', AlfaHelper::withReturn('index.php?option=com_alfa&task=item.edit&id=' . (int) ($extra['id'] ?? 0)), false) : ''),
+            'outofstock' => $tile->severity('info')
+                ->kind(Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_OUTOFSTOCK'))
+                ->figure(StatsCards::count($count))
+                ->sentence(Text::_('COM_ALFA_DASHCARD_ATTENTION_OUTOFSTOCK'))
+                ->link(Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_ITEMS'), self::list(view: 'items', filter: ['stock' => 'out', 'state' => 1])),
+            // A rule that gave away at least as much as it brought in.
+            'promo' => $tile->severity('danger')
+                ->kind(Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_PROMO'))
+                ->figure($money)
+                ->sentence(Text::sprintf('COM_ALFA_DASHCARD_ATTENTION_PROMO', (string) ($extra['name'] ?? ''), $this->cards()->money((float) ($extra['revenue'] ?? 0.0)), $count)
+                    . ((int) ($extra['more'] ?? 0) > 0 ? ' ' . Text::plural('COM_ALFA_DASHCARD_ATTENTION_PROMO_MORE', (int) $extra['more']) : ''))
+                ->link(Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_CARTRULE'), $canEditCartrules ? Route::link('administrator', AlfaHelper::withReturn('index.php?option=com_alfa&task=cartrule.edit&id=' . (int) ($extra['id'] ?? 0)), false) : ''),
+            'refunds' => $tile->severity('warning')
+                ->kind(Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_REFUNDS'))
+                ->figure('+' . StatsCards::count($count) . '%')
+                ->sentence(Text::sprintf('COM_ALFA_DASHCARD_ATTENTION_REFUNDS', $money, $this->cards()->money((float) ($extra['previous'] ?? 0.0)), $days))
+                ->link(Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_DOCUMENTS'), self::list(view: 'orders', filter: ['payment' => 'refunded', 'date_range' => $window])),
+            default => $tile,
+        };
+    }
 
-            $extra = (array) $finding['extra'];
-            $money = $this->cards()->money($finding['money']);
+    /**
+     * A stored check's tile, read from its result as its job last kept it: there only when it has something to act on
+     * (the store's attention(): a kept result with a finding, or a last run that failed). The findings are the figure
+     * (none when a failed run is all there is to tell) and the largest kinds the lines, each leading to its own place;
+     * the check's page is the verb. Where the check stands is the line every tile has under its lines.
+     *
+     * @param AttentionTile $tile The tile.
+     * @param string $id prices, stock or reconciliation.
+     * @param array $status The check's status (StoredResult::status()).
+     *
+     * @since  3.0.0
+     */
+    private function checkTile(AttentionTile $tile, string $id, array $status): void
+    {
+        $store = match ($id) {
+            'prices' => PriceAuditStore::class,
+            'stock' => StockAuditStore::class,
+            default => ReconciliationStore::class,
+        };
+        $attention = $store::attention(status: $status);
+        $counts = $attention['counts'];
 
-            $rows[] = match ($finding['key']) {
-                // The weight is the service's own ranking tier, as a colour: red for money
-                // the shop holds or gave away, amber for money in play, blue for
-                // housekeeping nobody has paid for yet.
-                // Money in, nothing out. Red on any shop.
-                'unfulfilled' => [
-                    'severity' => 'danger',
-                    'kind' => Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_UNFULFILLED'),
-                    'value' => number_format($finding['count']),
-                    'text' => Text::sprintf('COM_ALFA_DASHCARD_ATTENTION_UNFULFILLED', $money, (int) $extra['hours']) . $others((int) ($extra['others'] ?? 0)) . $noCurrency((int) ($extra['noCurrency'] ?? 0)),
-                    'go' => Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_ORDERS'),
-                    'url' => $list('orders', ['payment' => 'paid', 'fulfilment' => 'unshipped', 'waiting' => 'untouched_48', 'date_range' => '', 'date_start' => '', 'date_end' => '']),
-                ],
-                // Still winnable, which is why the value is stated and not just the count.
-                'unpaid' => [
-                    'severity' => 'warning',
-                    'kind' => Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_UNPAID'),
-                    'value' => number_format($finding['count']),
-                    'text' => Text::sprintf('COM_ALFA_DASHCARD_ATTENTION_UNPAID', $money, (int) $extra['hours']) . $others((int) ($extra['others'] ?? 0)) . $noCurrency((int) ($extra['noCurrency'] ?? 0)),
-                    'go' => Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_ORDERS'),
-                    'url' => $list('orders', ['payment' => 'unpaid', 'waiting' => 'placed_48', 'date_range' => $window]),
-                ],
-                // The finding a bare failure count cannot make: they have a culprit,
-                // and the list opens on that method's failed attempts.
-                'gateway' => [
-                    'severity' => 'warning',
-                    'kind' => Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_GATEWAY'),
-                    'value' => number_format($finding['count']),
-                    'text' => Text::sprintf(
-                        'COM_ALFA_DASHCARD_ATTENTION_GATEWAY',
-                        (int) $extra['total'],
-                        (string) $extra['gateway'],
-                        (int) $extra['share'],
-                    ),
-                    'go' => Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_PAYMENTS'),
-                    'url' => $list('orders', ['payment' => 'failed', 'date_range' => $window] + ((int) ($extra['method_id'] ?? 0) > 0 ? ['id_payment_method' => (int) $extra['method_id']] : [])),
-                ],
-                'failed' => [
-                    'severity' => 'warning',
-                    'kind' => Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_FAILED'),
-                    'value' => number_format($finding['count']),
-                    'text' => Text::sprintf('COM_ALFA_DASHCARD_ATTENTION_FAILED', $money, $days),
-                    'go' => Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_ORDERS'),
-                    'url' => $list('orders', ['payment' => 'failed', 'date_range' => $window]),
-                ],
-                // The cross-reference: what sells, against what is left of it.
-                'bestseller' => [
-                    'severity' => 'info',
-                    'kind' => Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_BESTSELLER'),
-                    'value' => number_format($finding['count']),
-                    'text' => Text::sprintf(
-                        'COM_ALFA_DASHCARD_ATTENTION_BESTSELLER',
-                        (string) $extra['name'],
-                        $money,
-                    ),
-                    'go' => Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_ITEM'),
-                    'url' => $canEditItems ? Route::_('index.php?option=com_alfa&task=item.edit&id=' . (int) $extra['id'], false) : '',
-                ],
-                'outofstock' => [
-                    'severity' => 'info',
-                    'kind' => Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_OUTOFSTOCK'),
-                    'value' => number_format($finding['count']),
-                    'text' => Text::_('COM_ALFA_DASHCARD_ATTENTION_OUTOFSTOCK'),
-                    'go' => Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_ITEMS'),
-                    'url' => $list('items', ['stock' => 'out', 'state' => 1]),
-                ],
-                // A rule that gave away at least as much as it brought in.
-                'promo' => [
-                    'severity' => 'danger',
-                    'kind' => Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_PROMO'),
-                    'value' => $money,
-                    'text' => Text::sprintf(
-                        'COM_ALFA_DASHCARD_ATTENTION_PROMO',
-                        (string) $extra['name'],
-                        $this->cards()->money((float) $extra['revenue']),
-                        $finding['count'],
-                    ),
-                    'go' => Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_CARTRULE'),
-                    'url' => $canEditCartrules ? Route::_('index.php?option=com_alfa&task=cartrule.edit&id=' . (int) $extra['id'], false) : '',
-                ],
-                'refunds' => [
-                    'severity' => 'warning',
-                    'kind' => Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_REFUNDS'),
-                    'value' => '+' . number_format($finding['count']) . '%',
-                    'text' => Text::sprintf(
-                        'COM_ALFA_DASHCARD_ATTENTION_REFUNDS',
-                        $money,
-                        $this->cards()->money((float) $extra['previous']),
-                        $days,
-                    ),
-                    'go' => Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_DOCUMENTS'),
-                    'url' => $list('orders', ['payment' => 'refunded', 'date_range' => $window]),
-                ],
-                default => null,
-            };
+        if ($counts === [] && $attention['failure'] === '') {
+            return;
         }
 
-        // EVERY FINDING, NO CAP. There are at most eight, the layout is a grid, and a
-        // merchant told "one more finding" has been told something is being withheld.
-        $rows = array_values(array_filter($rows));
+        $failed = ($status['state'] ?? '') === StoredResult::STATE_FAILED;
+        $count = (int) array_sum($counts);
+        $tile->figure($count > 0 ? StatsCards::count($count) : '');
 
-        // Every finding may have been one this viewer is not shown: then, as with none, no card.
-        return $rows === [] ? [] : ['rows' => $rows];
+        if ($id === 'prices') {
+            $summary = (array) ($status['summary'] ?? []);
+            $tile->severity($failed ? 'danger' : 'warning')
+                ->kind(Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_PRICES'))
+                ->link(Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_PRICES'), Route::link('administrator', 'index.php?option=com_alfa&view=priceaudit', false));
+
+            foreach ($this->priceLines(counts: $counts, building: (bool) ($summary['index']['building'] ?? false), share: (string) ($summary['options']['large_share'] ?? PriceAudit::LARGE_SHARE_DEFAULT)) as $line) {
+                $tile->line($line['text'], $line['url']);
+            }
+
+            return;
+        }
+
+        if ($id === 'stock') {
+            $tile->severity($failed ? 'danger' : 'warning')
+                ->kind(Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_STOCK'))
+                ->link(Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_STOCK'), Route::link('administrator', 'index.php?option=com_alfa&view=inventoryaudit', false));
+
+            foreach ($this->stockLines(counts: $counts) as $line) {
+                $tile->line($line['text'], $line['url']);
+            }
+
+            return;
+        }
+
+        // The orders' reconciliation check: its kinds lead to the orders list with that filter on.
+        $tile->severity($failed || isset($counts[ReconciliationStore::SECTION_NEEDS]) ? 'danger' : 'warning')
+            ->kind(Text::_('COM_ALFA_DASHCARD_ATTENTION_KIND_RECONCILIATION'))
+            ->link(Text::_('COM_ALFA_DASHCARD_ATTENTION_GO_ORDERS'), self::list(view: 'orders', filter: [(isset($counts[ReconciliationStore::SECTION_OVERPAID]) && !isset($counts[ReconciliationStore::SECTION_NEEDS]) ? 'overpaid' : 'reconciliation') => 1, 'date_range' => '', 'date_start' => '', 'date_end' => '']));
+
+        foreach ($this->reconciliationLines(counts: $counts) as $line) {
+            $tile->line($line['text'], $line['url']);
+        }
+    }
+
+    /**
+     * A list's address with its filter on, routed: where a tile and its lines land.
+     *
+     * @param string $view The list.
+     * @param array $filter The filter, the keys named only.
+     *
+     * @since  3.0.0
+     */
+    private static function list(string $view, array $filter): string
+    {
+        return Route::link('administrator', 'index.php?option=com_alfa&view=' . $view . '&' . http_build_query(['filter' => $filter]), false);
+    }
+
+    /**
+     * The Prices tile's lines: one short phrase a kind of finding with its count, the largest first, each leading to
+     * that section of the price check (its anchor on the page). A check never run has no tile, so no line for it.
+     *
+     * @param array<string, int> $counts The kinds of finding and their counts.
+     * @param bool $building Whether the price index was being built when the check ran.
+     * @param string $share The share above which a price change is large, as the check was run with.
+     *
+     * @return list<array{text: string, url: string}>
+     *
+     * @since  3.0.0
+     */
+    private function priceLines(array $counts, bool $building, string $share): array
+    {
+        $page = Route::link('administrator', 'index.php?option=com_alfa&view=priceaudit', false);
+        $lines = [];
+
+        foreach (self::largestFirst(counts: $counts) as $key => $count) {
+            $lines[] = [
+                'text' => NotificationText::readParameter(PriceAudit::sentenceOf(counts: [(string) $key => (int) $count], building: $building, share: $share)),
+                'url' => $page . '#price-audit-' . (string) $key,
+            ];
+        }
+
+        return $lines;
+    }
+
+    /**
+     * The Stock tile's lines: one a category of inconsistency with its count, the largest first, each leading to that
+     * section of the stock check. A check never run has no tile, so no line for it.
+     *
+     * @param array<string, int> $counts The categories of inconsistency and their counts.
+     *
+     * @return list<array{text: string, url: string}>
+     *
+     * @since  3.0.0
+     */
+    private function stockLines(array $counts): array
+    {
+        $page = Route::link('administrator', 'index.php?option=com_alfa&view=inventoryaudit', false);
+        $lines = [];
+
+        foreach (self::largestFirst(counts: $counts) as $category => $count) {
+            $lines[] = [
+                'text' => NotificationText::readParameter(StockAuditStore::sentence(counts: [(string) $category => (int) $count])),
+                'url' => $page . '&section=' . (string) $category . '#inventory-audit-section-' . (string) $category,
+            ];
+        }
+
+        return $lines;
+    }
+
+    /**
+     * The Reconciliation tile's lines: one a kind (the orders that need reconciliation, the overpaid ones) with its
+     * count, the largest first, each leading to the orders list with that filter on.
+     *
+     * @param array<string, int> $counts The kinds and their counts.
+     *
+     * @return list<array{text: string, url: string}>
+     *
+     * @since  3.0.0
+     */
+    private function reconciliationLines(array $counts): array
+    {
+        $lines = [];
+
+        foreach (self::largestFirst(counts: $counts) as $section => $count) {
+            $lines[] = [
+                'text' => NotificationText::readParameter(ReconciliationStore::sentence(counts: [(string) $section => (int) $count])),
+                'url' => self::list(view: 'orders', filter: [($section === ReconciliationStore::SECTION_NEEDS ? 'reconciliation' : 'overpaid') => 1, 'date_range' => '', 'date_start' => '', 'date_end' => '']),
+            ];
+        }
+
+        return $lines;
+    }
+
+    /**
+     * Kinds of finding by their counts, the largest first (in their own order where two are equal).
+     *
+     * @param array<string, int> $counts The kinds and their counts.
+     *
+     * @return array<string, int>
+     *
+     * @since  3.0.0
+     */
+    private static function largestFirst(array $counts): array
+    {
+        arsort($counts, SORT_NUMERIC);
+
+        return $counts;
     }
 
     /**
@@ -513,150 +702,65 @@ final class CoreCardProvider
     }
 
     /**
-     * Orders created since midnight, in the site's own timezone: a merchant's
-     * "today" is the one on their wall, not UTC's.
+     * The Dashboard's figures as its job last kept them (DashboardFiguresStore), read once a request; empty before the
+     * job first ran.
      *
-     *
-     * @since  2.0.0
+     * @since  3.0.0
      */
-    private function ordersToday(): int
+    private function figures(): array
     {
-        $db = $this->db();
-        $start = Factory::getDate('today midnight', Factory::getApplication()->get('offset', 'UTC'))
-            ->toSql();
-
-        return (int) $db->setQuery(
-            $db->getQuery(true)
-                ->select('COUNT(*)')
-                ->from($db->quoteName('#__alfa_orders'))
-                ->where($db->quoteName('created') . ' >= :start')
-                ->where($db->quoteName('state') . ' <> -2')
-                ->bind(':start', $start),
-        )->loadResult();
+        return $this->figures ??= (new DashboardFiguresStore())->figures() ?? [];
     }
 
     /**
-     * Orders still sitting in the initial status: the queue a human works from.
+     * A tile's figure as kept: a count, grouped as the screen prints numbers; a dash before the figures were first
+     * computed.
      *
+     * @param string $name orders_today, orders_awaiting or low_stock.
      *
-     * @since  2.0.0
+     * @since  3.0.0
      */
-    private function ordersAwaiting(): int
+    private function tile(string $name): string
     {
-        $initial = (int) OrderStatusHelper::getInitialId();
+        $value = $this->figures()['tiles'][$name] ?? null;
 
-        if ($initial <= 0) {
-            return 0;
+        return $value === null ? '-' : StatsCards::count((int) $value);
+    }
+
+    /**
+     * Today's settled takings as kept, in the store's own currency, with a note when other currencies also sold; a
+     * dash before the figures were first computed.
+     *
+     * Money rule, kept literally: takings are summed PER CURRENCY and the tile shows the store's own, so a shop that
+     * also sold in another currency is told so instead of being handed a number that means nothing.
+     *
+     * @since  3.0.0
+     */
+    private function takingsTile(): string
+    {
+        $takings = $this->figures()['tiles']['takings_today'] ?? null;
+
+        if (!\is_array($takings)) {
+            return '-';
         }
 
-        $db = $this->db();
+        $money = Money::of((float) ($takings['amount'] ?? 0.0), Currency::getDefault())->format();
+        $others = (int) ($takings['others'] ?? 0);
 
-        return (int) $db->setQuery(
-            $db->getQuery(true)
-                ->select('COUNT(*)')
-                ->from($db->quoteName('#__alfa_orders'))
-                ->where($db->quoteName('id_order_status') . ' = :initial')
-                ->where($db->quoteName('state') . ' <> -2')
-                ->bind(':initial', $initial, ParameterType::INTEGER),
-        )->loadResult();
+        return $others === 0 ? $money : $money . ' ' . Text::plural('COM_ALFA_DASHCARD_TAKINGS_OTHER_CURRENCIES', $others);
     }
 
     /**
-     * Settled takings since the merchant's own midnight, in the store's own currency.
+     * The takings hero over the viewer's period, from the takings kept for it; no card before the figures were first
+     * computed.
      *
-     * Refund rows carry their own payment_type, so netting them off is a sum, not
-     * a subtraction the caller has to remember.
-     *
-     * @return string Formatted money, with a note when other currencies also sold.
-     *
-     * @since  2.0.0
+     * @since  3.0.0
      */
-    private function takingsToday(): string
+    private function trendCard(): array
     {
-        $db = $this->db();
-        // The merchant's midnight, not UTC's: the same boundary the orders tile uses,
-        // so "3 orders today" and "142 € today" can never disagree about when today
-        // started.
-        $since = Factory::getDate('today midnight', Factory::getApplication()->get('offset', 'UTC'))->toSql();
+        $money = $this->figures()['periods'][$this->stats()->days()]['money'] ?? null;
 
-        // Takings: settled payments, less chargebacks, plus won disputes. A
-        // payment is money in its ORDER's currency, so the rows are grouped by
-        // the currency the order names and only where that currency has a row:
-        // the money of an order that names none is in no figure.
-        $rows = $db->setQuery(
-            $db->getQuery(true)
-                ->select([$db->quoteName('o.id_currency', 'id_currency'), 'SUM(' . PaymentLedger::takingsAmount('p') . ') AS total'])
-                ->from($db->quoteName('#__alfa_order_payments', 'p') . PaymentLedger::reversalTargetJoin('p', 't') . PaymentLedger::orderJoin('p', 'o', 'c'))
-                ->where(PaymentLedger::takingsPredicate('p', 't'))
-                ->where($db->quoteName('p.processed_at') . ' >= :since')
-                ->group($db->quoteName('o.id_currency'))
-                ->bind(':since', $since),
-        )->loadObjectList('id_currency') ?: [];
-
-        $store = Currency::getDefault();
-        $mine = (float) ($rows[$store->getId()]->total ?? 0.0);
-        $money = Money::of($mine, $store)->format();
-
-        $others = \count(array_filter(
-            $rows,
-            static fn (object $row): bool => (int) $row->id_currency !== $store->getId() && (float) $row->total > 0,
-        ));
-
-        return $others === 0
-            ? $money
-            : $money . ' ' . Text::plural('COM_ALFA_DASHCARD_TAKINGS_OTHER_CURRENCIES', $others);
-    }
-
-    /**
-     * Stock units at or below the low-stock mark they asked to be watched at.
-     * Combinations answer for themselves; a simple product answers for itself,
-     * and a product whose combinations are all archived is a simple product.
-     *
-     *
-     * @since  2.0.0
-     */
-    private function lowStockUnits(): int
-    {
-        $db = $this->db();
-
-        // THE SHOP-WIDE THRESHOLD COMPLETES THE CHAIN HERE TOO.
-        //
-        // This counted only units whose own `stock_low` was positive, so every
-        // product left on "Use Global" was invisible to the card: the same
-        // gap the low-stock NOTIFICATION had, and the third of the three
-        // places this one rule was being resolved. The item form has always
-        // resolved it correctly and states the contract: an empty item value
-        // means "inherit the shop-wide threshold", not "this product has
-        // none".
-        //
-        // A float from the component configuration, so it is interpolated
-        // rather than bound; NULLIF keeps a stored 0 meaning "not set", which
-        // is how the combination expression already read it.
-        $global = (float) ComponentHelper::getParams('com_alfa')->get('stock_low', 0);
-        $itemThreshold = 'COALESCE(NULLIF(i.' . $db->quoteName('stock_low') . ', 0), ' . $global . ')';
-        $unitThreshold = 'COALESCE(NULLIF(c.' . $db->quoteName('stock_low') . ', 0), NULLIF(i.'
-            . $db->quoteName('stock_low') . ', 0), ' . $global . ')';
-
-        $items = (int) $db->setQuery(
-            'SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_items', 'i')
-            . ' WHERE i.' . $db->quoteName('state') . ' = 1'
-            . ' AND i.' . $db->quoteName('manage_stock') . ' = 1'
-            . ' AND ' . $itemThreshold . ' > 0'
-            . ' AND i.' . $db->quoteName('available_quantity') . ' <= ' . $itemThreshold
-            . ' AND NOT EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_item_combinations', 'c')
-            . ' WHERE c.' . $db->quoteName('item_id') . ' = i.' . $db->quoteName('id')
-            . ' AND ' . CombinationState::currentSql(column: 'c.' . $db->quoteName('state')) . ')',
-        )->loadResult();
-
-        $combinations = (int) $db->setQuery(
-            'SELECT COUNT(*) FROM ' . $db->quoteName('#__alfa_item_combinations', 'c')
-            . ' JOIN ' . $db->quoteName('#__alfa_items', 'i') . ' ON i.' . $db->quoteName('id') . ' = c.' . $db->quoteName('item_id')
-            . ' WHERE c.' . $db->quoteName('state') . ' = 1 AND i.' . $db->quoteName('state') . ' = 1'
-            . ' AND ' . $unitThreshold . ' > 0'
-            . ' AND c.' . $db->quoteName('available_quantity') . ' <= ' . $unitThreshold,
-        )->loadResult();
-
-        return $items + $combinations;
+        return \is_array($money) && isset($money['labels']) ? $this->cards()->trendOf(money: $money) : [];
     }
 
     /**
@@ -712,7 +816,7 @@ final class CoreCardProvider
                 'status' => (string) ($row->name ?? ''),
                 'color' => (string) ($row->color ?? ''),
                 'bg_color' => (string) ($row->bg_color ?? ''),
-                'url' => $canEditOrders ? Route::_('index.php?option=com_alfa&task=order.edit&id=' . (int) $row->id, false) : '',
+                'url' => $canEditOrders ? Route::link('administrator', AlfaHelper::withReturn('index.php?option=com_alfa&task=order.edit&id=' . (int) $row->id), false) : '',
             ];
         }
 

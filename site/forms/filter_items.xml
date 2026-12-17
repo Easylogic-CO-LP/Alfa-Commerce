@@ -9,8 +9,8 @@
                 hint="COM_ALFA_SEARCH_FILTER_SUBMIT"
                 label="COM_ALFA_FILTER_SEARCH_LABEL"
                 class="js-stools-search-string"
-                data-alfa-search="true"
-                data-alfa-context="catalogue"
+                data-search-enhance="true"
+                data-search-context="catalogue"
         />
 
         <!-- Category filter -->
@@ -55,6 +55,45 @@
                 hint="COM_ALFA_FILTER_ALL_MANUFACTURERS"
         />
 
+        <!-- Label filter -->
+        <!--
+            type="labelsfilter" (Alfa) offers the published labels set as filterable (Labels::filterable()), in the
+            Labels screen's order, named in the active language. NO <option> children, as the manufacturers above.
+            Several labels read as OR: a product that ticks any of them.
+        -->
+        <field
+                name="label"
+                type="labelsfilter"
+                multiple="true"
+                label="COM_ALFA_FILTER_LABEL_LBL"
+                layout="joomla.form.field.list-fancy-select"
+                onchange="this.form.submit();"
+                hint="COM_ALFA_FILTER_ALL_LABELS"
+        />
+
+        <!-- Discount rule filter -->
+        <!--
+            The products whose price for the visitor comes from the chosen rules now, as the price index recorded it
+            (ItemsModel: filter.discount); several rules read as OR. A menu item presets it from the published rules.
+            The listing's own bar shows it only while it is active, with those rules alone (ItemsModel::getFilterForm()).
+        -->
+        <field
+                name="discount"
+                type="model"
+                model="discounts"
+                column_value="id"
+                column_text="name"
+                state="1"
+                held="marked"
+                held_label="COM_ALFA_FILTER_DISCOUNT_HELD"
+                multiple="true"
+                label="COM_ALFA_FILTER_DISCOUNT_LBL"
+                description="COM_ALFA_FILTER_DISCOUNT_DESC"
+                layout="joomla.form.field.list-fancy-select"
+                onchange="this.form.submit();"
+                hint="COM_ALFA_FILTER_DISCOUNT_HINT"
+        />
+
         <!-- Price range -->
         <!--
             price_min and price_max feed the range slider on the front end.
@@ -64,8 +103,7 @@
         -->
         <field
                 name="price_min"
-                type="number"
-                step="0.01"
+                type="decimal"
                 min="0"
                 label="COM_ALFA_FILTER_PRICE_MIN_LBL"
                 hint="COM_ALFA_FILTER_PRICE_MIN_HINT"
@@ -73,8 +111,7 @@
 
         <field
                 name="price_max"
-                type="number"
-                step="0.01"
+                type="decimal"
                 min="0"
                 label="COM_ALFA_FILTER_PRICE_MAX_LBL"
                 hint="COM_ALFA_FILTER_PRICE_MAX_HINT"
@@ -113,6 +150,40 @@
             <option value="1">COM_ALFA_FILTER_ON_SALE_YES</option>
         </field>
 
+        <!-- New arrivals -->
+        <!--
+            When set to 1: only the products NewProducts counts as new (each product's own choice, always or never,
+            else the shop's days and counted-from setting, Options > General > Products). With no days the filter
+            keeps the products always new alone. Empty value = show all items.
+        -->
+        <field
+                name="new"
+                type="radio"
+                label="COM_ALFA_FILTER_NEW_LBL"
+                class="btn-group"
+                onchange="this.form.submit();"
+        >
+            <option value="">COM_ALFA_FILTER_NEW_ALL</option>
+            <option value="1">COM_ALFA_FILTER_NEW_YES</option>
+        </field>
+
+        <!-- Featured -->
+        <!--
+            When set to 1: only the featured products (the star of the Items list, the product's Featured switch).
+            Empty value = show all items. A menu item presets it (Only featured), and a module's View all link carries
+            it; the listing's own bar shows it only while it is active (ItemsModel::getFilterForm()).
+        -->
+        <field
+                name="featured"
+                type="radio"
+                label="COM_ALFA_FILTER_FEATURED_LBL"
+                class="btn-group"
+                onchange="this.form.submit();"
+        >
+            <option value="">COM_ALFA_FILTER_FEATURED_ALL</option>
+            <option value="1">COM_ALFA_FILTER_FEATURED_YES</option>
+        </field>
+
         <!-- Minimum discount amount -->
         <!--
             Maps to: WHERE pf.discount_amount >= X
@@ -120,8 +191,7 @@
         -->
         <field
                 name="discount_amount_min"
-                type="number"
-                step="0.01"
+                type="decimal"
                 min="0"
                 label="COM_ALFA_FILTER_DISCOUNT_AMOUNT_MIN_LBL"
                 hint="COM_ALFA_FILTER_DISCOUNT_AMOUNT_MIN_HINT"
@@ -147,8 +217,8 @@
             Itemfieldsfilter (Alfa\...\Administrator\Field) renders one fancy-select
             per filterable item-field, sourced from the Items model's memoised
             getAvailableItemFieldValues() and emitting the shared
-            filter[fields][<id>][] contract, the same data and state the
-            mod_alfa_filters module uses, no separate/duplicate query.
+            filter[fields][<id>][] contract, the same data and state a
+            filters module uses, no separate/duplicate query.
         -->
         <field
                 name="fields"
@@ -180,6 +250,9 @@
         >
             <option value="a.ordering ASC">COM_ALFA_ORDERING_ASC</option>
             <option value="a.ordering DESC">COM_ALFA_ORDERING_DESC</option>
+            <!-- The featured products first, then the others, each the newest first (ItemsModel::getListQuery()).
+                 Requires 'a.featured' in ItemsModel::$filter_fields -->
+            <option value="a.featured DESC">COM_ALFA_FEATURED_DESC</option>
             <option value="name ASC">COM_ALFA_NAME_ASC</option>
             <option value="name DESC">COM_ALFA_NAME_DESC</option>
             <option value="a.id ASC">COM_ALFA_ID_ASC</option>

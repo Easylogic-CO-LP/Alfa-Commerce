@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order\Task;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Event\Orders\OrderStatusChangeEvent;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskFailure;
@@ -59,7 +60,7 @@ final class OrderStatusEvent extends OrderTaskHandler
 
     /**
      * Whether onOrderStatusChange has a listener on the shared dispatcher, once the alfa group is imported as
-     * {@see self::run()} imports it: what a status change reads to decide whether its event single has work (2.2.0).
+     * {@see self::run()} imports it: what a status change reads to decide whether its event single has work.
      * When the listeners cannot be known (the group not imported: no application, or maintenance; or a plugin of the
      * group that failed to import) the single is owed: its run meets the same plugin then. A failure that ended the
      * caller's transaction reaches the caller.
@@ -92,9 +93,9 @@ final class OrderStatusEvent extends OrderTaskHandler
     /**
      * {@inheritdoc}
      *
-     * @since  2.1.4
+     * @since  3.0.0
      */
-    public function run(TaskRun $run): void
+    protected function work(TaskRun $run): void
     {
         $orderId = $run->subjectId();
         $payload = $run->payload();
@@ -107,8 +108,9 @@ final class OrderStatusEvent extends OrderTaskHandler
                 ->bind(':id', $orderId, ParameterType::INTEGER),
         )->loadObject();
 
+        // Deleted since the run started: the run after this one ends by the rule for a deleted order.
         if ($order === null) {
-            return;
+            throw TaskFailure::failed(message: 'Order #' . $orderId . ' was deleted as its status event started; Run again ends it.');
         }
 
         $from = (int) ($payload['from'] ?? 0);
@@ -128,7 +130,7 @@ final class OrderStatusEvent extends OrderTaskHandler
 
         // The feature plugins listen here; the component imports them when it boots, which a recovery run in another
         // process may not have done. Each listener is a task unit, named by the helper without reflection
-        // (Class::method, a repeat by its position), so a failed one is retried alone (2.2.0, mode A, an after phase).
+        // (Class::method, a repeat by its position), so a failed one is retried alone (broadcast, an after phase).
         $plugins = AlfaPluginHelper::get();
         $plugins->importGroup('alfa');
         $failed = [];
@@ -157,10 +159,10 @@ final class OrderStatusEvent extends OrderTaskHandler
             }
 
             $failed[] = $unit;
-            $run->unit(unit: $unit, outcome: TaskRun::FAILED, error: $error::class . ': ' . $error->getMessage());
+            $run->unit(unit: $unit, outcome: TaskRun::FAILED, error: $error::class . ': ' . ErrorText::of($error));
             Log::add(
                 entry:    'onOrderStatusChange listener ' . $unit . ' failed for order ' . $orderId . ' (' . $from . ' -> ' . $to . '): '
-                          . $error->getMessage() . "\n" . $error->getTraceAsString(),
+                          . ErrorText::of($error) . "\n" . $error->getTraceAsString(),
                 priority: Log::ERROR,
                 category: 'com_alfa.orders',
             );
@@ -178,7 +180,7 @@ final class OrderStatusEvent extends OrderTaskHandler
      */
     protected function what(array $payload): array
     {
-        return self::text('COM_ALFA_ORDER_TASK_STATUS_EVENT', (int) ($payload['to'] ?? 0));
+        return self::text('COM_ALFA_ORDER_TASK_STATUS_EVENT', ['status' => (int) ($payload['to'] ?? 0)]);
     }
 
     /**

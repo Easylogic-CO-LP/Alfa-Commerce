@@ -12,9 +12,12 @@ namespace Alfa\Component\Alfa\Administrator\View\Documenttypes;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\DocumenttypesModel;
 use Alfa\Component\Alfa\Administrator\Service\DocumentTypes\DocumentTypeRegistry;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
@@ -58,7 +61,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), DocumenttypesModel::class);
 
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
@@ -85,7 +88,7 @@ class HtmlView extends BaseHtmlView
     protected function addToolbar()
     {
         $user = $this->getCurrentUser();
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_DOCUMENTTYPES_TITLE'), 'generic');
 
@@ -123,9 +126,7 @@ class HtmlView extends BaseHtmlView
         }
 
         if (AlfaHelper::can(section: 'documents', action: 'delete', user: $user)) {
-            $toolbar->delete('documenttypes.delete')
-                ->message('JGLOBAL_CONFIRM_DELETE')
-                ->listCheck(true);
+            DeleteButton::add(toolbar: $toolbar, task: 'documenttypes.delete', asks: 'COM_ALFA_DELETE_ASKS_DOCUMENTTYPES');
         }
 
         $toolbar->linkButton('documents')

@@ -60,6 +60,8 @@
 
             <?php echo $this->form->renderField('state'); ?>
 
+            <?php echo $this->form->renderField('featured'); ?>
+
             <?php echo $this->form->renderField('version_note'); ?>
 
             <fieldset class="options-form">
@@ -112,7 +114,7 @@
                             'focusKeyword'            => $this->item->focus_keyword ?? '',
                             'contentField'            => 'desc',
                             'additionalContentFields' => [],
-                        ]);
+                        ], null, ['component' => 'com_alfa', 'client' => 1]);
                     ?>
                 </div>
             </fieldset>
@@ -151,4 +153,5 @@
     <?php echo HTMLHelper::_('uitab.endTabSet'); ?>
 
     <?php echo $this->form->renderControlFields(); ?>
+    <?php echo LayoutHelper::render('form.return', [], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 </form>

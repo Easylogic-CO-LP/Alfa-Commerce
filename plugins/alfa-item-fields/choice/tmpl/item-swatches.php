@@ -3,7 +3,7 @@
 /**
  * @package    Alfa Commerce
  * @author     Agamemnon Fakas <info@easylogic.gr>
- * @copyright  (C) 2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
  * @license    GNU General Public License version 3 or later; see LICENSE
  *
  * Choice field: item-page selector, swatches mode. Each value's chip uses its
@@ -23,6 +23,7 @@
 
 use Alfa\Component\Alfa\Site\Service\Facet\MediaStyle;
 use Alfa\Plugin\AlfaItemFields\Choice\Color\ChoiceColors;
+use Joomla\CMS\Language\Text;
 
 defined('_JEXEC') or die;
 
@@ -79,6 +80,8 @@ $swatchOf = static function (object $value): array {
                    title="<?php echo $esc($value->display_name); ?>">
                 <input type="radio" name="<?php echo $esc($inputName); ?>"
                        value="<?php echo $vid; ?>" class="variant-swatch-input" data-item-reload="<?php echo $esc($reloadScope); ?>"
+                    <?php // Out of stock is said, not only drawn struck through.?>
+                    <?php echo $isAvailable && !$isInStock ? 'aria-label="' . $esc(Text::sprintf('PLG_ALFA_ITEM_FIELDS_CHOICE_OUT_OF_STOCK_OF', $value->display_name)) . '"' : ''; ?>
                     <?php echo $selected === $vid ? 'checked' : ''; ?>
                     <?php echo $isAvailable ? '' : 'disabled'; ?>>
                 <span class="variant-swatch-chip" style="<?php echo $style; ?>"

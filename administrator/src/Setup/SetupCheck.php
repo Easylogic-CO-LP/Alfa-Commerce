@@ -25,8 +25,9 @@ use Throwable;
  *
  * Checks are collected the way tool actions are ({@see \Alfa\Component\Alfa\Administrator\Helper\ToolRegistry}):
  * core registers through {@see \Alfa\Component\Alfa\Administrator\Service\Setup\CoreSetupProvider}
- * and platform plugins answer `onAlfaCollectSetupChecks`, with ownership attributed by
- * the collector, never self-declared.
+ * and platform plugins answer `onAlfaCollectSetupChecks`, each naming itself as the
+ * contributor (group.element) to CollectSetupChecksEvent::add(), which records it as
+ * the check's owner: attribution, never an authorisation.
  *
  * @since  2.0.0
  */
@@ -99,7 +100,8 @@ final class SetupCheck
     public int $priority = 0;
 
     /**
-     * @var array<string, mixed> Collector-stamped metadata (`owner_group`/`owner_name`).
+     * @var array<string, mixed> Metadata; `owner_group`/`owner_name` are written by CollectSetupChecksEvent::add()
+     *                           for a plugin's check, and by CoreSetupProvider::check() (core / com_alfa) for core's.
      * @since  2.0.0
      */
     public array $metadata = [];
@@ -111,17 +113,30 @@ final class SetupCheck
     private $probe = null;
 
     /**
-     * @var callable|null What the reason names, as plain text: fn(): list<string>, the values of its placeholders
-     *                    (2.2.1). Asked only for a row that is not complete.
+     * @var Throwable|null Why the last run() could not answer: what its probe threw; null when it answered.
+     * @since  3.0.0
+     */
+    private ?Throwable $failure = null;
+
+    /**
+     * @var callable|null What the reason names: fn(): list<string|array>, the values of its placeholders, each plain
+     *                    text or a parameter of a core text. Asked only for a row that is not complete.
      * @since  2.2.1
      */
     private $reasonArguments = null;
 
     /**
-     * @var string The reason's key without placeholders, said when the values it names cannot be read (2.2.1).
+     * @var string The reason's key without placeholders, said when the values it names cannot be read.
      * @since  2.2.1
      */
     private string $reasonUnnamed = '';
+
+    /**
+     * @var callable|null A sentence the row says in every state, complete or not: fn(): string, a language key, or ''
+     *                    for none. For what the check leaves out on purpose, which a complete row would hide.
+     * @since  3.0.0
+     */
+    private $note = null;
 
     /**
      * @var callable|null One-click auto-fix (cascade provisioning). Wired by the wizard
@@ -178,9 +193,13 @@ final class SetupCheck
     }
 
     /**
-     * Name what the reason is about: its language string takes these values in its placeholders (2.2.1).
+     * Name what the reason is about: its language string takes these values in its placeholders.
      *
-     * @param callable $arguments fn(): list<string>, plain text; the checklist escapes them.
+     * @param callable $arguments fn(): list<string|array>, each plain text (a name, a code: the checklist escapes it) or
+     *                            a parameter of a core text ({@see \Alfa\Component\Alfa\Administrator\Helper\NotificationText::key()},
+     *                            plural(), number(), content(), join()), said in the language of whoever reads the
+     *                            checklist: the checklist's job keeps the values when it runs, under whatever ticked
+     *                            the runner, so words that are the shop's own are best given as keys.
      * @param string $unnamed The reason's key without placeholders, said when the values cannot be read (the probe
      *                        that reads them failed): a sentence, never a placeholder left unfilled.
      *
@@ -196,9 +215,9 @@ final class SetupCheck
 
     /**
      * The reason's key for the values read now: the reason, or its sentence without placeholders when it names values
-     * and none could be read (2.2.1).
+     * and none could be read.
      *
-     * @param list<string> $arguments What {@see self::reasonArgumentsNow()} answered.
+     * @param list<string|array> $arguments What {@see self::reasonArgumentsNow()} answered.
      *
      * @since  2.2.1
      */
@@ -208,9 +227,43 @@ final class SetupCheck
     }
 
     /**
-     * The values the reason names now; none when it names none or they cannot be read.
+     * A sentence the row says in every state, complete or not, read when the checklist is evaluated: what the
+     * check leaves out on purpose, which a complete row would otherwise hide.
      *
-     * @return list<string>
+     * @param callable $note fn(): string, a language key, or '' when there is nothing to say.
+     *
+     * @since  3.0.0
+     */
+    public function note(callable $note): static
+    {
+        $this->note = $note;
+
+        return $this;
+    }
+
+    /**
+     * The note's language key now; '' when the row has none, says none now, or it cannot be read.
+     *
+     * @since  3.0.0
+     */
+    public function noteNow(): string
+    {
+        if ($this->note === null) {
+            return '';
+        }
+
+        try {
+            return (string) ($this->note)();
+        } catch (Throwable) {
+            return '';
+        }
+    }
+
+    /**
+     * The values the reason names now, each plain text or a parameter of a core text; none when it names none or they
+     * cannot be read.
+     *
+     * @return list<string|array>
      *
      * @since  2.2.1
      */
@@ -221,7 +274,7 @@ final class SetupCheck
         }
 
         try {
-            return array_values(array_map('strval', (array) ($this->reasonArguments)()));
+            return array_values(array_map(static fn (mixed $value): string|array => \is_array($value) ? $value : (string) $value, (array) ($this->reasonArguments)()));
         } catch (Throwable) {
             return [];
         }
@@ -302,7 +355,8 @@ final class SetupCheck
      *
      * @param string $name Parameter name handed to the provisioner.
      * @param string $label Language key for the field label.
-     * @param callable $options fn(): array<string, string> value => label (already translated).
+     * @param callable $options fn(): array<string, string|array> value => label: plain text, or a parameter of a core
+     *                          text said in the reader's language (the checklist's job keeps the options).
      *
      *
      * @since  2.0.0
@@ -363,7 +417,8 @@ final class SetupCheck
 
     /**
      * Run the detector and normalise its answer to a STATE_* string. A throwing probe
-     * answers `warn`, never `pass`: an unanswerable check is not a completed one.
+     * answers `warn`, never `pass`: an unanswerable check is not a completed one; what it
+     * threw is kept for {@see self::failure()}.
      *
      * @return string One of the STATE_* constants.
      *
@@ -371,9 +426,13 @@ final class SetupCheck
      */
     public function run(): string
     {
+        $this->failure = null;
+
         try {
             $result = ($this->probe)();
-        } catch (Throwable) {
+        } catch (Throwable $e) {
+            $this->failure = $e;
+
             return self::STATE_WARN;
         }
 
@@ -382,6 +441,29 @@ final class SetupCheck
         }
 
         return $result ? self::STATE_PASS : self::STATE_FAIL;
+    }
+
+    /**
+     * Why the last {@see self::run()} could not answer: what its probe threw, null when it answered. The checklist's job
+     * keeps such a step as not checked, with why, instead of as the probe's own answer.
+     *
+     * @since  3.0.0
+     */
+    public function failure(): ?Throwable
+    {
+        return $this->failure;
+    }
+
+    /**
+     * Whether the merchant may ignore this step: a recommended or optional step may be, a required one never. The tier
+     * alone decides; a check needs nothing else for it.
+     *
+     *
+     * @since  3.0.0
+     */
+    public function ignorable(): bool
+    {
+        return $this->tier !== self::TIER_REQUIRED;
     }
 
     /**

@@ -24,9 +24,8 @@ use Joomla\CMS\Layout\LayoutHelper;
             <span class="icon-trash" aria-hidden="true"></span>
         </div>
         <div>
-            <h4 class="text-danger mb-2"><?php echo Text::_('COM_ALFA_EXTENSIONS_CLEAR_HEADER'); ?></h4>
             <p><?php echo Text::_('COM_ALFA_EXTENSIONS_CLEAR_CONFIRM'); ?></p>
-            <?php echo LayoutHelper::render('actions.typedconfirm', ['phrase' => ClearDataExtensions::PHRASE, 'id' => 'alfa-extensions-clear-phrase', 'form' => 'adminForm'], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+            <?php echo LayoutHelper::render('actions.typedconfirm', ['phrase' => ClearDataExtensions::PHRASE, 'id' => 'extensions-clear-phrase', 'form' => 'adminForm'], null, ['component' => 'com_alfa', 'client' => 1]); ?>
         </div>
     </div>
 </div>

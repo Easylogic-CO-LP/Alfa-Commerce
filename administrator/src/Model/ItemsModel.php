@@ -12,11 +12,23 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 // No direct access.
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\AudienceTags;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryScope;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\Reach;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\RuleReach;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ItemFieldValueProjection;
+use Alfa\Component\Alfa\Administrator\Service\Search\WordMatcher;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
+use Alfa\Component\Alfa\Site\Service\Pricing\ActiveDateCondition;
 use Exception;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
@@ -49,6 +61,22 @@ class ItemsModel extends AlfaListModel
     private ?array $alfaEnriched = null;
 
     /**
+     * The products each keyword of this request found ({@see self::searchedIds()}).
+     *
+     * @var array<string, int[]>
+     *
+     * @since  3.0.0
+     */
+    private array $searched = [];
+
+    /**
+     * What the list says of its search, a language key, or null ({@see self::searchNotice()}).
+     *
+     * @since  3.0.0
+     */
+    private ?string $searchNotice = null;
+
+    /**
     * Constructor.
     *
      * @param array $config An optional associative array of configuration settings.
@@ -61,6 +89,7 @@ class ItemsModel extends AlfaListModel
         if (empty($config['filter_fields'])) {
             $config['filter_fields'] = [
                 'state', 'a.state',
+                'featured', 'a.featured',
                 'ordering', 'a.ordering',
                 'created_by', 'a.created_by',
                 'modified_by', 'a.modified_by',
@@ -115,7 +144,23 @@ class ItemsModel extends AlfaListModel
      */
     protected function populateState($ordering = 'a.id', $direction = 'DESC')
     {
+        // A Reach list (of a discount rule, a page section or a label) keeps its search, filters, ordering and page
+        // apart, per record: the products screen and the product picker never read them, nor one record's list another's.
+        $reach = Reach::request();
+
+        if ($reach !== null) {
+            $this->context .= '.reach.' . $reach['kind'] . '.' . $reach['id'];
+        }
+
         parent::populateState($ordering, $direction);
+
+        // The Reach list is the published products the record applies to, by the list's own filter of its kind,
+        // whatever the request's filters say. Its total is the Reach's count.
+        if ($reach !== null) {
+            $filter = Reach::FILTERS[$reach['kind']];
+            $this->setState('filter.' . $filter, $reach['kind'] === Reach::LABEL ? [$reach['id']] : $reach['id']);
+            $this->setState('filter.state', '1');
+        }
     }
 
     /**
@@ -133,31 +178,8 @@ class ItemsModel extends AlfaListModel
      */
     protected function getStoreId($id = '')
     {
-        // Serialise EVERY filter into the cache identity, including filters a plugin
-        // declared through onAlfaAdminListFilters, which a hand-enumerated list would
-        // silently omit (stale cache + the contract's list phases skipping re-runs).
-        // Same discipline as the orders grid.
-        $filters = [];
-
-        // toArray(), NOT (array): the model State keeps LITERAL dotted keys
-        // ('filter.category'), and an object cast hands back the protected
-        // properties instead, so this loop used to match nothing at all and every
-        // filter combination shared one store id.
-        foreach ($this->getState()->toArray() as $key => $value) {
-            if (str_starts_with((string) $key, 'filter.')) {
-                // filter.fields is nested ([fieldId => [valueIds]]), so a flat implode
-                // would stringify "Array" and collide two different selections.
-                $filters[$key] = \is_array($value) ? json_encode($value) : (string) $value;
-            }
-        }
-
-        ksort($filters);
-
-        foreach ($filters as $key => $value) {
-            $id .= ':' . $key . '=' . $value;
-        }
-
-        return parent::getStoreId($id);
+        // Every filter of the state goes into the identity, nested ones as JSON.
+        return parent::getStoreId(AlfaHelper::listStoreId($id, $this->getState()->toArray()));
     }
 
     /**
@@ -205,8 +227,7 @@ class ItemsModel extends AlfaListModel
         }
 
         $facetQuery = function (array $fieldFilter, ?int $only) use ($db) {
-            $sub = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()
-                ->createModel('Items', 'Administrator', ['ignore_request' => true]);
+            $sub = Models::create(ItemsModel::class, ['ignore_request' => true]);
 
             foreach ($this->getState()->toArray() as $key => $value) {
                 if (str_starts_with((string) $key, 'filter.')) {
@@ -272,7 +293,7 @@ class ItemsModel extends AlfaListModel
             }
 
             $result[$fieldId] = [
-                'label' => (string) ($field->display_name ?? $field->field_name ?? ''),
+                'label' => (string) ($field->display_name ?? ('#' . (int) $fieldId)),
                 'retired' => !empty($field->retired),
                 'values' => $values,
             ];
@@ -302,7 +323,7 @@ class ItemsModel extends AlfaListModel
     private function applyStockFilter(QueryInterface $query, string $stock): void
     {
         $db = $this->getDatabase();
-        $global = (float) ComponentHelper::getParams('com_alfa')->get('stock_low', 0);
+        $global = (float) ComponentHelper::getParams('com_alfa')->get('stock_low', 5);
         $itemMark = 'COALESCE(NULLIF(' . $db->quoteName('a.stock_low') . ', 0), ' . $global . ')';
         $unitMark = 'COALESCE(NULLIF(' . $db->quoteName('c.stock_low') . ', 0), NULLIF(' . $db->quoteName('a.stock_low') . ', 0), ' . $global . ')';
         // A tracked quantity never initialised is NULL, and NULL <= 0 is not true: read
@@ -449,12 +470,49 @@ class ItemsModel extends AlfaListModel
             $query->where('(a.state IN (0, 1))');
         }
 
+        // Featured or not: the star of the list (the REST API's filter[featured]).
+        $featured = $this->getState('filter.featured');
+
+        if (is_numeric($featured)) {
+            $query->where($db->quoteName('a.featured') . ' = ' . ((int) $featured === 1 ? 1 : 0));
+        }
+
+        // Who sees it: everyone, only some, or one user group, by the catalogue's own rule (a product without lists of
+        // its own follows its main category's), so the list gives exactly the products its tags name.
+        $audience = CatalogAccessPolicy::audienceCondition(
+            db:     $db,
+            record: CatalogAccessPolicy::RECORD_ITEM,
+            alias:  'a',
+            value:  (string) $this->getState('filter.audience', ''),
+        );
+
+        if ($audience !== null) {
+            $query->where($audience);
+        }
+
         // Stock: in, running low, out. The dashboard's stock tiles link here with these
         // filters and must count by the same definitions (see applyStockFilter).
         $stock = (string) $this->getState('filter.stock', '');
 
         if ($stock !== '') {
             $this->applyStockFilter($query, $stock);
+        }
+
+        // The products whose stock, prices or own fields changed at or after a UTC time (the REST API's
+        // filter[changed_since], read by the controller into UTC to the microsecond), a range read on
+        // idx_commerce_changed.
+        $changedSince = (string) $this->getState('filter.changed_since', '');
+
+        if ($changedSince !== '') {
+            $query->where($db->quoteName('a.commerce_changed_at') . ' >= ' . $db->quote($changedSince));
+        }
+
+        // One product by its own SKU, exactly (the REST API's filter[sku]): equal in the column's collation, so
+        // letter case does not count, and never a part of another SKU as the search's match is.
+        $sku = trim((string) $this->getState('filter.sku', ''));
+
+        if ($sku !== '') {
+            $query->where($db->quoteName('a.sku') . ' = ' . $db->quote($sku));
         }
 
         // Filter by category (multi-select, many-to-many). Matches the selected
@@ -481,8 +539,63 @@ class ItemsModel extends AlfaListModel
             );
         }
 
+        // Filter by label (multi-select): the products that show any of them, given one by one or reached by its
+        // categories and not turned off (the Labels list's count links here, and a label's Reach list is this filter
+        // with the label alone).
+        $labels = array_values(array_filter(array_map('intval', (array) $this->getState('filter.label'))));
+
+        if ($labels !== []) {
+            $query->where(ItemLabels::carriesSql(
+                db:       $db,
+                labelIds: $labels,
+                scopes:   array_filter(CategoryScope::labels()->stored(db: $db, ids: $labels), static fn (array $scope): bool => $scope['categories'] !== []),
+                itemId:   $db->quoteName('a.id'),
+            ));
+        }
+
+        // The products limited to shipping methods, and to payment methods (a method's delete and unpublish link
+        // here): a list that names some of the chosen methods, one that names them alone, or one with no published
+        // method on it. The condition is the one the method's own counts are made of.
+        foreach (MethodKind::cases() as $kind) {
+            $methodList = ItemMethods::productSql(
+                db:        $db,
+                kind:      $kind,
+                itemId:    $db->quoteName('a.id'),
+                methodIds: (array) $this->getState('filter.' . $kind->value),
+                list:      (string) $this->getState('filter.' . $kind->value . '_list', ItemMethods::LIST_ANY),
+            );
+
+            if ($methodList !== null) {
+                $query->where($methodList);
+            }
+        }
+
+        // The products one discount rule reaches today (the rule form's Reach list, and this screen's own filter), by
+        // the reach's own condition: the Reach's count is this list's total.
+        $discount = (int) $this->getState('filter.discount');
+
+        if ($discount > 0) {
+            $query->where(RuleReach::productSql(kind: RuleReach::DISCOUNT, ruleId: (string) $discount, itemId: $db->quoteName('a.id')));
+        }
+
+        // The products a page section shows on (its Reach list), by the same rule the product page and the form's count
+        // follow: its categories, less the products that hide it.
+        $pageSection = (int) $this->getState('filter.page_section');
+
+        if ($pageSection > 0) {
+            $reach = CategoryScope::sections()->storedOne(db: $db, id: $pageSection);
+            $query->where(CategoryScope::sections()->reachSql(
+                db:                $db,
+                id:                $pageSection,
+                categories:        $reach['categories'],
+                withSubcategories: $reach['with_subcategories'],
+                excluded:          $reach['excluded'],
+                itemId:            $db->quoteName('a.id'),
+            ));
+        }
+
         // Item-field value filter (Size, Color, ...)
-        // The SAME contract the storefront and mod_alfa_filters use:
+        // The SAME contract the storefront and a filters module use:
         // filter[fields][<id>][] -> AND across fields, OR within a field, over the
         // shared projection. Reusing it is what lets "used by 12 items" on a field
         // be a link straight into this grid, and what guarantees the admin count
@@ -496,23 +609,16 @@ class ItemsModel extends AlfaListModel
             ));
         }
 
-        // Filter by search in title
+        // Filter by search: the id, or the words of the name, alias and codes through the shop's search index, by their
+        // beginning (WordMatcher::adminIds()), never a scan of every product's texts.
         $search = $this->getState('filter.search');
 
         if (!empty($search)) {
             if (stripos($search, 'id:') === 0) {
                 $query->where('a.id = ' . (int) substr($search, 3));
             } else {
-                $search = $db->Quote('%' . $db->escape($search, true) . '%');
-                // HAVING: `name` is the COALESCE alias from the lang join; sku/gtin/mpn
-                // are real columns (selected via a.*). Match any of them.
-                $query->having(
-                    '(' . $db->quoteName('name') . ' LIKE ' . $search
-                    . ' OR ' . $db->quoteName('a.sku') . ' LIKE ' . $search
-                    . ' OR ' . $db->quoteName('a.gtin') . ' LIKE ' . $search
-                    . ' OR ' . $db->quoteName('a.mpn') . ' LIKE ' . $search
-                    . ')',
-                );
+                $found = $this->searchedIds(keyword: (string) $search);
+                $query->where($found === [] ? '0 = 1' : $db->quoteName('a.id') . ' IN (' . implode(',', $found) . ')');
             }
         }
 
@@ -522,9 +628,43 @@ class ItemsModel extends AlfaListModel
 
         if ($orderCol && $orderDirn) {
             $query->order($db->quoteName($orderCol) . ' ' . (strtoupper((string) $orderDirn) === 'DESC' ? 'DESC' : 'ASC'));
+            $this->orderByKeyLast($query, (string) $orderCol, (string) $orderDirn);
         }
 
         return $query;
+    }
+
+    /**
+     * The products a search finds, read once per keyword in a request (the list and its count build the query twice),
+     * and what the list says of it: that more products wait for their search words than one search reads directly, or
+     * that a word was read to its bound.
+     *
+     * @param string $keyword The search as typed.
+     *
+     * @return int[]
+     *
+     * @since  3.0.0
+     */
+    private function searchedIds(string $keyword): array
+    {
+        if (!isset($this->searched[$keyword])) {
+            $answer = (new WordMatcher())->adminIds(keyword: $keyword, tag: MultilingualHelper::getCurrentLanguageTag());
+            $this->searched[$keyword] = $answer['ids'];
+            $this->searchNotice = $answer['partial'] ? 'COM_ALFA_ITEMS_LIST_SEARCH_PARTIAL' : ($answer['cut'] ? 'COM_ALFA_ITEMS_LIST_SEARCH_CUT' : null);
+        }
+
+        return $this->searched[$keyword];
+    }
+
+    /**
+     * What the list says of its search, a language key: the search could not read every product, or read a word to its
+     * bound; null when it read them all.
+     *
+     * @since  3.0.0
+     */
+    public function searchNotice(): ?string
+    {
+        return $this->searchNotice;
     }
 
     /**
@@ -568,6 +708,32 @@ class ItemsModel extends AlfaListModel
             langTableBase:     '#__alfa_manufacturers',
             langPrimaryColumn: 'id_manufacturer',
         );
+
+        // The labels each product carries, shown under its name: one query for the page's rows, the shop's labels with
+        // their categories read once, the products' categories from the rows (category_ids), the own labels from the
+        // settings column the rows already hold.
+        $settings = [];
+        $categories = [];
+
+        foreach ($items as $item) {
+            $settings[(int) $item->id] = $item->label_settings ?? null;
+            $categories[(int) $item->id] = array_values(array_filter(array_map('intval', explode(',', (string) ($item->category_ids ?? '')))));
+        }
+
+        $chips = ItemLabels::chips(db: $db, settings: $settings, now: ActiveDateCondition::now(), categories: $categories);
+
+        foreach ($items as $item) {
+            $item->label_chips = $chips[(int) $item->id] ?? [];
+        }
+
+        // Who sees each product, for the tag under its name when not everyone does: read for the page at once.
+        if (!Factory::getApplication()->isClient('api')) {
+            $audiences = AudienceTags::read(db: $db, record: CatalogAccessPolicy::RECORD_ITEM, ids: array_column($items, 'id'));
+
+            foreach ($items as $item) {
+                $item->audience = $audiences[(int) $item->id] ?? null;
+            }
+        }
 
         // Derive the inline-editability of the stock cell from the counts the
         // list query already returned; no query here, and the UX mirror only:

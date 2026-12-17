@@ -11,9 +11,10 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Factory;
-use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Throwable;
 
@@ -205,7 +206,7 @@ final class OrderCurrency
      */
     public static function refusal(): string
     {
-        return self::text(key: self::REFUSAL_KEY);
+        return StaffWords::of(key: self::REFUSAL_KEY);
     }
 
     /**
@@ -218,7 +219,7 @@ final class OrderCurrency
      */
     public static function notice(): string
     {
-        return self::text(key: self::NOTICE_KEY);
+        return StaffWords::of(key: self::NOTICE_KEY);
     }
 
     /**
@@ -231,7 +232,7 @@ final class OrderCurrency
      */
     public static function notFound(): string
     {
-        return self::text(key: self::NOT_FOUND_KEY);
+        return StaffWords::of(key: self::NOT_FOUND_KEY);
     }
 
     /**
@@ -295,7 +296,7 @@ final class OrderCurrency
             $currency = Currency::loadById($currencyId);
         } catch (Throwable $e) {
             return [
-                'detail' => 'order #' . $orderId . ' stores id_currency ' . $currencyId . ', which cannot be read: ' . $e->getMessage(),
+                'detail' => 'order #' . $orderId . ' stores id_currency ' . $currencyId . ', which cannot be read: ' . ErrorText::of($e),
                 'cause' => $e,
             ];
         }
@@ -345,26 +346,5 @@ final class OrderCurrency
         }
 
         return new OrderCurrencyException(orderId: $orderId, detail: $detail, previous: $previous, orderExists: $orderExists);
-    }
-
-    /**
-     * A sentence of the component's back-office language file.
-     *
-     * The storefront and the API do not load that file on their own.
-     *
-     * @param string $key Language key.
-     *
-     *
-     * @since  2.0.0
-     */
-    private static function text(string $key): string
-    {
-        try {
-            Factory::getApplication()->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
-        } catch (Throwable $e) {
-            // No application to load a language into: the key is all there is.
-        }
-
-        return Text::_($key);
     }
 }

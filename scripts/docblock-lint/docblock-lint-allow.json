@@ -1,0 +1,4 @@
+{
+ "format": "one entry per file + rule + the first words of the docblock left behind (D1) or the sample (D2 to D4), with the number of findings it covers; an entry that matches nothing, or another number of findings, fails",
+ "entries": []
+}

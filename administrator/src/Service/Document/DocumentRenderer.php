@@ -11,10 +11,12 @@ namespace Alfa\Component\Alfa\Administrator\Service\Document;
 
 defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
+use Alfa\Component\Alfa\Administrator\Helper\InstalledLanguage;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Language;
 use Joomla\CMS\Layout\LayoutHelper;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -37,9 +39,16 @@ final class DocumentRenderer
     /**
      * Language-constant prefix for shipped position defaults:
      * COM_ALFA_DOCUMENT_DEFAULT_<POSITION> (the email-composer naming
-     * convention, documented in the Templating tab's help note).
+     * convention, documented in the manual's page on documents).
      */
     private const DEFAULT_KEY_PREFIX = 'COM_ALFA_DOCUMENT_DEFAULT_';
+
+    /**
+     * The separators of each document language read in this request ({@see self::separators()}).
+     *
+     * @var array<string, array{decimal: string, thousands: string}>
+     */
+    private static array $separators = [];
 
     /**
      * Render a document to its complete standalone HTML page.
@@ -49,7 +58,7 @@ final class DocumentRenderer
      *
      * @return string Full HTML (doctype -> </html>).
      *
-     * @throws RuntimeException When the document does not exist.
+     * @throws DocumentRefusedException When the document does not exist.
      *
      * @since  2.0.0
      */
@@ -66,14 +75,23 @@ final class DocumentRenderer
         $document = $db->loadObject();
 
         if ($document === null) {
-            throw new RuntimeException("DocumentRenderer: document #{$documentId} does not exist.");
+            throw DocumentRefusedException::gone(documentId: $documentId);
         }
 
-        // Labels print in the DOCUMENT's language: merge that language's
-        // com_alfa strings over the current ones (falls back to en-GB
-        // while translations are pending).
+        // Labels print in the DOCUMENT's language: that language's com_alfa
+        // strings are merged over the ones this request holds. A string the
+        // document's language lacks, or every string of a language Alfa
+        // Commerce has no translation for, stays as the request holds it: the
+        // request's own language's once the request has loaded Alfa's
+        // strings, else English's, which Joomla loads first. A language that
+        // is not an installed administrator language is never loaded
+        // (InstalledLanguage::tag()): the labels stay as the request holds them.
         $lang = Factory::getApplication()->getLanguage();
-        $lang->load('com_alfa', JPATH_ADMINISTRATOR, (string) $document->language, true);
+        $documentTag = InstalledLanguage::tag(tag: (string) $document->language);
+
+        if ($documentTag !== null) {
+            $lang->load('com_alfa', JPATH_ADMINISTRATOR, $documentTag, true);
+        }
 
         $series = self::loadSeries(db: $db, seriesId: (int) $document->id_series);
         $layoutId = self::layoutId(document: $document, series: $series);
@@ -125,6 +143,66 @@ final class DocumentRenderer
             null,
             ['component' => 'com_alfa', 'client' => 1],
         );
+    }
+
+    /**
+     * The separators a document's numbers print with, those of the document's own language: its amounts, its
+     * quantities and its tax rates. An English document prints 1,234.56, 1,200 and 15.5%; a Greek one 1.234,56, 1.200
+     * and 15,5%; whoever prints it and in whatever language the request runs (the back office, the REST API, the PDF of
+     * a status e-mail). Only how the numbers are written follows the language: what is stored, the totals and the
+     * REST API's figures do not change.
+     *
+     * Read from Joomla's own file of the document's language in the administrator (joomla.ini, its DECIMALS_SEPARATOR
+     * and THOUSANDS_SEPARATOR), apart from the request's language, once per language and request; English's when that
+     * language has no administrator joomla.ini of its own that names both, or is not an installed administrator language
+     * ({@see InstalledLanguage::tag()}), which is never loaded. The labels come from another file, Alfa
+     * Commerce's own (com_alfa.ini) of that language, and where it is missing or lacks a string the label stays as the
+     * request holds it ({@see self::render()}): so a language that Joomla's administrator has and Alfa Commerce's
+     * translations do not prints the request's labels with that language's separators (a French document printed from
+     * an English request: English labels, 15,5%). A partial drawn without a document prints with
+     * the request's language's separators, by the same rule: English's when the request's language names neither (a
+     * command line request, which loads no joomla.ini).
+     *
+     * @param object|null $document The document row (its `language`); null for a partial drawn without one.
+     *
+     * @return array{decimal: string, thousands: string}
+     *
+     * @since  3.0.0
+     */
+    public static function separators(?object $document): array
+    {
+        if ($document === null) {
+            return self::separatorsOf(language: Factory::getApplication()->getLanguage());
+        }
+
+        $tag = InstalledLanguage::tag(tag: (string) ($document->language ?? '')) ?? 'en-GB';
+
+        if (!isset(self::$separators[$tag])) {
+            self::$separators[$tag] = self::separatorsOf(language: NotificationText::own(tag: $tag));
+        }
+
+        return self::$separators[$tag];
+    }
+
+    /**
+     * The two separators a language names, or English's (its administrator joomla.ini) when it does not name both.
+     *
+     * @param Language $language The language read.
+     *
+     * @return array{decimal: string, thousands: string}
+     *
+     * @since  3.0.0
+     */
+    private static function separatorsOf(Language $language): array
+    {
+        if (!$language->hasKey('DECIMALS_SEPARATOR') || !$language->hasKey('THOUSANDS_SEPARATOR')) {
+            $language = NotificationText::own(tag: 'en-GB');
+        }
+
+        return [
+            'decimal' => $language->_('DECIMALS_SEPARATOR'),
+            'thousands' => $language->_('THOUSANDS_SEPARATOR'),
+        ];
     }
 
     /**
@@ -587,8 +665,8 @@ final class DocumentRenderer
      * A summary row is the lines of one rate and VAT category, summed at issue
      * (DocumentIssuer::buildTaxSummary()). Its `tax_names` are the distinct
      * names those same lines froze, in the order the lines print, so two rules
-     * at one rate print apart; a row whose lines froze none (every document
-     * issued before 2.2.0) has none and prints its rate alone. Read from the
+     * at one rate print apart; a row whose lines froze none
+     * has none and prints its rate alone. Read from the
      * frozen lines only: a rule renamed since never reaches a document.
      *
      * @param object[] $taxes The frozen summary rows.

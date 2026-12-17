@@ -16,7 +16,7 @@ use SimpleXMLElement;
 
 /**
  * The Alfa Commerce versions an extension says it is built for: the one reader of the alfacore element of an
- * extension's manifest (2.2.1).
+ * extension's manifest.
  *
  * An Alfa extension declares, in the manifest of each plugin and module it installs, beside the version, the lines of
  * Alfa Commerce it is built for (a package's own manifest is not read by core's notice; a package declares the same
@@ -105,7 +105,7 @@ final class AlfaCoreRange
         }
 
         if ($max !== null && preg_match(self::LINE, $max) !== 1) {
-            throw new InvalidArgumentException('its alfacore element has max="' . $max . '", which is not a line of Alfa Commerce such as 2.3');
+            throw new InvalidArgumentException('its alfacore element has max="' . $max . '", which is not a line of Alfa Commerce such as 3.0');
         }
 
         if ($max !== null && version_compare($max, $min, '<')) {
@@ -192,12 +192,17 @@ final class AlfaCoreRange
     }
 
     /**
-     * The range in words for the logs and the installer: "2.1 to 2.1", "2.2 and later".
+     * The range in words for the logs and the installer: "3.0", "2.2 to 3.0", "2.2 and later". A range of one line
+     * names that line once.
      *
      * @since  2.2.1
      */
     public function describe(): string
     {
-        return $this->max === null ? $this->min . ' and later' : $this->min . ' to ' . $this->max;
+        return match (true) {
+            $this->max === null => $this->min . ' and later',
+            $this->max === $this->min => $this->min,
+            default => $this->min . ' to ' . $this->max,
+        };
     }
 }

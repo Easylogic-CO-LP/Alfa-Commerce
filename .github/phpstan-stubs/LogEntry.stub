@@ -1,0 +1,17 @@
+<?php
+
+// Joomla's LogEntry::$priority is documented as a string. It holds one of Log's priority constants, integers: the
+// constructor takes it as an int and keeps it only when it is one of LogEntry::$priorities, else Log::INFO. PHPStan
+// reads the property as what it holds, so a suite's logger that records an entry's priority compares integers.
+
+namespace Joomla\CMS\Log;
+
+class LogEntry
+{
+    /**
+     * The priority of the message to be logged: one of Log's priority constants.
+     *
+     * @var int
+     */
+    public $priority;
+}

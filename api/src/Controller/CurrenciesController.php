@@ -48,6 +48,8 @@ class CurrenciesController extends ApiController
      */
     public function displayList()
     {
+        $this->boundListPage();
+
         $apiFilterInfo = $this->input->get('filter', [], 'array');
 
         if (\array_key_exists('search', $apiFilterInfo)) {
@@ -72,7 +74,7 @@ class CurrenciesController extends ApiController
     }
 
     /**
-     * A currency is deleted from the trash only, as the administrator's list of currencies deletes it (2.2.1).
+     * A currency is deleted from the trash only, as the administrator's list of currencies deletes it.
      *
      * @since  2.2.1
      */

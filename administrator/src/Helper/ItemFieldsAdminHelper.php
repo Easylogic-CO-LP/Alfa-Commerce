@@ -12,13 +12,22 @@ namespace Alfa\Component\Alfa\Administrator\Helper;
 // No direct access
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Event\Catalog\RelatedLinksChangedEvent;
+use Alfa\Component\Alfa\Administrator\Rule\DecimalRule;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartQuantityPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CommerceChange;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PriceRowPlaces;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RelatedItems;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\SkuIndex;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockVisibilityPolicy;
+use Alfa\Component\Alfa\Administrator\Service\FailedException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\BackorderPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryCommands;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryContext;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryIntegrityException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryProjectionMismatchException;
@@ -29,12 +38,24 @@ use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryUnitException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryUnitRetirementException;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\LocationPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\QuantityDecimal;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\StockHeldRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\ItemFields\ItemFieldDisplayResolver;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\DiscountUnits;
+use Alfa\Component\Alfa\Administrator\Service\Pricing\PriceFloor;
+use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
+use Alfa\Component\Alfa\Administrator\Service\StockAlert\StockAlerts;
+use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
+use Alfa\Component\Alfa\Site\Service\Pricing\PriceDataLoader;
+use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
 use InvalidArgumentException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Filter\InputFilter;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Layout\LayoutHelper;
+use Joomla\CMS\Log\Log;
+use Joomla\Database\ParameterType;
 use RuntimeException;
 use Throwable;
 
@@ -68,7 +89,7 @@ class ItemFieldsAdminHelper
      *
      * @since  2.0.0
      */
-    private const PRICE_ROW_COLUMNS = [
+    public const PRICE_ROW_COLUMNS = [
         'id', 'mode', 'operation', 'value', 'override_value', 'override_type',
         'currency_id', 'country_id', 'usergroup_id', 'user_id',
         'quantity_start', 'quantity_end', 'publish_up', 'publish_down', 'state',
@@ -117,7 +138,7 @@ class ItemFieldsAdminHelper
         'weight', 'width', 'height', 'depth',
         'quantity_min', 'quantity_max', 'quantity_step',
         'stock_action', 'stock_low', 'low_stock_notify', 'manage_stock',
-        'backorder', 'min_qty',
+        'backorder', 'min_qty', 'discount_rules',
         'name', 'short_desc', 'full_desc', 'stock_low_message', 'stock_zero_message',
     ];
 
@@ -156,6 +177,8 @@ class ItemFieldsAdminHelper
         'manage_stock' => self::CAST_BOOL,
         'stock_action' => self::CAST_ENUM_STOCK_ACTION,
         'backorder' => self::CAST_ENUM_BACKORDER,
+        // The variant's own discount rules switch: blank follows the product.
+        'discount_rules' => self::CAST_BOOL,
     ];
 
     /**
@@ -264,6 +287,11 @@ class ItemFieldsAdminHelper
      *    deliberately ignores (core showon.js crashes on missing targets), so
      *    the rule has to be applied to the descriptor list itself.
      *
+     * A field's help is its `variant_description` where the item form gives one, else its `description`: where an
+     * empty value, or a choice, means something else for a variant (the product's setting first, not the shop's), the
+     * product's help would be untrue in the variant's window. The stock action's choice that follows the shop is named
+     * as on the product form ({@see self::stockActionGlobalText()}).
+     *
      * @param bool $virtual Whether the parent item needs no shipping.
      *
      * @return array<string, object> name => descriptor
@@ -318,14 +346,26 @@ class ItemFieldsAdminHelper
                 // Field type without options: fine.
             }
 
+            if ($name === 'stock_action') {
+                $global = self::stockActionGlobalText(options: $options);
+
+                foreach ($options as $option) {
+                    if ($global !== null && (int) $option->value === StockVisibilityPolicy::ACTION_INHERIT) {
+                        $option->text = $global;
+                    }
+                }
+            }
+
+            $help = (string) $field->getAttribute('variant_description', '') ?: (string) $field->getAttribute('description', '');
             $built[$name] = (object) [
                 'name' => $name,
                 'label' => Text::_((string) $field->getAttribute('label', $name)),
-                'description' => ((string) $field->getAttribute('description', '') !== '')
-                    ? Text::_((string) $field->getAttribute('description')) : '',
+                'description' => $help !== '' ? Text::_($help) : '',
                 'type' => $type,
                 'multilingual' => $multilingual,
                 'cast' => $cast,
+                // The smallest number the field takes, '' for none.
+                'min' => (string) $field->getAttribute('min', ''),
                 'options' => $options,
                 // What the "inherit the item" option POSTS. Blank normally; a
                 // reserved token when the field's own options already spend ''
@@ -337,6 +377,129 @@ class ItemFieldsAdminHelper
         $descriptors[$shape] = $built;
 
         return $built;
+    }
+
+    /**
+     * The words of the stock action's choice that follows the shop's setting ({@see StockVisibilityPolicy::ACTION_INHERIT},
+     * -1), naming that setting as Joomla's own "Use Global (x)" does: the same on the product form and in a variant's
+     * window, where the choice skips the product and follows the shop too.
+     *
+     * @param array<object{value: string, text: string}> $options The stock action's choices, their words translated or
+     *                                                            their language keys.
+     *
+     * @return string|null The words, or null when no choice is the shop's setting.
+     *
+     * @since  3.0.0
+     */
+    public static function stockActionGlobalText(array $options): ?string
+    {
+        $global = (string) (new StockVisibilityPolicy())->globalAction();
+
+        foreach ($options as $option) {
+            if ((string) $option->value === $global) {
+                return Text::sprintf('JGLOBAL_USE_GLOBAL_VALUE', Text::_((string) $option->text));
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The tab of a variant's Edit window each overridable field is on; a scalar not named here is on the Stock tab, and
+     * the name, above the tabs, is on none ('').
+     *
+     * @var array<string, string>
+     *
+     * @since  3.0.0
+     */
+    public const OWN_VALUE_TABS = [
+        'name' => '',
+        'short_desc' => 'combo-general',
+        'full_desc' => 'combo-general',
+        'stock_low_message' => 'combo-logistics',
+        'stock_zero_message' => 'combo-logistics',
+        'discount_rules' => 'combo-pricing',
+    ];
+
+    /**
+     * What a variant holds of its own rather than as its product: the one count the variants table's tags and the
+     * Edit window's tab badges are made from.
+     *
+     * Each overridable field the variant gives a value of its own is one entry, named with its field's label, and a
+     * text is one entry per language it is written in (Name (English)). A quantity rule of exactly 0 follows the
+     * product as a blank one does, so it is not its own. The price rows, the price adjustments and the images are
+     * counted apart, each on its tab.
+     *
+     *   weight 2, width 2, height 2, depth 2   -> 4 fields on the Stock tab: Weight, Width, Height, Depth
+     *   a name in English and in Greek         -> 2 fields above the tabs: Name (English), Name (Ελληνικά)
+     *   2 price rows, 1 adjustment, 3 images   -> prices 2, adjusts 1, images 3; tabs: Prices 3, Images 3
+     *
+     * @param object $combination The variant as the editor reads it (getItemCombinations(), getCombination()).
+     * @param array<string, object> $descriptors The overridable fields (getCombinationOverrideDescriptors()).
+     *
+     * @return array{fields: list<array{field: string, label: string, tab: string}>, prices: int, adjusts: int, images: int, tabs: array<string, int>}
+     *
+     * @since  3.0.0
+     */
+    public static function ownValues(object $combination, array $descriptors): array
+    {
+        $fields = [];
+        $languageTitles = null;
+
+        foreach ($descriptors as $name => $descriptor) {
+            $tab = self::OWN_VALUE_TABS[$name] ?? 'combo-logistics';
+
+            if (!$descriptor->multilingual) {
+                $value = $combination->{$name} ?? null;
+                $own = $value !== null && !(\in_array($name, ['quantity_min', 'quantity_max', 'quantity_step'], true)
+                    && ($rule = QuantityDecimal::parse(value: $value)) !== null && QuantityDecimal::isZero(a: $rule));
+
+                if ($own) {
+                    $fields[] = ['field' => $name, 'label' => (string) $descriptor->label, 'tab' => $tab];
+                }
+
+                continue;
+            }
+
+            foreach ((array) ($combination->translations ?? []) as $key => $row) {
+                if (trim(strip_tags((string) (((array) $row)[$name] ?? ''))) !== '') {
+                    $languageTitles ??= self::languageTitles();
+                    $fields[] = ['field' => $name, 'label' => $descriptor->label . ' (' . ($languageTitles[$key] ?? $key) . ')', 'tab' => $tab];
+                }
+            }
+        }
+
+        $rows = (array) ($combination->price_rows ?? []);
+        $adjusts = \count(array_filter($rows, static fn ($row): bool => (((array) $row)['_mode'] ?? 'price') === 'adjust'));
+        $prices = \count($rows) - $adjusts;
+        $images = (int) ($combination->media_count ?? 0);
+        $tabs = array_count_values(array_filter(array_column($fields, 'tab')));
+        $tabs['combo-pricing'] = ($tabs['combo-pricing'] ?? 0) + $prices + $adjusts;
+        $tabs['combo-media'] = $images;
+
+        return ['fields' => $fields, 'prices' => $prices, 'adjusts' => $adjusts, 'images' => $images, 'tabs' => array_filter($tabs)];
+    }
+
+    /**
+     * Each content language by its own name without its country, by its table key: en_gb => English, el_gr => Ελληνικά.
+     *
+     * @return array<string, string>
+     *
+     * @since  3.0.0
+     */
+    private static function languageTitles(): array
+    {
+        static $titles = null;
+
+        if ($titles === null) {
+            $titles = [];
+
+            foreach (\Joomla\CMS\Language\LanguageHelper::getLanguages('lang_code') as $code => $language) {
+                $titles[strtolower(str_replace('-', '_', (string) $code))] = (string) preg_replace('/\s*\(.*\)$/', '', (string) ($language->title_native ?? $code));
+            }
+        }
+
+        return $titles;
     }
 
     /**
@@ -415,6 +578,29 @@ class ItemFieldsAdminHelper
             // storing nothing is the only safe answer if they ever drift.
             default => null,
         };
+    }
+
+    /**
+     * Why a variant's own weight, size or stock figure cannot be stored, in the operator's words, by the rule the
+     * product's own is judged by ({@see DecimalRule}); null when it can, when it is empty (the product's counts) and for
+     * an override that is no such number. The cast alone would store 5 for a 5,25 typed with a comma.
+     *
+     * @param string $column The override.
+     * @param mixed $value The submitted value.
+     *
+     * @since  3.0.0
+     */
+    public static function overrideRefusal(string $column, mixed $value): ?string
+    {
+        if ((self::COMBINATION_OVERRIDE_CASTS[$column] ?? '') !== self::CAST_FLOAT) {
+            return null;
+        }
+
+        $typed = \is_string($value) ? trim($value) : $value;
+
+        return $typed === BackorderPolicy::INHERIT_TOKEN
+            ? null
+            : DecimalRule::refusal(value: $typed, least: (string) (self::getCombinationOverrideDescriptors()[$column]->min ?? ''));
     }
 
     /**
@@ -643,7 +829,7 @@ class ItemFieldsAdminHelper
                 . ' ON ovr.field_id = f.id AND ovr.item_id = ' . (int) $itemId,
             )
             ->where('f.state = 1')
-            ->order('COALESCE(ovr.ordering, f.ordering) ASC, f.ordering ASC');
+            ->order('COALESCE(ovr.ordering, f.ordering) ASC, f.ordering ASC, f.id ASC');
 
         $scope = 'NOT EXISTS (SELECT 1 FROM ' . $db->qn('#__alfa_item_field_categories', 'sc')
             . ' WHERE sc.item_field_id = f.id)';
@@ -680,7 +866,7 @@ class ItemFieldsAdminHelper
                         . ' ON ovr.field_id = f.id AND ovr.item_id = ' . (int) $itemId,
                     )
                     ->whereIn($db->qn('f.id'), array_map('intval', $retiredIds))
-                    ->order('COALESCE(ovr.ordering, f.ordering) ASC, f.ordering ASC'),
+                    ->order('COALESCE(ovr.ordering, f.ordering) ASC, f.ordering ASC, f.id ASC'),
             );
 
             foreach ($db->loadObjectList('id') ?: [] as $id => $field) {
@@ -697,7 +883,7 @@ class ItemFieldsAdminHelper
 
         foreach ($fields as $field) {
             $field->retired = !empty($field->retired);
-            $field->display_name = $field->field_name;
+            $field->display_name = '#' . (int) $field->id;
             $field->params_decoded = is_string($field->params) ? (json_decode($field->params, true) ?: []) : [];
             $field->values = [];
             $field->selected_value_ids = [];
@@ -725,7 +911,7 @@ class ItemFieldsAdminHelper
                         ? '(v.state = 1 OR v.id IN (' . implode(',', $usedValueIds) . '))'
                         : 'v.state = 1',
                 )
-                ->order('v.ordering ASC'),
+                ->order('v.ordering ASC, v.id ASC'),
         );
         $values = $db->loadObjectList('id') ?: [];
 
@@ -764,7 +950,7 @@ class ItemFieldsAdminHelper
                     ->select('value_id')
                     ->from($db->qn('#__alfa_item_info_values'))
                     ->where($db->qn('item_id') . ' = ' . $itemId)
-                    ->order($db->qn('ordering') . ' ASC'),
+                    ->order($db->qn('ordering') . ' ASC, ' . $db->qn('value_id') . ' ASC'),
             );
             $selected = array_map('intval', $db->loadColumn() ?: []);
 
@@ -781,7 +967,7 @@ class ItemFieldsAdminHelper
                     ->select($db->qn(['id', 'value_id', 'operation', 'amount', 'apply_on']))
                     ->from($db->qn('#__alfa_item_option_values'))
                     ->where($db->qn('item_id') . ' = ' . $itemId)
-                    ->order($db->qn('ordering') . ' ASC'),
+                    ->order($db->qn('ordering') . ' ASC, ' . $db->qn('id') . ' ASC'),
             );
 
             foreach ($db->loadObjectList() ?: [] as $optionRow) {
@@ -902,6 +1088,47 @@ class ItemFieldsAdminHelper
     }
 
     /**
+     * The variants grid's Generate, whole, as its panel and the REST API's generate route ask it: the product marked
+     * for its catalogue rebuild first and rebuilt after the rows, so none of its new variants is ever left unbuilt; the
+     * missing combinations of the values picked created ({@see self::generateCombinations()}); and, while the product
+     * had no variant yet, the order the fields were given in kept as its variant columns' order
+     * ({@see self::applyGeneratorFieldOrder()}), said back even when no row was created (a pure reorder).
+     *
+     * @param int $itemId The item id.
+     * @param array $valuesByField [field_id => [value_id, ...]], in the order of the panel's fields.
+     *
+     * @return array{created: int, reordered: bool}
+     *
+     * @throws RefusedException When generation is refused (409), in words the merchant reads.
+     * @throws StockHeldRefusedException When the product's own stock still holds.
+     * @throws FailedException When the combinations were made and the order of their fields was not stored.
+     *
+     * @since  3.0.0
+     */
+    public static function generateFromPanel(int $itemId, array $valuesByField): array
+    {
+        $wasFresh = self::getCombinationFieldIds(itemId: $itemId) === [];
+        $change = ProjectionManager::markChange(itemId: $itemId);
+
+        try {
+            $created = self::generateCombinations(itemId: $itemId, valuesByField: $valuesByField);
+
+            try {
+                $reordered = $wasFresh && self::applyGeneratorFieldOrder(itemId: $itemId, orderedVariantIds: array_keys($valuesByField));
+            } catch (Throwable $e) {
+                // The combinations are in the list by now, so no answer may say that nothing was saved.
+                Log::add(entry: 'Product #' . $itemId . ': its combinations were made, the order of their fields was not stored: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::ERROR, category: 'com_alfa.items');
+
+                throw new FailedException(sentence: Text::_('COM_ALFA_API_NOT_FINISHED'), previous: $e);
+            }
+        } finally {
+            ProjectionManager::rebuildChanged(change: $change);
+        }
+
+        return ['created' => $created, 'reordered' => $reordered];
+    }
+
+    /**
      * Generate combinations EXPLICITLY from a chosen subset of values:
      * the admin picks which values per variant field to
      * cross, presses Generate, and ONLY the missing tuples are created:
@@ -942,7 +1169,8 @@ class ItemFieldsAdminHelper
      *
      * @return int Number of combinations created or brought back from the archive.
      *
-     * @throws RuntimeException With a merchant-readable message when generation is refused.
+     * @throws RefusedException When generation is refused (409), in words the merchant reads.
+     * @throws StockHeldRefusedException When the product's own stock still holds.
      *
      * @since  2.0.0
      */
@@ -957,7 +1185,7 @@ class ItemFieldsAdminHelper
         // An archived product is kept only for its order history: it takes no new
         // combination, and none of its archived combinations comes back.
         if (!CombinationState::isCurrent(state: self::itemState(itemId: $itemId, lock: false))) {
-            throw new RuntimeException(message: Text::_('COM_ALFA_COMBI_GENERATE_ITEM_ARCHIVED'));
+            throw RefusedException::conflict(code: 'item_archived', sentence: Text::_('COM_ALFA_COMBI_GENERATE_ITEM_ARCHIVED'));
         }
 
         // Eligible dimensions: published, NON-informational fields scoped to
@@ -993,7 +1221,7 @@ class ItemFieldsAdminHelper
         $optionFieldIds = array_map('intval', $db->loadColumn() ?: []);
 
         if (array_intersect($participating, $optionFieldIds)) {
-            throw new RuntimeException(Text::_('COM_ALFA_COMBI_FIELD_IS_OPTION'));
+            throw RefusedException::conflict(code: 'field_is_option', sentence: Text::_('COM_ALFA_COMBI_FIELD_IS_OPTION'));
         }
 
         // DEPTH LOCK: every combination of an item lives on the SAME
@@ -1007,7 +1235,7 @@ class ItemFieldsAdminHelper
             sort($chosenFieldIds);
 
             if ($existingFieldIds && $chosenFieldIds !== $existingFieldIds) {
-                throw new RuntimeException(Text::_('COM_ALFA_COMBI_GENERATE_DEPTH_LOCK'));
+                throw RefusedException::conflict(code: 'other_fields', sentence: Text::_('COM_ALFA_COMBI_GENERATE_DEPTH_LOCK'));
             }
         }
 
@@ -1134,24 +1362,20 @@ class ItemFieldsAdminHelper
                     );
                     $db->execute();
                 } else {
-                    $row = (object) [
-                        'item_id' => $itemId,
-                        'signature' => $signature,
-                        'sku' => '',
-                        'gtin' => '',
-                        'mpn' => '',
-                        'default_on' => 0,
-                        'weight' => null,
-                        'width' => null,
-                        'height' => null,
-                        'depth' => null,
-                        'state' => 1,
-                        'ordering' => $ordering++,
-                        'created_by' => $userId,
-                        'modified_by' => 0,
-                    ];
-                    $db->insertObject('#__alfa_item_combinations', $row, 'id');
-                    $combinationId = (int) $row->id;
+                    // A new variant follows the product in everything it may hold of its own: each override written
+                    // NULL in the statement itself. insertObject() leaves a null out, and the column's default then
+                    // decides, which on a shop installed before 2.0.0 was 0: a weight of 0 in place of the product's.
+                    $overrides = array_keys(self::COMBINATION_OVERRIDE_CASTS);
+                    $db->setQuery(
+                        $db->getQuery(true)
+                            ->insert($db->qn('#__alfa_item_combinations'))
+                            ->columns($db->qn(['item_id', 'signature', 'sku', 'gtin', 'mpn', 'default_on', 'state', 'ordering', 'created_by', 'modified_by', ...$overrides]))
+                            ->values(implode(', ', [
+                                $itemId, $db->q($signature), $db->q(''), $db->q(''), $db->q(''), 0, 1, $ordering++, $userId, 0,
+                                ...array_fill(0, \count($overrides), 'NULL'),
+                            ])),
+                    )->execute();
+                    $combinationId = (int) $db->insertid();
                 }
 
                 foreach ($tuple as $valueId) {
@@ -1171,29 +1395,30 @@ class ItemFieldsAdminHelper
             // product that committed while this generation ran is seen here, and
             // the generation is undone whole.
             if (!CombinationState::isCurrent(state: self::itemState(itemId: $itemId, lock: true))) {
-                throw new RuntimeException(message: Text::_('COM_ALFA_COMBI_GENERATE_ITEM_ARCHIVED'));
+                throw RefusedException::conflict(code: 'item_archived', sentence: Text::_('COM_ALFA_COMBI_GENERATE_ITEM_ARCHIVED'));
             }
 
             TransactionState::commitLevel(db: $db);
         } catch (InventoryUnitRetirementException $e) {
             TransactionState::rollBackLevel(db: $db, failure: $e);
 
-            // The generator shows its refusal as plain text, not markup.
-            throw new RuntimeException(
+            // The refusal in both forms: plain for an API answer, markup with its order lines linked for the
+            // generator's dialog.
+            throw new StockHeldRefusedException(
                 self::stockHeldText(itemId: $itemId, key: 'COM_ALFA_COMBI_GENERATE_PARENT_STOCK', blockers: $e->blockers, markup: false),
-                0,
+                self::stockHeldText(itemId: $itemId, key: 'COM_ALFA_COMBI_GENERATE_PARENT_STOCK', blockers: $e->blockers, markup: true),
                 $e,
             );
         } catch (InventoryProjectionMismatchException $e) {
             TransactionState::rollBackLevel(db: $db, failure: $e);
 
-            throw new RuntimeException(Text::_('COM_ALFA_INVENTORY_FIGURES_DISAGREE'), 0, $e);
+            throw RefusedException::conflict(code: 'figures_disagree', sentence: Text::_('COM_ALFA_INVENTORY_FIGURES_DISAGREE'));
         } catch (InventoryUnitException $e) {
             TransactionState::rollBackLevel(db: $db, failure: $e);
 
             // The product was archived before its archived combinations could come back.
             if ($e->reason === InventoryUnitException::ITEM_ARCHIVED) {
-                throw new RuntimeException(message: Text::_('COM_ALFA_COMBI_GENERATE_ITEM_ARCHIVED'), previous: $e);
+                throw RefusedException::conflict(code: 'item_archived', sentence: Text::_('COM_ALFA_COMBI_GENERATE_ITEM_ARCHIVED'));
             }
 
             throw $e;
@@ -1219,7 +1444,7 @@ class ItemFieldsAdminHelper
      *
      * @since  2.0.0
      */
-    private static function ensureOnePublishedDefault(int $itemId): void
+    public static function ensureOnePublishedDefault(int $itemId): void
     {
         $db = Factory::getContainer()->get('DatabaseDriver');
 
@@ -1391,85 +1616,6 @@ class ItemFieldsAdminHelper
     }
 
     /**
-     * ADD option values (the picker popup, generator-style): only MISSING
-     * rows are inserted, with no delta: additive and idempotent. Deltas are
-     * edited inline in the Options list and persist with the item save;
-     * removal happens in the list too (deferred, like the variants grid).
-     *
-     * @param int $itemId The item id.
-     * @param array $valueIds Picked pool value ids.
-     *
-     * @return int Number of option rows created.
-     *
-     * @since  2.0.0
-     */
-    public static function addItemOptions(int $itemId, array $valueIds): int
-    {
-        if ($itemId <= 0 || !$valueIds) {
-            return 0;
-        }
-
-        $db = Factory::getContainer()->get('DatabaseDriver');
-        $eligible = array_diff(
-            self::getEligibleChoiceFieldIds(itemId: $itemId),
-            self::getCombinationFieldIds(itemId: $itemId),
-        );
-
-        if (!$eligible) {
-            return 0;
-        }
-
-        // Validate values: published, of an eligible non-dimension field.
-        $db->setQuery(
-            $db->getQuery(true)
-                ->select($db->qn('id'))
-                ->from($db->qn('#__alfa_item_field_values'))
-                ->whereIn($db->qn('id'), array_map('intval', $valueIds))
-                ->whereIn($db->qn('item_field_id'), $eligible)
-                ->where($db->qn('state') . ' = 1'),
-        );
-        $validIds = array_map('intval', $db->loadColumn() ?: []);
-
-        if (!$validIds) {
-            return 0;
-        }
-
-        $db->setQuery(
-            $db->getQuery(true)
-                ->select($db->qn('value_id'))
-                ->from($db->qn('#__alfa_item_option_values'))
-                ->where($db->qn('item_id') . ' = ' . $itemId),
-        );
-        $existing = array_map('intval', $db->loadColumn() ?: []);
-
-        // Insert in the PICKED order (the popup posts values in drag order), so a
-        // value dragged before another is created before it; its ordering follows.
-        $validSet = array_flip($validIds);
-        $existingSet = array_flip($existing);
-        $added = 0;
-
-        foreach ($valueIds as $valueId) {
-            $valueId = (int) $valueId;
-
-            if ($valueId <= 0 || !isset($validSet[$valueId]) || isset($existingSet[$valueId])) {
-                continue;
-            }
-
-            $optionRow = (object) [
-                'item_id' => $itemId,
-                'value_id' => $valueId,
-                'operation' => null,
-                'amount' => null,
-                'ordering' => count($existing) + $added,
-            ];
-            $db->insertObject('#__alfa_item_option_values', $optionRow);
-            $added++;
-        }
-
-        return $added;
-    }
-
-    /**
      * Persist a field's per-item ShowOn (visibility) rule, MERGED into its existing
      * item-scoped config so a plugin's own keys (e.g. the configurator's areas)
      * survive. An empty / cleared rule drops the key; the field then falls back to
@@ -1506,6 +1652,45 @@ class ItemFieldsAdminHelper
             itemId: $itemId,
             config: $config,
         );
+    }
+
+    /**
+     * Save a field's visibility rule for one product, as the field's Visibility popup saves it and the REST API's
+     * visibility route saves it ({@see self::saveItemShowon()}), and answer the field's visibility as the product now
+     * shows it ({@see self::visibilityOf()}).
+     *
+     * @param int $itemId The product.
+     * @param int $fieldId The item field.
+     * @param string $rule The builder's canonical rule JSON ('' clears it).
+     *
+     * @return array{saved: bool, state: string, summary: string}
+     *
+     * @since  3.0.0
+     */
+    public static function saveVisibility(int $itemId, int $fieldId, string $rule): array
+    {
+        $saved = self::saveItemShowon(itemId: $itemId, fieldId: $fieldId, rule: $rule);
+
+        return ['saved' => $saved] + self::visibilityOf(itemId: $itemId, fieldId: $fieldId);
+    }
+
+    /**
+     * A field's visibility on one product, as the product's field shows it ({@see self::getShowonDisplay()}): its
+     * state (set, inherited, none, invalid) and the rule's summary in words.
+     *
+     * @param int $itemId The product.
+     * @param int $fieldId The item field.
+     *
+     * @return array{state: string, summary: string}
+     *
+     * @since  3.0.0
+     */
+    public static function visibilityOf(int $itemId, int $fieldId): array
+    {
+        $fields = self::getFieldsPopupData(itemId: $itemId, categoryIds: self::getItemCategoryIds(itemId: $itemId));
+        $display = self::getShowonDisplay(itemId: $itemId, fields: $fields)[$fieldId] ?? ['state' => 'none', 'summary' => ''];
+
+        return ['state' => (string) $display['state'], 'summary' => (string) $display['summary']];
     }
 
     /**
@@ -1554,24 +1739,12 @@ class ItemFieldsAdminHelper
     }
 
     /**
-     * The ShowOn state of each field for the visibility buttons, in two batched
-     * queries (item-scoped overrides global field-scoped):
-     *   - 'set'       an item-scoped rule exists here,
-     *   - 'inherited' only a global field-definition rule applies,
-     *   - 'none'      no rule anywhere.
-     *
-     *
-     * @return array<int, string> field id => 'set' | 'inherited' | 'none'.
-     *
-     * @since  2.0.0
-     */
-    /**
      * Per-field GLOBAL (field-definition) ShowOn summaries for the item-fields list,
      * in one batched value-label query. Only fields that carry a rule appear in the
      * result. Operand labels come from the page's own fields (an off-page operand
-     * falls back to its machine name).
+     * falls back to its number).
      *
-     * @param object[] $fields The list rows (carry ->id, ->field_name, ->name, ->params).
+     * @param object[] $fields The list rows (carry ->id, ->name, ->params).
      *
      * @return array<int, string> field id => human summary.
      *
@@ -1661,7 +1834,7 @@ class ItemFieldsAdminHelper
 
     /**
      * Names of item-field values for the builder, each only for the field its operand names
-     * (<field_name>.value), in the active language else the default one, whatever the value's
+     * (<field id>.value), in the active language else the default one, whatever the value's
      * publish state. An id of another field, and a value named in neither, are left out.
      *
      * @param array<string, int[]> $idsByOperand Operand => value ids.
@@ -1678,9 +1851,8 @@ class ItemFieldsAdminHelper
 
         $db = Factory::getContainer()->get('DatabaseDriver');
         $query = $db->getQuery(true)
-            ->select([$db->qn('v.id'), $db->qn('f.field_name')])
+            ->select([$db->qn('v.id'), $db->qn('v.item_field_id')])
             ->from($db->qn('#__alfa_item_field_values', 'v'))
-            ->join('INNER', $db->qn('#__alfa_item_fields', 'f'), $db->qn('f.id') . ' = ' . $db->qn('v.item_field_id'))
             ->whereIn($db->qn('v.id'), array_values(array_unique(array_merge(...array_values($idsByOperand)))));
 
         MultilingualHelper::addMultilingualJoinToQuery(
@@ -1696,7 +1868,7 @@ class ItemFieldsAdminHelper
         $names = [];
 
         foreach ($rows as $row) {
-            $operand = (string) $row->field_name . '.value';
+            $operand = (int) $row->item_field_id . '.value';
             $id = (int) $row->id;
 
             if ((string) $row->name !== '' && \in_array($id, $idsByOperand[$operand] ?? [], true)) {
@@ -1738,7 +1910,19 @@ class ItemFieldsAdminHelper
         }
     }
 
-    public static function getShowonDisplay(int $itemId, array $fields, array $allFields = [], ?array $presentFieldNames = null, ?array $roleRank = null): array
+    /**
+     * The ShowOn state of each field for the visibility buttons, in two batched
+     * queries (item-scoped overrides global field-scoped), with the rule's summary:
+     *   - 'set'       an item-scoped rule exists here,
+     *   - 'inherited' only a global field-definition rule applies,
+     *   - 'none'      no rule anywhere, or one naming a field this item lacks (never applied),
+     *   - 'invalid'   a rule gating on a later or an informational field (the storefront drops it).
+     *
+     * @return array<int, array{state: string, summary: string}> field id => its state and the rule's summary in words.
+     *
+     * @since  2.0.0
+     */
+    public static function getShowonDisplay(int $itemId, array $fields, array $allFields = [], ?array $presentFieldIds = null, ?array $roleRank = null): array
     {
         if ($itemId <= 0 || !$fields) {
             return [];
@@ -1759,11 +1943,11 @@ class ItemFieldsAdminHelper
         // controller has no such context and derives it from one combination query.
         $comboValuesByField = null;
 
-        if ($presentFieldNames !== null) {
-            $itemFieldNames = array_fill_keys($presentFieldNames, true);
+        if ($presentFieldIds !== null) {
+            $itemFieldIds = array_fill_keys(array_map('intval', $presentFieldIds), true);
         } else {
             $comboValuesByField = self::getItemCombinationValueIdsByField(itemId: $itemId);
-            $itemFieldNames = [];
+            $itemFieldIds = [];
 
             foreach ($labelFields as $labelField) {
                 $isConfigured = !empty($labelField->option_rows)
@@ -1771,7 +1955,7 @@ class ItemFieldsAdminHelper
                     || !empty($comboValuesByField[(int) $labelField->id]);
 
                 if ($isConfigured) {
-                    $itemFieldNames[(string) ($labelField->field_name ?? '')] = true;
+                    $itemFieldIds[(int) $labelField->id] = true;
                 }
             }
         }
@@ -1815,7 +1999,7 @@ class ItemFieldsAdminHelper
             // the field is Always shown here; present it as such, not as active.
             if ($effective !== '') {
                 foreach (self::ruleOperandFields(rule: $effective) as $operandField) {
-                    if (!isset($itemFieldNames[$operandField])) {
+                    if (!isset($itemFieldIds[$operandField])) {
                         $state = 'none';
                         $effective = '';
 
@@ -1830,7 +2014,7 @@ class ItemFieldsAdminHelper
             // cannot be satisfied in the storefront's sequential flow; flag it so
             // the author fixes it (the frontend drops it: the field stays shown).
             if ($effective !== '') {
-                $targetRank = $roleRank[(string) ($field->field_name ?? '')]['rank'] ?? PHP_INT_MAX;
+                $targetRank = $roleRank[$fieldId]['rank'] ?? PHP_INT_MAX;
 
                 foreach (self::ruleOperandFields(rule: $effective) as $operandField) {
                     $operandMeta = $roleRank[$operandField] ?? null;
@@ -1865,7 +2049,7 @@ class ItemFieldsAdminHelper
      * @param object[] $fields Eligible fields in per-item display order.
      * @param array $comboFieldIdSet Set (fieldId => true) of combination dimensions.
      *
-     * @return array<string, array{role:int, rank:int}> field name => role + rank.
+     * @return array<int, array{role:int, rank:int}> field id => role + rank.
      *
      * @since  2.0.0
      */
@@ -1874,9 +2058,9 @@ class ItemFieldsAdminHelper
         $meta = [];
 
         foreach (array_values($fields) as $position => $field) {
-            $name = (string) ($field->field_name ?? '');
+            $id = (int) ($field->id ?? 0);
 
-            if ($name === '') {
+            if ($id <= 0) {
                 continue;
             }
 
@@ -1889,7 +2073,7 @@ class ItemFieldsAdminHelper
                 continue;
             }
 
-            $meta[$name] = [
+            $meta[$id] = [
                 'role' => $hasCombo ? self::ROLE_VARIATION : ($hasOption ? self::ROLE_OPTION : self::ROLE_INFORMATIONAL),
                 'pos' => $position,
             ];
@@ -1910,37 +2094,39 @@ class ItemFieldsAdminHelper
     }
 
     /**
-     * The distinct field machine names a ShowOn rule references as operands (the
-     * part before the dot in each `name.facet`), walking nested groups. Mirrors
-     * the Site ItemFieldsHelper so the badge and the frontend agree on which
-     * rules are dangling.
+     * The distinct fields a ShowOn rule references as operands, by number (the part
+     * before the dot in each `7.value`), walking nested groups. A part that is not a
+     * field's number (a key of a field deleted since, in a rule written before
+     * 3.0.0) is returned as written, never as 0. Mirrors the Site ItemFieldsHelper
+     * so the badge and the frontend agree on which rules are dangling.
      *
      * @param string|array $rule The stored rule (JSON string or decoded array).
      *
-     * @return string[]
+     * @return array<int|string> Field numbers, and the parts that name no number as written.
      *
      * @since  2.0.0
      */
     private static function ruleOperandFields($rule): array
     {
         $rule = \is_array($rule) ? $rule : (json_decode((string) $rule, true) ?: []);
-        $names = [];
+        $ids = [];
 
-        self::collectRuleOperands(node: $rule, names: $names);
+        self::collectRuleOperands(node: $rule, ids: $ids);
 
-        return array_keys($names);
+        return array_keys($ids);
     }
 
     /**
-     * Collect operand field names from a rule node into $names (keys).
+     * Collect the fields a rule node's leaves address, into $ids (field => true): the
+     * part before the dot as written, a field's number becoming an int key and
+     * anything else staying the text it is.
      *
-     * @param array $node A rule group/leaf.
-     * @param array $names Accumulator (field name => true), by reference.
-     *
+     * @param array $node A group of the rule.
+     * @param array<int|string, true> $ids The fields found so far.
      *
      * @since  2.0.0
      */
-    private static function collectRuleOperands(array $node, array &$names): void
+    private static function collectRuleOperands(array $node, array &$ids): void
     {
         foreach ($node['rules'] ?? [] as $child) {
             if (!\is_array($child)) {
@@ -1948,15 +2134,15 @@ class ItemFieldsAdminHelper
             }
 
             if (isset($child['rules'])) {
-                self::collectRuleOperands(node: $child, names: $names);
+                self::collectRuleOperands(node: $child, ids: $ids);
 
                 continue;
             }
 
-            $operand = (string) ($child['operand'] ?? '');
+            $field = explode('.', (string) ($child['operand'] ?? ''), 2)[0];
 
-            if ($operand !== '') {
-                $names[explode('.', $operand)[0]] = true;
+            if ($field !== '') {
+                $ids[$field] = true;
             }
         }
     }
@@ -1995,318 +2181,6 @@ class ItemFieldsAdminHelper
         }
 
         return array_map('array_keys', $out);
-    }
-
-    /**
-     * @deprecated 1.3.0 superseded by {@see self::getShowonDisplay()} (state + summary).
-     */
-    public static function getShowonStateMap(int $itemId, array $fieldIds): array
-    {
-        $fieldIds = array_values(array_unique(array_map('intval', array_filter($fieldIds))));
-
-        if ($itemId <= 0 || !$fieldIds) {
-            return [];
-        }
-
-        $itemAll = FieldParams::getItemAll(itemId: $itemId);
-
-        $db = Factory::getContainer()->get('DatabaseDriver');
-        $db->setQuery(
-            $db->getQuery(true)
-                ->select([$db->qn('id'), $db->qn('params')])
-                ->from($db->qn('#__alfa_item_fields'))
-                ->whereIn($db->qn('id'), $fieldIds),
-        );
-
-        $fieldRule = [];
-
-        foreach ($db->loadObjectList() ?: [] as $row) {
-            $params = json_decode((string) $row->params, true) ?: [];
-            $fieldRule[(int) $row->id] = (string) ($params['showon'] ?? '');
-        }
-
-        $isRule = static fn (string $rule): bool => $rule !== '' && $rule !== '{}' && $rule !== 'null' && $rule !== '[]';
-
-        $out = [];
-
-        foreach ($fieldIds as $fieldId) {
-            $itemRule = isset($itemAll[$fieldId]) ? (string) $itemAll[$fieldId]->get('showon', '') : '';
-
-            if ($isRule($itemRule)) {
-                $out[$fieldId] = 'set';
-            } elseif ($isRule($fieldRule[$fieldId] ?? '')) {
-                $out[$fieldId] = 'inherited';
-            } else {
-                $out[$fieldId] = 'none';
-            }
-        }
-
-        return $out;
-    }
-
-    /**
-     * Persist the Options LIST edits with the item save (variants-grid
-     * mechanics): update each remaining row's delta, hard-delete the rows
-     * removed in the list (deferred via the hidden deleted-ids input).
-     *
-     * @param int $itemId The item id.
-     * @param array $payload jform[options]: [value_id => ['operation' => '+|-|%|', 'amount' => string]].
-     * @param string $deletedValueIds Comma list of value ids removed in the list.
-     *
-     * @return void Nothing of the list is written when a delta is refused; the
-     *              refusals are queued as error messages naming each figure.
-     *
-     * @since  2.0.0
-     */
-    public static function saveItemOptions(int $itemId, array $payload, string $deletedValueIds): void
-    {
-        if ($itemId <= 0) {
-            return;
-        }
-
-        $db = Factory::getContainer()->get('DatabaseDriver');
-
-        $deleted = array_values(array_filter(array_map('intval', explode(',', $deletedValueIds))));
-
-        // A delta its column cannot hold as it is is refused by name, before
-        // anything of the list is written: the column never rounds a delta.
-        $refused = [];
-
-        foreach ($payload as $valueId => $delta) {
-            $delta = (array) $delta;
-            $amount = trim((string) ($delta['amount'] ?? ''));
-
-            if ((int) $valueId <= 0 || in_array((int) $valueId, $deleted, true) || !in_array($delta['operation'] ?? '', ['+', '-', '%', '-%'], true)
-                || $amount === '' || !is_numeric($amount)) {
-                continue;
-            }
-
-            $refused[] = match (\Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal::refusal(value: \Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount::ofNumber($amount))) {
-                \Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal::FINER => Text::sprintf('COM_ALFA_ERROR_DECIMAL_TOO_FINE', $amount, \Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal::SCALE),
-                \Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal::LARGER => Text::sprintf('COM_ALFA_ERROR_DECIMAL_TOO_LARGE', $amount),
-                default => null,
-            };
-        }
-
-        $refused = array_values(array_filter($refused));
-
-        if ($refused !== []) {
-            $app = Factory::getApplication();
-
-            foreach ($refused as $message) {
-                $app->enqueueMessage($message, 'error');
-            }
-
-            $app->enqueueMessage(Text::_('COM_ALFA_ITEM_OPTIONS_NOT_SAVED'), 'error');
-
-            return;
-        }
-
-        if ($deleted) {
-            // The removed rows' ids FIRST: their option-scoped field params
-            // (configurator areas, subscription terms, ...) go with them, or a
-            // later re-add gets a fresh row id and the stale config would sit
-            // orphaned forever (and a reused id would resurrect it wrongly).
-            $db->setQuery(
-                $db->getQuery(true)
-                    ->select($db->qn('id'))
-                    ->from($db->qn('#__alfa_item_option_values'))
-                    ->where($db->qn('item_id') . ' = ' . $itemId)
-                    ->whereIn($db->qn('value_id'), $deleted),
-            );
-            $removedRowIds = array_map('intval', $db->loadColumn() ?: []);
-
-            if ($removedRowIds) {
-                $db->setQuery(
-                    $db->getQuery(true)
-                        ->delete($db->qn('#__alfa_item_combination_field_params'))
-                        ->where($db->qn('scope') . ' = ' . $db->quote('option'))
-                        ->whereIn($db->qn('scope_id'), $removedRowIds),
-                );
-                $db->execute();
-            }
-
-            $db->setQuery(
-                $db->getQuery(true)
-                    ->delete($db->qn('#__alfa_item_option_values'))
-                    ->where($db->qn('item_id') . ' = ' . $itemId)
-                    ->whereIn($db->qn('value_id'), $deleted),
-            );
-            $db->execute();
-        }
-
-        // Drag-to-reorder: the rows post in document (dragged) order, so the
-        // running position IS the per-item ordering (Sortable is per field, so
-        // a field's values keep their relative order regardless of the others).
-        $position = 0;
-
-        foreach ($payload as $valueId => $delta) {
-            $valueId = (int) $valueId;
-
-            if ($valueId <= 0 || in_array($valueId, $deleted, true)) {
-                continue;
-            }
-
-            $delta = (array) $delta;
-            $operation = in_array($delta['operation'] ?? '', ['+', '-', '%', '-%'], true) ? $delta['operation'] : null;
-            $amount = trim((string) ($delta['amount'] ?? ''));
-            // A delta is a number; it is handed to its column as its exact
-            // decimal text, never a float printed with fourteen digits.
-            $hasDelta = $operation !== null && $amount !== '' && is_numeric($amount);
-
-            // Net/gross base for a fixed-amount delta. NULL = follow the global
-            // config (resolved at price time); only meaningful while a delta runs.
-            $applyOn = in_array($delta['apply_on'] ?? '', ['start', 'final'], true) ? $delta['apply_on'] : null;
-
-            $db->setQuery(
-                $db->getQuery(true)
-                    ->update($db->qn('#__alfa_item_option_values'))
-                    ->set($db->qn('operation') . ' = ' . ($hasDelta ? $db->quote($operation) : 'NULL'))
-                    ->set($db->qn('amount') . ' = ' . ($hasDelta ? $db->quote(\Alfa\Component\Alfa\Administrator\Filter\DecimalFilter::text($amount)) : 'NULL'))
-                    ->set($db->qn('apply_on') . ' = ' . ($hasDelta && $applyOn !== null ? $db->quote($applyOn) : 'NULL'))
-                    ->set($db->qn('ordering') . ' = ' . $position++)
-                    ->where($db->qn('item_id') . ' = ' . $itemId)
-                    ->where($db->qn('value_id') . ' = ' . $valueId),
-            );
-            $db->execute();
-        }
-    }
-
-    /**
-     * ADD informational values (the picker popup, generator-style): only
-     * MISSING rows are inserted: additive and idempotent. Removal happens
-     * in the Informational list (deferred, persists with the item save).
-     *
-     * @param int $itemId The item id.
-     * @param array $valueIds Picked pool value ids.
-     *
-     * @return int Number of rows created.
-     *
-     * @since  2.0.0
-     */
-    public static function addItemInfoValues(int $itemId, array $valueIds): int
-    {
-        if ($itemId <= 0 || !$valueIds) {
-            return 0;
-        }
-
-        $db = Factory::getContainer()->get('DatabaseDriver');
-
-        // Validate: published values of published INFORMATIONAL fields.
-        $db->setQuery(
-            $db->getQuery(true)
-                ->select('v.id')
-                ->from($db->qn('#__alfa_item_field_values', 'v'))
-                ->join('INNER', $db->qn('#__alfa_item_fields', 'f') . ' ON f.id = v.item_field_id')
-                ->whereIn($db->qn('v.id'), array_map('intval', $valueIds))
-                ->where('v.state = 1')
-                ->where('f.state = 1')
-                ->where('f.informational = 1'),
-        );
-        $validIds = array_map('intval', $db->loadColumn() ?: []);
-
-        if (!$validIds) {
-            return 0;
-        }
-
-        $db->setQuery(
-            $db->getQuery(true)
-                ->select($db->qn('value_id'))
-                ->from($db->qn('#__alfa_item_info_values'))
-                ->where($db->qn('item_id') . ' = ' . $itemId),
-        );
-        $existing = array_map('intval', $db->loadColumn() ?: []);
-
-        // Insert in the PICKED order (the popup posts values in drag order), so the
-        // created rows' ordering follows the order you arranged them in the popup.
-        $validSet = array_flip($validIds);
-        $existingSet = array_flip($existing);
-        $added = 0;
-
-        foreach ($valueIds as $valueId) {
-            $valueId = (int) $valueId;
-
-            if ($valueId <= 0 || !isset($validSet[$valueId]) || isset($existingSet[$valueId])) {
-                continue;
-            }
-
-            $infoRow = (object) [
-                'item_id' => $itemId,
-                'value_id' => $valueId,
-                'ordering' => count($existing) + $added,
-            ];
-            $db->insertObject('#__alfa_item_info_values', $infoRow);
-            $added++;
-        }
-
-        return $added;
-    }
-
-    /**
-     * Persist the Informational LIST removals with the item save (variants
-     * mechanics: deferred via the hidden deleted-ids input).
-     *
-     * @param int $itemId The item id.
-     * @param string $deletedValueIds Comma list of value ids removed in the list.
-     *
-     *
-     * @since  2.0.0
-     */
-    public static function deleteItemInfoValues(int $itemId, string $deletedValueIds): void
-    {
-        $deleted = array_values(array_filter(array_map('intval', explode(',', $deletedValueIds))));
-
-        if ($itemId <= 0 || !$deleted) {
-            return;
-        }
-
-        $db = Factory::getContainer()->get('DatabaseDriver');
-        $db->setQuery(
-            $db->getQuery(true)
-                ->delete($db->qn('#__alfa_item_info_values'))
-                ->where($db->qn('item_id') . ' = ' . $itemId)
-                ->whereIn($db->qn('value_id'), $deleted),
-        );
-        $db->execute();
-    }
-
-    /**
-     * Persist the Informational LIST drag order with the item save. The list
-     * posts a hidden value-id per row (jform[info_values][]) in document order,
-     * so the running position IS the per-item ordering, the same position-based
-     * model the options + variations lists use (no extra request).
-     *
-     * @param int $itemId The item id.
-     * @param array $orderedValueIds Posted value ids in displayed (dragged) order.
-     *
-     *
-     * @since  2.0.0
-     */
-    public static function saveItemInfoOrder(int $itemId, array $orderedValueIds): void
-    {
-        if ($itemId <= 0 || !$orderedValueIds) {
-            return;
-        }
-
-        $db = Factory::getContainer()->get('DatabaseDriver');
-        $position = 0;
-
-        foreach ($orderedValueIds as $valueId) {
-            $valueId = (int) $valueId;
-
-            if ($valueId <= 0) {
-                continue;
-            }
-
-            $db->setQuery(
-                $db->getQuery(true)
-                    ->update($db->qn('#__alfa_item_info_values'))
-                    ->set($db->qn('ordering') . ' = ' . $position++)
-                    ->where($db->qn('item_id') . ' = ' . $itemId)
-                    ->where($db->qn('value_id') . ' = ' . $valueId),
-            );
-            $db->execute();
-        }
     }
 
     /**
@@ -2533,19 +2407,21 @@ class ItemFieldsAdminHelper
      * (a value of the combination is no longer offered by the item).
      *
      * @param int $itemId The item id.
+     * @param int|null $limit Only the first so many, in the grid's order (a screen that lists a bounded number of
+     *                        them); null for every one.
      *
      * @return array Combination row objects ordered by ordering.
      *
      * @since  2.0.0
      */
-    public static function getCombinations(int $itemId): array
+    public static function getCombinations(int $itemId, ?int $limit = null): array
     {
         if ($itemId <= 0) {
             return [];
         }
 
         $db = Factory::getContainer()->get('DatabaseDriver');
-        $combinations = self::loadCombinationRows(itemId: $itemId);
+        $combinations = self::loadCombinationRows(itemId: $itemId, limit: $limit);
 
         if (!$combinations) {
             return [];
@@ -2567,7 +2443,7 @@ class ItemFieldsAdminHelper
                     . ' ON ovr.field_id = f.id AND ovr.item_id = ' . $itemId,
                 )
                 ->whereIn($db->qn('cv.combination_id'), array_map('intval', array_keys($combinations)))
-                ->order('COALESCE(ovr.ordering, f.ordering) ASC, f.ordering ASC, v.ordering ASC'),
+                ->order('COALESCE(ovr.ordering, f.ordering) ASC, f.ordering ASC, f.id ASC, v.ordering ASC, v.id ASC'),
         );
         $links = $db->loadObjectList() ?: [];
 
@@ -2650,22 +2526,14 @@ class ItemFieldsAdminHelper
             $combinations[(int) $priceRow['combination_id']]->price_rows[] = $priceRow;
         }
 
-        // Each combination owns its gallery (#__alfa_media origin=combination,
-        // edited in the Studio popup). The grid only needs the counts for chips.
-        foreach ($combinations as $combination) {
-            $combination->media_count = 0;
-        }
+        // Each combination owns its gallery (#__alfa_media origin=combination, edited in the Studio popup). The grid
+        // shows the first image and counts the rest; the chips count them all.
+        $galleries = MediaHelper::getMediaData(origin: 'combination', itemIDs: $combinationIds);
 
-        $db->setQuery(
-            $db->getQuery(true)
-                ->select($db->qn('item_id') . ', COUNT(*) AS media_total')
-                ->from($db->qn('#__alfa_media'))
-                ->where($db->qn('origin') . ' = ' . $db->quote('combination'))
-                ->whereIn($db->qn('item_id'), $combinationIds)
-                ->group($db->qn('item_id')),
-        );
-        foreach ($db->loadObjectList() ?: [] as $mediaCount) {
-            $combinations[(int) $mediaCount->item_id]->media_count = (int) $mediaCount->media_total;
+        foreach ($combinations as $combinationId => $combination) {
+            $gallery = $galleries[(int) $combinationId] ?? [];
+            $combination->media_count = \count($gallery);
+            $combination->media_first = $gallery[0] ?? null;
         }
 
         // SPARSE translatable overrides per content language.
@@ -2744,6 +2612,113 @@ class ItemFieldsAdminHelper
     }
 
     /**
+     * Why deleting combinations of a product would be refused, read now and before anything is written: what holds
+     * every deletion back (the product itself still holds stock, or its stock figures disagree with its stock records)
+     * and, for each combination, the stock it still holds or the open order lines that still need its stock. The
+     * variants grid asks it as its delete is pressed (item.combinationDeleteCheck) and the item save asks it again
+     * before it writes (combinationSaveRefusals()), so a delete refused at the button is refused at the save too. Only
+     * current combinations of the product are judged. Order history alone refuses nothing: the save archives such a
+     * combination. The product and variant names the texts carry are escaped, their order lines linked.
+     *
+     * @param int $itemId The product.
+     * @param int[] $combinationIds The combinations to delete.
+     *
+     * @return array{product: string[], variants: array<int, string>} What holds every deletion back, and one text for
+     *                                                                each combination held back, by id.
+     *
+     * @since  3.0.0
+     */
+    public static function combinationDeleteRefusals(int $itemId, array $combinationIds): array
+    {
+        if ($itemId <= 0) {
+            return ['product' => [], 'variants' => []];
+        }
+
+        $deletedIds = self::deletableIds(
+            existing: self::loadCombinationRows(itemId: $itemId),
+            deletedCombinationIds: implode(',', array_map('intval', $combinationIds)),
+        );
+
+        if ($deletedIds === []) {
+            return ['product' => [], 'variants' => []];
+        }
+
+        return self::deleteRefusalsOf(itemId: $itemId, deletedIds: $deletedIds, inventory: new InventoryService());
+    }
+
+    /**
+     * The variants grid's delete check answered (item.combinationDeleteCheck): of the variants chosen, the ones nothing
+     * holds back, and for the others the body of the dialog that says why and what to do, drawn by the layout
+     * combinations.deleterefused (an administrator template's override first). What holds the product back holds every
+     * variant chosen back. Nothing is written.
+     *
+     * @param int $itemId The product.
+     * @param int[] $combinationIds The variants chosen.
+     *
+     * @return array{allowed: list<int>, refused: bool, html: string}
+     *
+     * @since  3.0.0
+     */
+    public static function combinationDeleteAnswer(int $itemId, array $combinationIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $combinationIds), static fn (int $id): bool => $id > 0)));
+        $refusals = self::combinationDeleteRefusals(itemId: $itemId, combinationIds: $ids);
+
+        if ($refusals['product'] === [] && $refusals['variants'] === []) {
+            return ['allowed' => $ids, 'refused' => false, 'html' => ''];
+        }
+
+        $held = $refusals['product'] !== [] ? $ids : array_map('intval', array_keys($refusals['variants']));
+        $labels = array_intersect_key(self::combinationLabels(itemId: $itemId), $refusals['variants']);
+
+        return [
+            'allowed' => array_values(array_diff($ids, $held)),
+            'refused' => true,
+            'html' => LayoutHelper::render('combinations.deleterefused', [
+                'product' => $refusals['product'],
+                'variants' => $refusals['variants'],
+                'labels' => $labels,
+            ], null, ['component' => 'com_alfa', 'client' => 1]),
+        ];
+    }
+
+    /**
+     * The refusals of combinationDeleteRefusals() for combinations already known to be current combinations of the
+     * product.
+     *
+     * @param int $itemId The product.
+     * @param int[] $deletedIds Current combinations of the product.
+     * @param InventoryService $inventory The inventory service.
+     *
+     * @return array{product: string[], variants: array<int, string>}
+     *
+     * @since  3.0.0
+     */
+    private static function deleteRefusalsOf(int $itemId, array $deletedIds, InventoryService $inventory): array
+    {
+        $product = [];
+        $productStock = self::heldBlockers(blockers: $inventory->retirementBlockers(itemId: $itemId, combinationIds: [0]));
+
+        if ($productStock !== []) {
+            $product[] = self::stockHeldText(itemId: $itemId, key: 'COM_ALFA_COMBI_CHANGE_PARENT_STOCK', blockers: $productStock, markup: true);
+        }
+
+        try {
+            $inventory->assertProjectionsAgree(itemId: $itemId);
+        } catch (InventoryProjectionMismatchException $e) {
+            $product[] = Text::_('COM_ALFA_INVENTORY_FIGURES_DISAGREE');
+        }
+
+        return [
+            'product' => $product,
+            'variants' => self::deletionBlockedTexts(
+                itemId: $itemId,
+                blockers: $inventory->retirementBlockers(itemId: $itemId, combinationIds: $deletedIds),
+            ),
+        ];
+    }
+
+    /**
      * Why the combinations grid would refuse a save, decided before anything is
      * written: the item form runs it before the product row is saved, so a
      * refused grid never leaves a half-saved product behind.
@@ -2765,16 +2740,20 @@ class ItemFieldsAdminHelper
      * A price cell whose change would remove the variant's custom discount
      * (switching its full price to an adjustment, or clearing its price) is
      * refused: the custom discount is switched off in the variant's Edit window.
+     * A price cell that would take the variant below zero is refused (PriceFloor), judged against the product's prices
+     * as the save leaves them: the product's own rows the same save writes, when it writes them.
      *
      * @param int $itemId The product.
      * @param array $payload The jform[combinations] array.
      * @param string $deletedCombinationIds Comma list of ids to delete.
+     * @param array|null $productRows The product's own price rows the same save writes (jform[prices]); null when it
+     *                                writes none, and the stored ones stand.
      *
      * @return string[] Translated refusal texts; empty when the save may run.
      *
      * @since  2.0.0
      */
-    public static function combinationSaveRefusals(int $itemId, array $payload, string $deletedCombinationIds): array
+    public static function combinationSaveRefusals(int $itemId, array $payload, string $deletedCombinationIds, ?array $productRows = null): array
     {
         if ($itemId <= 0) {
             return [];
@@ -2786,25 +2765,11 @@ class ItemFieldsAdminHelper
         $refusals = [];
 
         if ($deletedIds !== []) {
-            $productStock = self::heldBlockers(blockers: $inventory->retirementBlockers(itemId: $itemId, combinationIds: [0]));
-
-            if ($productStock !== []) {
-                $refusals[] = self::stockHeldText(itemId: $itemId, key: 'COM_ALFA_COMBI_CHANGE_PARENT_STOCK', blockers: $productStock, markup: true);
-            }
-
-            try {
-                $inventory->assertProjectionsAgree(itemId: $itemId);
-            } catch (InventoryProjectionMismatchException $e) {
-                $refusals[] = Text::_('COM_ALFA_INVENTORY_FIGURES_DISAGREE');
-            }
-
-            array_push($refusals, ...self::deletionBlockedTexts(
-                itemId: $itemId,
-                blockers: $inventory->retirementBlockers(itemId: $itemId, combinationIds: $deletedIds),
-            ));
+            $deleteRefusals = self::deleteRefusalsOf(itemId: $itemId, deletedIds: $deletedIds, inventory: $inventory);
+            array_push($refusals, ...$deleteRefusals['product'], ...array_values($deleteRefusals['variants']));
         }
 
-        foreach (self::gridStockEdits(existing: $existing, payload: $payload, deletedIds: $deletedIds) as $combinationId => $edit) {
+        foreach (self::gridStockEdits(itemId: $itemId, existing: $existing, payload: $payload, deletedIds: $deletedIds) as $combinationId => $edit) {
             $decision = self::gridStockDecision(
                 itemId: $itemId,
                 combinationId: $combinationId,
@@ -2853,6 +2818,7 @@ class ItemFieldsAdminHelper
 
         $priceRows = $cells === [] ? [] : self::variantPriceRows(combinationIds: array_keys($cells), lock: false);
         $labels = null;
+        $lowest = null;
 
         foreach ($cells as $combinationId => $cell) {
             $plan = self::quickRowPlan(rows: $priceRows[$combinationId] ?? [], quick: $cell['quick'], changes: $cell['changes']);
@@ -2860,6 +2826,38 @@ class ItemFieldsAdminHelper
             if ($plan['action'] === 'refuse') {
                 $labels ??= self::combinationLabels(itemId: $itemId);
                 $refusals[] = self::keepsDiscountText(label: $labels[$combinationId] ?? ('#' . $combinationId));
+            }
+
+            if ($plan['action'] === 'invalid') {
+                $labels ??= self::combinationLabels(itemId: $itemId);
+                $refusals[] = self::invalidPriceText(label: $labels[$combinationId] ?? ('#' . $combinationId), value: (string) ($cell['quick']['value'] ?? ''));
+
+                continue;
+            }
+
+            // A price comes down to zero, never below: a price below zero, or a decrease by more than 100% or by more
+            // than the product's lowest price.
+            $quick = self::quickCell(cell: $cell['quick']);
+            $floor = null;
+
+            if ($quick['mode'] === 'price') {
+                $floor = PriceFloor::belowZero(figure: $quick['value']) ? 'price' : null;
+            } else {
+                // The product's prices as this save leaves them: the rows it writes, else the stored ones.
+                $lowest ??= ['price' => PriceFloor::lowestOf(itemId: $itemId, rows: $productRows)];
+                $floor = PriceFloor::changeRefusal(operation: $quick['operation'], figure: $quick['value'], lowest: $lowest['price'], target: $quick['target']);
+            }
+
+            if ($floor !== null) {
+                $labels ??= self::combinationLabels(itemId: $itemId);
+                $label = self::escapedText(text: $labels[$combinationId] ?? ('#' . $combinationId));
+                $value = self::escapedText(text: $quick['value']);
+                $refusals[] = match ($floor) {
+                    'price' => Text::sprintf('COM_ALFA_COMBI_PRICE_BELOW_ZERO', $label, $value),
+                    PriceFloor::PERCENT => Text::sprintf('COM_ALFA_COMBI_ADJUST_PERCENT_RANGE', $label, $value),
+                    PriceFloor::AMOUNT => Text::sprintf('COM_ALFA_COMBI_ADJUST_BELOW_ZERO', $label, $value, self::escapedText(text: PriceFloor::shownLowest(lowest: (array) $lowest['price'], target: $quick['target']))),
+                    default => Text::sprintf('COM_ALFA_COMBI_ADJUST_SIGNED', $label, $value),
+                };
             }
         }
 
@@ -2933,7 +2931,7 @@ class ItemFieldsAdminHelper
         self::ensureCombinationLangSchema();
 
         $deletedIds = self::deletableIds(existing: $existing, deletedCombinationIds: $deletedCombinationIds);
-        $stockEdits = self::gridStockEdits(existing: $existing, payload: $payload, deletedIds: $deletedIds);
+        $stockEdits = self::gridStockEdits(itemId: $itemId, existing: $existing, payload: $payload, deletedIds: $deletedIds);
 
         // Publication changes of the surviving rows (an unticked box posts nothing).
         $stateChanges = [];
@@ -2975,6 +2973,10 @@ class ItemFieldsAdminHelper
             $archivedIds = [];
 
             if ($deletedIds !== []) {
+                // A discount rule's rows that name them go with them; a rule they would leave naming no product would
+                // reach every product, so the removal is refused and nothing of this save stays (DiscountUnits).
+                DiscountUnits::forgetCombinations(db: $db, combinationIds: $deletedIds);
+
                 $removal = self::retireDeletedUnits(inventory: $inventory, itemId: $itemId, deletedIds: $deletedIds);
                 $archivedIds = $removal['archived'];
                 array_push($warnings, ...$removal['warnings']);
@@ -3057,6 +3059,9 @@ class ItemFieldsAdminHelper
                 // Per-variation field plugin configs of the removed combinations.
                 FieldParams::deleteForVariants(scope: FieldParams::SCOPE_COMBINATION, scopeIds: $deletedIds);
 
+                // The back-in-stock requests for them: a variant gone or archived is never back in stock.
+                (new StockAlerts($db))->forgetCombinations(itemId: $itemId, combinationIds: $deletedIds);
+
                 $hardDeletedIds = array_values(array_diff($deletedIds, $archivedIds));
 
                 if ($hardDeletedIds !== []) {
@@ -3072,6 +3077,9 @@ class ItemFieldsAdminHelper
                             ->whereIn($db->qn('id'), $hardDeletedIds),
                     );
                     $db->execute();
+
+                    // Their own shipping and payment lists go with them.
+                    ItemMethods::forgetCombinations(db: $db, combinationIds: $hardDeletedIds);
                 }
 
                 if ($archivedIds !== []) {
@@ -3084,6 +3092,9 @@ class ItemFieldsAdminHelper
                     );
                     $db->execute();
                 }
+
+                // Related links to a removed combination, or to values no combination left carries, go with it.
+                RelatedItems::forgetVanished(db: $db, linkedItemIds: [$itemId], cause: RelatedLinksChangedEvent::CAUSE_COMBINATION);
             }
 
             // Last combination removed -> the per-item dimension order has no more
@@ -3178,6 +3189,666 @@ class ItemFieldsAdminHelper
         foreach ($warnings as $warning) {
             Factory::getApplication()->enqueueMessage($warning, 'warning');
         }
+    }
+
+    /**
+     * The grid's price cells alone, as a screen that changes the variants' prices and nothing else of them posts them
+     * (the items list's price window): each variant's cell (quick) and the cell as it was drawn (quick_baseline), any
+     * other key dropped.
+     *
+     * @param array $payload The posted cells, by combination id.
+     *
+     * @return array<int, array{quick: array, quick_baseline?: array}> By combination id.
+     *
+     * @since  3.0.0
+     */
+    public static function priceCells(array $payload): array
+    {
+        $cells = [];
+
+        foreach ($payload as $combinationId => $row) {
+            $combinationId = (int) $combinationId;
+
+            if ($combinationId <= 0 || !\is_array($row) || !\is_array($row['quick'] ?? null)) {
+                continue;
+            }
+
+            $cells[$combinationId] = ['quick' => $row['quick']];
+
+            if (\is_array($row['quick_baseline'] ?? null)) {
+                $cells[$combinationId]['quick_baseline'] = $row['quick_baseline'];
+            }
+        }
+
+        return $cells;
+    }
+
+    /**
+     * Write the grid's price cells alone (priceCells()): each current combination's cell by the writer the grid's save
+     * uses for it (upsertQuickRow()), so only what was changed on the page is written, and nothing else of a variant
+     * (its SKU, name, stock, state, order, default) is touched. The refusals are the grid's (combinationSaveRefusals()
+     * judges the same cells before a save writes anything). One transaction: a refusal rolls every cell back and is
+     * thrown with its sentence.
+     *
+     * @param int $itemId The product.
+     * @param array $payload The posted cells, by combination id.
+     *
+     * @throws RuntimeException When a cell is refused; nothing is written.
+     *
+     * @since  3.0.0
+     */
+    public static function savePriceCells(int $itemId, array $payload): void
+    {
+        $cells = self::priceCells(payload: $payload);
+
+        if ($itemId <= 0 || $cells === []) {
+            return;
+        }
+
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $existing = self::loadCombinationRows(itemId: $itemId);
+
+        $db->transactionStart(true);
+
+        try {
+            foreach ($cells as $combinationId => $cell) {
+                // A cell of a combination gone or archived since the page was drawn is passed over, as the grid does.
+                if (!isset($existing[$combinationId])) {
+                    continue;
+                }
+
+                self::upsertQuickRow(
+                    itemId:        $itemId,
+                    combinationId: $combinationId,
+                    quick:         $cell['quick'],
+                    baseline:      $cell['quick_baseline'] ?? null,
+                );
+            }
+
+            TransactionState::commitLevel(db: $db);
+        } catch (Throwable $e) {
+            TransactionState::rollBackLevel(db: $db, failure: $e);
+
+            throw $e;
+        }
+    }
+
+    /**
+     * The grid's stock cells alone, as a screen that changes the variants' stock and nothing else of them posts them (the
+     * items list's stock window): each variant's figure (stock) and the figure its cell was drawn with
+     * (stock_baseline), any other key dropped. combinationSaveRefusals() judges them as it judges the grid's.
+     *
+     * @param array $payload The posted cells, by combination id.
+     *
+     * @return array<int, array{stock: string, stock_baseline?: string}> By combination id.
+     *
+     * @since  3.0.0
+     */
+    public static function stockCells(array $payload): array
+    {
+        $cells = [];
+
+        foreach ($payload as $combinationId => $row) {
+            $combinationId = (int) $combinationId;
+
+            if ($combinationId <= 0 || !\is_array($row) || !\array_key_exists('stock', $row) || !\is_scalar($row['stock'])) {
+                continue;
+            }
+
+            $cells[$combinationId] = ['stock' => (string) $row['stock']];
+
+            if (\array_key_exists('stock_baseline', $row) && \is_scalar($row['stock_baseline'])) {
+                $cells[$combinationId]['stock_baseline'] = (string) $row['stock_baseline'];
+            }
+        }
+
+        return $cells;
+    }
+
+    /**
+     * Write the grid's stock cells alone (stockCells()): each current combination's changed figure converged to through
+     * the stock ledger by the writer the grid's save uses for it (applyCombinationStockEdit()), so a figure posted back
+     * as it was drawn moves nothing, and nothing else of a variant (its SKU, name, prices, state, order, default) is
+     * touched. Under the product's stock-record lock, in one transaction: a refusal rolls every cell back and is thrown
+     * with its sentence. A figure for a variant that does not track stock, or went, is passed over and said, as the
+     * grid's save says it.
+     *
+     * @param int $itemId The product.
+     * @param array $payload The posted cells, by combination id.
+     *
+     * @throws RuntimeException When a figure is refused; nothing is written.
+     *
+     * @since  3.0.0
+     */
+    public static function saveStockCells(int $itemId, array $payload): void
+    {
+        $cells = self::stockCells(payload: $payload);
+
+        if ($itemId <= 0 || $cells === []) {
+            return;
+        }
+
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $existing = self::loadCombinationRows(itemId: $itemId);
+        $edits = self::gridStockEdits(itemId: $itemId, existing: $existing, payload: $cells, deletedIds: []);
+        $changed = false;
+
+        foreach ($edits as $edit) {
+            $changed = $changed || self::gridFigureChanged(posted: $edit['posted'], baseline: $edit['baseline']);
+        }
+
+        if (!$changed) {
+            return;
+        }
+
+        $warnings = [];
+        $labels = null;
+
+        $db->transactionStart(true);
+
+        try {
+            (new InventoryService())->lockItemStock(itemId: $itemId);
+
+            foreach ($edits as $combinationId => $edit) {
+                $reason = self::applyCombinationStockEdit(
+                    itemId: $itemId,
+                    combinationId: $combinationId,
+                    posted: $edit['posted'],
+                    baseline: $edit['baseline'],
+                );
+
+                if ($reason !== null) {
+                    $labels ??= self::combinationLabels(itemId: $itemId);
+                    $warnings[] = Text::sprintf(
+                        'COM_ALFA_COMBI_STOCK_NOT_APPLIED',
+                        self::escapedText(text: $labels[$combinationId] ?? ('#' . $combinationId)),
+                        $reason,
+                    );
+                }
+            }
+
+            TransactionState::commitLevel(db: $db);
+        } catch (Throwable $e) {
+            TransactionState::rollBackLevel(db: $db, failure: $e);
+
+            throw $e;
+        }
+
+        foreach ($warnings as $warning) {
+            Factory::getApplication()->enqueueMessage($warning, 'warning');
+        }
+    }
+
+    /**
+     * The variants' stock by location alone, as a screen that changes the variants' stock and nothing else of them
+     * posts it on a shop with several locations (the items list's stock window): each variant's figure at each location
+     * ([stock][location]) and the figure it was drawn with ([stock_baseline][location]), as the variant's Edit window
+     * posts its stock section; any other key dropped.
+     *
+     * @param array $payload The posted cells, by combination id.
+     *
+     * @return array<int, array{stock: array<int, string>, stock_baseline: array<int, string>}> By combination id, in
+     *                                                                                          the shape posted.
+     *
+     * @since  3.0.0
+     */
+    public static function locationStockCells(array $payload): array
+    {
+        $cells = [];
+
+        foreach ($payload as $combinationId => $row) {
+            $combinationId = (int) $combinationId;
+
+            if ($combinationId <= 0 || !\is_array($row) || !\is_array($row['stock'] ?? null)) {
+                continue;
+            }
+
+            $cell = ['stock' => [], 'stock_baseline' => []];
+
+            foreach (array_keys($cell) as $key) {
+                foreach (\is_array($row[$key] ?? null) ? $row[$key] : [] as $locationId => $figure) {
+                    if ((int) $locationId > 0 && \is_scalar($figure)) {
+                        $cell[$key][(int) $locationId] = (string) $figure;
+                    }
+                }
+            }
+
+            if ($cell['stock'] !== []) {
+                $cells[$combinationId] = $cell;
+            }
+        }
+
+        return $cells;
+    }
+
+    /**
+     * How many figures the cells hold (locationStockCells()): the work a save of them asks for.
+     *
+     * @param array<int, array{stock: array<int, string>, stock_baseline: array<int, string>}> $cells The cells.
+     *
+     * @since  3.0.0
+     */
+    public static function locationStockFigures(array $cells): int
+    {
+        return array_sum(array_map(static fn (array $cell): int => \count($cell['stock']), $cells));
+    }
+
+    /**
+     * What the variant Edit window's stock section would refuse of each variant's figures (studioStockPlan(), no
+     * tracking switch), before anything is written: a figure that is not a number or was posted without the figure it
+     * was drawn with, a target the inventory service would refuse. Each refusal names its variant.
+     *
+     * @param int $itemId The product.
+     * @param array<int, array{stock: array<int, string>, stock_baseline: array<int, string>}> $cells locationStockCells().
+     *
+     * @return string[] Translated refusal texts; empty when the save may run.
+     *
+     * @since  3.0.0
+     */
+    public static function locationStockRefusals(int $itemId, array $cells): array
+    {
+        $refusals = [];
+        $labels = null;
+
+        foreach ($cells as $combinationId => $cell) {
+            $plan = self::studioStockPlan(
+                itemId: $itemId,
+                combinationId: $combinationId,
+                row: [],
+                postedStock: $cell['stock'],
+                postedBaseline: $cell['stock_baseline'],
+                postedOpening: [],
+            );
+
+            foreach ($plan['refusals'] as $refusal) {
+                $labels ??= self::combinationLabels(itemId: $itemId);
+                $refusals[] = Text::sprintf(
+                    'COM_ALFA_STOCK_WINDOW_VARIANT_REFUSED',
+                    self::escapedText(text: $labels[$combinationId] ?? ('#' . $combinationId)),
+                    $refusal,
+                );
+            }
+        }
+
+        return $refusals;
+    }
+
+    /**
+     * THE VARIANTS GRID'S BULK STOCK: the figures the window was given, one per enabled stock location (an empty box is
+     * no figure), set for each selected variant that keeps stock. They are a stock window's cells (each figure posted
+     * against the variant's figure there now), so they are judged by the variant's Edit window's own rule
+     * (locationStockRefusals()) and written by its writer (saveLocationStockCells(): an adjustment through the stock
+     * ledger under the product's stock lock, all or nothing), never written into a stock column.
+     *
+     *   2 variants that keep stock, Default 10, Store A 4  -> each converged to 10 and 4: 2 variants at 2 locations
+     *   the same again                                     -> nothing moves: 0 variants
+     *   1 variant that keeps no stock among them           -> passed over and named
+     *   1 of the 2 stops keeping stock while the save waits
+     *   for the product's stock lock                        -> 1 variant at 2 locations, the other said as not applied
+     *
+     * @param int $itemId The product.
+     * @param int[] $combinationIds The selected variants.
+     * @param array<int|string, mixed> $figures location id => figure, as posted.
+     *
+     * @return array{figures: int, variants: int, locations: int, untracked: list<string>, notApplied: list<string>}
+     *                                                                                                               How many figures were typed, how many variants had one set, at how many locations (both counting only
+     *                                                                                                               the variants set), the variants passed over as keeping no stock (their names), and the sentences of the
+     *                                                                                                               variants the writer did not apply (markup, each naming its variant, escaped: the one the save warns
+     *                                                                                                               with on the product form).
+     *
+     * @throws RuntimeException When a figure is not a number, when it is for a location that is disabled or gone by now
+     *                          (each named, as markup), or when a target is refused (the refusals, each naming its
+     *                          variant, as markup); nothing is written.
+     *
+     * @since  3.0.0
+     */
+    public static function bulkLocationStock(int $itemId, array $combinationIds, array $figures): array
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $enabled = LocationPolicy::enabledIds(db: $db);
+        $targets = [];
+        // The locations a figure was typed for that take none now: disabled, or gone, since the window was opened.
+        $closed = [];
+
+        foreach ($figures as $locationId => $figure) {
+            $figure = \is_scalar($figure) ? trim((string) $figure) : '';
+
+            if ($figure === '') {
+                continue;
+            }
+
+            if (!is_numeric($figure)) {
+                throw new RuntimeException(Text::_('COM_ALFA_INLINE_STOCK_INVALID'));
+            }
+
+            if (!\in_array((int) $locationId, $enabled, true)) {
+                $closed[] = (int) $locationId;
+
+                continue;
+            }
+
+            $targets[(int) $locationId] = $figure;
+        }
+
+        if ($closed !== []) {
+            $titles = InventoryCommands::locationTitles();
+
+            throw new RuntimeException(implode('<br>', array_map(static fn (int $locationId): string => (string) InventoryCommands::problemText(
+                itemId:        $itemId,
+                combinationId: 0,
+                problem:       ['code' => isset($titles[$locationId]) ? 'location_disabled' : 'not_a_location', 'location_id' => $locationId],
+                titles:        $titles,
+            ), $closed)));
+        }
+
+        $report = ['figures' => \count($targets), 'variants' => 0, 'locations' => 0, 'untracked' => [], 'notApplied' => []];
+
+        if ($targets === []) {
+            return $report;
+        }
+
+        $labels = self::combinationLabels(itemId: $itemId);
+        $inventory = new InventoryAvailabilityService();
+        $cells = [];
+        // The locations each variant's figures move, counted for the variants set.
+        $moved = [];
+
+        foreach (array_unique(array_map('intval', $combinationIds)) as $combinationId) {
+            if (!isset($labels[$combinationId])) {
+                continue;
+            }
+
+            if (self::combinationTracks(itemId: $itemId, combinationId: $combinationId) !== true) {
+                $report['untracked'][] = $labels[$combinationId];
+
+                continue;
+            }
+
+            // Each figure against the variant's figure at that location now: one the same moves nothing.
+            $now = [];
+
+            foreach ($inventory->locationBreakdown(itemId: $itemId, combinationId: $combinationId) as $location) {
+                $now[(int) $location['location_id']] = InventoryAvailabilityService::formatQuantity(value: (float) $location['physical']);
+            }
+
+            $cell = ['stock' => $targets, 'stock_baseline' => array_intersect_key($now + array_fill_keys(array_keys($targets), '0'), $targets)];
+            $moves = self::changedLocationFigures(posted: $cell['stock'], baseline: $cell['stock_baseline']);
+
+            if ($moves !== []) {
+                $cells[$combinationId] = $cell;
+                $moved[$combinationId] = array_keys($moves);
+            }
+        }
+
+        if ($cells === []) {
+            return $report;
+        }
+
+        $refusals = self::locationStockRefusals(itemId: $itemId, cells: $cells);
+
+        if ($refusals !== []) {
+            throw new RuntimeException(implode('<br>', $refusals));
+        }
+
+        // A variant that stopped keeping stock, or went, while the save waited for the product's stock lock is not
+        // set: said, and left out of the counts.
+        $notApplied = self::saveLocationStockCells(itemId: $itemId, cells: $cells);
+
+        return self::bulkStockCounts(moved: $moved, notApplied: $notApplied) + ['notApplied' => array_values($notApplied)] + $report;
+    }
+
+    /**
+     * The bulk Set stock's counts, of the variants set alone: those whose figures moved, less those the writer did not
+     * apply, and the locations their figures moved at.
+     *
+     *   moved 11 at 1 and 2, 12 at 2, 13 at 3; 13 not applied  -> 2 variants at 2 locations
+     *
+     * @param array<int, list<int>> $moved The locations each variant's figures move, by combination id.
+     * @param array<int, string> $notApplied The variants the writer did not apply, by combination id.
+     *
+     * @return array{variants: int, locations: int}
+     *
+     * @since  3.0.0
+     */
+    private static function bulkStockCounts(array $moved, array $notApplied): array
+    {
+        $set = array_diff_key($moved, $notApplied);
+        $locations = $set === [] ? [] : array_unique(array_merge(...array_values($set)));
+
+        return ['variants' => \count($set), 'locations' => \count($locations)];
+    }
+
+    /**
+     * Write the variants' stock by location alone (locationStockCells()), each variant's changed figures converged to
+     * through the stock ledger by the writer the variant's Edit window uses (applyCombinationLocationStock(): one
+     * adjustment of the variant's changed locations, reservations untouched), so a figure posted back as it was drawn
+     * moves nothing and nothing else of a variant is touched. Under the product's stock-record lock, in one transaction:
+     * a refusal rolls every variant back and is thrown with its sentence. A variant that does not track stock, or went
+     * (read under the lock, so one that stopped while the save waited for it too), is passed over and returned with
+     * its sentence, for the caller to say as it speaks: the product form's save as a warning, the grid's bulk Set
+     * stock in its answer.
+     *
+     * @param int $itemId The product.
+     * @param array<int, array{stock: array<int, string>, stock_baseline: array<int, string>}> $cells locationStockCells().
+     *
+     * @return array<int, string> The variants not applied, by combination id: why, in one sentence naming the variant
+     *                            (markup, its name escaped). Empty when every variant was set.
+     *
+     * @throws RuntimeException When a figure is refused; nothing is written.
+     *
+     * @since  3.0.0
+     */
+    public static function saveLocationStockCells(int $itemId, array $cells): array
+    {
+        if ($itemId <= 0 || $cells === []) {
+            return [];
+        }
+
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $notApplied = [];
+
+        $db->transactionStart(true);
+
+        try {
+            (new InventoryService())->lockItemStock(itemId: $itemId);
+
+            foreach ($cells as $combinationId => $cell) {
+                $said = self::applyCombinationLocationStock(
+                    itemId: $itemId,
+                    combinationId: $combinationId,
+                    posted: $cell['stock'],
+                    baseline: $cell['stock_baseline'],
+                );
+
+                if ($said !== []) {
+                    $notApplied[(int) $combinationId] = implode(' ', $said);
+                }
+            }
+
+            TransactionState::commitLevel(db: $db);
+        } catch (Throwable $e) {
+            TransactionState::rollBackLevel(db: $db, failure: $e);
+
+            throw $e;
+        }
+
+        return $notApplied;
+    }
+
+    /**
+     * The variants' SKU boxes as a screen that changes other figures of the variants posts them beside those (the items
+     * list's price and stock windows): each variant's SKU as typed (sku) and as its box was drawn (sku_baseline), any
+     * other key dropped.
+     *
+     * @param array $payload The posted boxes, by combination id.
+     *
+     * @return array<int, array{sku: string, sku_baseline: ?string}> By combination id; sku_baseline null when the box
+     *                                                               posted none.
+     *
+     * @since  3.0.0
+     */
+    public static function skuCells(array $payload): array
+    {
+        $cells = [];
+
+        foreach ($payload as $combinationId => $row) {
+            $combinationId = (int) $combinationId;
+
+            if ($combinationId <= 0 || !\is_array($row) || !\array_key_exists('sku', $row) || !\is_scalar($row['sku'])) {
+                continue;
+            }
+
+            $baseline = $row['sku_baseline'] ?? null;
+            $cells[$combinationId] = ['sku' => (string) $row['sku'], 'sku_baseline' => \is_scalar($baseline) ? (string) $baseline : null];
+        }
+
+        return $cells;
+    }
+
+    /**
+     * A SKU as typed into a box, as it is stored: an identifier, never markup, so tags are stripped, and trimmed.
+     *
+     * @param string $typed What was typed.
+     *
+     * @since  3.0.0
+     */
+    public static function skuText(string $typed): string
+    {
+        return trim(InputFilter::getInstance()->clean($typed, 'string'));
+    }
+
+    /**
+     * The SKU boxes that change a SKU: a box of a current combination of the product, posted otherwise than it was
+     * drawn and otherwise than the SKU stored now. A box posted back as it was drawn changes nothing, so a SKU changed
+     * elsewhere while the box was open is not put back; a box of a combination deleted or archived meanwhile is passed
+     * over, as the variants grid passes it over.
+     *
+     * @param int $itemId The product.
+     * @param array<int, array{sku: string, sku_baseline: ?string}> $cells skuCells().
+     *
+     * @return array<int, string> The new SKU of each changed combination, as stored, by combination id.
+     *
+     * @since  3.0.0
+     */
+    public static function changedSkus(int $itemId, array $cells): array
+    {
+        if ($itemId <= 0 || $cells === []) {
+            return [];
+        }
+
+        $existing = self::loadCombinationRows(itemId: $itemId);
+        $changed = [];
+
+        foreach ($cells as $combinationId => $cell) {
+            if (!isset($existing[$combinationId])) {
+                continue;
+            }
+
+            $sku = self::skuText(typed: (string) $cell['sku']);
+
+            if ($cell['sku_baseline'] !== null && $sku === self::skuText(typed: $cell['sku_baseline'])) {
+                continue;
+            }
+
+            if ($sku !== trim((string) $existing[$combinationId]->sku)) {
+                $changed[(int) $combinationId] = $sku;
+            }
+        }
+
+        return $changed;
+    }
+
+    /**
+     * What changed SKUs (changedSkus()) the save would refuse before anything is written: a SKU longer than the
+     * catalogue's columns hold, or one with a control character. Each refusal names its variant. An empty SKU is taken:
+     * the variant then has none of its own. A SKU another product or variant holds is refused inside the save, by the
+     * SKU registry (SkuIndex::keep()), as the product form's is.
+     *
+     * @param int $itemId The product.
+     * @param array<int, string> $skus changedSkus().
+     * @param bool $markup Whether the texts are shown as markup (the variant names escaped) or as plain text.
+     *
+     * @return string[] Translated refusal texts; empty when the save may run.
+     *
+     * @since  3.0.0
+     */
+    public static function skuRefusals(int $itemId, array $skus, bool $markup): array
+    {
+        $refusals = [];
+        $labels = null;
+
+        foreach ($skus as $combinationId => $sku) {
+            if ($sku === '' || SkuIndex::wellFormed(sku: $sku)) {
+                continue;
+            }
+
+            $labels ??= self::combinationLabels(itemId: $itemId);
+            $label = $labels[$combinationId] ?? ('#' . $combinationId);
+
+            $refusals[] = Text::sprintf(
+                'COM_ALFA_STOCK_WINDOW_VARIANT_REFUSED',
+                $markup ? self::escapedText(text: $label) : $label,
+                mb_strlen($sku) > SkuIndex::MAX_LENGTH
+                    ? Text::sprintf('COM_ALFA_INLINE_SKU_TOO_LONG', SkuIndex::MAX_LENGTH)
+                    : Text::_('COM_ALFA_SKU_INVALID'),
+            );
+        }
+
+        return $refusals;
+    }
+
+    /**
+     * Write changed SKUs (changedSkus()): for each variant its SKU and who changed it, nothing else of it, in one
+     * transaction. The caller keeps the SKU registry in its own transaction afterwards (SkuIndex::keep()): a SKU another
+     * product or variant holds, or that two of these variants take, refuses the caller's whole save there and nothing
+     * of it is kept, as the product form's save refuses it.
+     *
+     * @param int $itemId The product.
+     * @param array<int, string> $skus changedSkus().
+     *
+     * @return int How many variants' SKUs were written.
+     *
+     * @since  3.0.0
+     */
+    public static function writeSkus(int $itemId, array $skus): int
+    {
+        if ($itemId <= 0 || $skus === []) {
+            return 0;
+        }
+
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $userId = (int) Factory::getApplication()->getIdentity()?->id;
+        $written = 0;
+
+        $db->transactionStart(true);
+
+        try {
+            foreach ($skus as $combinationId => $sku) {
+                $combinationId = (int) $combinationId;
+
+                $db->setQuery(
+                    $db->getQuery(true)
+                        ->update($db->quoteName('#__alfa_item_combinations'))
+                        ->set($db->quoteName('sku') . ' = :sku')
+                        ->set($db->quoteName('modified_by') . ' = :user')
+                        ->where($db->quoteName('id') . ' = :id')
+                        ->where($db->quoteName('item_id') . ' = :item')
+                        ->bind(':sku', $sku)
+                        ->bind(':user', $userId, ParameterType::INTEGER)
+                        ->bind(':id', $combinationId, ParameterType::INTEGER)
+                        ->bind(':item', $itemId, ParameterType::INTEGER),
+                )->execute();
+                $written++;
+            }
+
+            TransactionState::commitLevel(db: $db);
+        } catch (Throwable $e) {
+            TransactionState::rollBackLevel(db: $db, failure: $e);
+
+            throw $e;
+        }
+
+        return $written;
     }
 
     /**
@@ -3326,71 +3997,31 @@ class ItemFieldsAdminHelper
             return [self::notAppliedText(itemId: $itemId, combinationId: $combinationId, tracks: $tracks)];
         }
 
-        $inventory = new InventoryService();
+        // The breakdown moves as a whole or not at all: one adjustment, the changed figures its lines.
+        $adjustment = InventoryCommands::adjust()->source(type: 'catalog_edit', id: $itemId)->by(context: InventoryContext::ambient());
 
-        $problems = self::targetProblemTexts(
-            itemId: $itemId,
-            combinationId: $combinationId,
-            problems: $inventory->validateTargets(
-                itemId: $itemId,
-                combinationId: $combinationId,
-                targets: $changes,
-                assumeTracked: false,
-            ),
-        );
+        foreach ($changes as $locationId => $target) {
+            $adjustment->set(itemId: $itemId, combinationId: $combinationId, locationId: $locationId, quantity: $target);
+        }
+
+        $outcome = $adjustment->apply();
+        $problems = self::targetProblemTexts(itemId: $itemId, combinationId: $combinationId, problems: $outcome->problemsAsStated());
 
         if ($problems !== []) {
             throw new RuntimeException(implode(' ', $problems));
         }
 
-        $db = Factory::getContainer()->get('DatabaseDriver');
-        $unapplied = false;
-
-        $db->transactionStart(true);
-
-        try {
-            $inventory->lockItemStock(itemId: $itemId);
-
-            foreach ($changes as $locationId => $target) {
-                try {
-                    $applied = $inventory->adjustTo(
-                        itemId: $itemId,
-                        combinationId: $combinationId,
-                        locationId: $locationId,
-                        target: $target,
-                        sourceType: 'catalog_edit',
-                        sourceId: $itemId,
-                        context: InventoryContext::ambient(),
-                    );
-                } catch (InventoryUnitException $e) {
-                    // The combination stopped tracking stock, or went, while waiting for its lock.
-                    $applied = null;
-                } catch (InventoryReservedFloorException $e) {
-                    // Reserved while waiting for its lock: the breakdown rolls back, and the operator reads why.
-                    throw new RuntimeException(message: self::escapedText(text: $e->operatorMessage()), previous: $e);
-                }
-
-                if ($applied === null) {
-                    $unapplied = true;
-
-                    break;
-                }
-            }
-
-            // The breakdown moves as a whole or not at all: what the locations
-            // already converged would announce is discarded with it.
-            if ($unapplied) {
-                TransactionState::rollBackLevel(db: $db, failure: new RuntimeException('The combination is no longer a stock unit.'));
-            } else {
-                TransactionState::commitLevel(db: $db);
-            }
-        } catch (Throwable $e) {
-            TransactionState::rollBackLevel(db: $db, failure: $e);
-
-            throw $e;
+        // Reserved while waiting for its lock: the breakdown rolled back, and the operator reads why.
+        if ($outcome->failure instanceof InventoryReservedFloorException) {
+            throw new RuntimeException(message: self::escapedText(text: $outcome->failure->operatorMessage()), previous: $outcome->failure);
         }
 
-        if (!$unapplied) {
+        // The combination stopped tracking stock, or went, while waiting for its lock: not applied, and said.
+        if ($outcome->failure !== null && !$outcome->failure instanceof InventoryUnitException) {
+            throw $outcome->failure;
+        }
+
+        if ($outcome->applied) {
             return [];
         }
 
@@ -3448,43 +4079,28 @@ class ItemFieldsAdminHelper
             return $decision['text'];
         }
 
-        $inventory = new InventoryService();
-        $targets = [$decision['location'] => $decision['target']];
-
-        $problems = self::targetProblemTexts(
-            itemId: $itemId,
-            combinationId: $combinationId,
-            problems: $inventory->validateTargets(
-                itemId: $itemId,
-                combinationId: $combinationId,
-                targets: $targets,
-                assumeTracked: false,
-            ),
-        );
+        $outcome = InventoryCommands::adjust()
+            ->source(type: 'catalog_edit', id: $itemId)
+            ->by(context: InventoryContext::ambient())
+            ->set(itemId: $itemId, combinationId: $combinationId, locationId: $decision['location'], quantity: $decision['target'])
+            ->apply();
+        $problems = self::targetProblemTexts(itemId: $itemId, combinationId: $combinationId, problems: $outcome->problemsAsStated());
 
         if ($problems !== []) {
             throw new RuntimeException(implode(' ', $problems));
         }
 
-        try {
-            $applied = $inventory->adjustTo(
-                itemId: $itemId,
-                combinationId: $combinationId,
-                locationId: $decision['location'],
-                target: $decision['target'],
-                sourceType: 'catalog_edit',
-                sourceId: $itemId,
-                context: InventoryContext::ambient(),
-            );
-        } catch (InventoryUnitException $e) {
-            // The combination stopped tracking stock, or went, while waiting for its lock.
-            $applied = null;
-        } catch (InventoryReservedFloorException $e) {
-            // Below what open orders reserve there: the grid save rolls back, and the operator reads why.
-            throw new RuntimeException(message: self::escapedText(text: $e->operatorMessage()), previous: $e);
+        // Below what open orders reserve there: the grid save rolls back, and the operator reads why.
+        if ($outcome->failure instanceof InventoryReservedFloorException) {
+            throw new RuntimeException(message: self::escapedText(text: $outcome->failure->operatorMessage()), previous: $outcome->failure);
         }
 
-        if ($applied !== null) {
+        // The combination stopped tracking stock, or went, while waiting for its lock: not applied, and said.
+        if ($outcome->failure !== null && !$outcome->failure instanceof InventoryUnitException) {
+            throw $outcome->failure;
+        }
+
+        if ($outcome->applied) {
             return null;
         }
 
@@ -3623,25 +4239,30 @@ class ItemFieldsAdminHelper
      * grid: physical and reserved quantity per combination and location.
      *
      * @param int $itemId The item.
+     * @param int[]|null $combinationIds The combinations read; null for every one (the grid's).
      *
      * @return array<int, array<int, array{physical: float, reserved: float}>> [combination_id => [location_id => figures]]
      *
      * @since  2.0.0
      */
-    public static function combinationStockByLocation(int $itemId): array
+    public static function combinationStockByLocation(int $itemId, ?array $combinationIds = null): array
     {
-        if ($itemId <= 0) {
+        if ($itemId <= 0 || $combinationIds === []) {
             return [];
         }
 
         $db = Factory::getContainer()->get('DatabaseDriver');
-        $db->setQuery(
-            $db->getQuery(true)
-                ->select($db->qn(['combination_id', 'location_id', 'quantity', 'reserved_quantity']))
-                ->from($db->qn('#__alfa_inventory_stock'))
-                ->where($db->qn('item_id') . ' = ' . $itemId)
-                ->where($db->qn('combination_id') . ' > 0'),
-        );
+        $query = $db->getQuery(true)
+            ->select($db->qn(['combination_id', 'location_id', 'quantity', 'reserved_quantity']))
+            ->from($db->qn('#__alfa_inventory_stock'))
+            ->where($db->qn('item_id') . ' = ' . $itemId)
+            ->where($db->qn('combination_id') . ' > 0');
+
+        if ($combinationIds !== null) {
+            $query->whereIn($db->qn('combination_id'), array_map('intval', $combinationIds));
+        }
+
+        $db->setQuery($query);
 
         $byCombination = [];
 
@@ -3815,7 +4436,7 @@ class ItemFieldsAdminHelper
         try {
             $plan['targets'] = self::changedLocationFigures(posted: $postedStock, baseline: $postedBaseline);
         } catch (RuntimeException $e) {
-            $plan['refusals'][] = $e->getMessage();
+            $plan['refusals'][] = ErrorText::of($e);
 
             return $plan;
         }
@@ -4097,43 +4718,11 @@ class ItemFieldsAdminHelper
             return [];
         }
 
-        $db = Factory::getContainer()->get('DatabaseDriver');
-        $titles = $db->setQuery(
-            $db->getQuery(true)
-                ->select($db->qn(['id', 'title']))
-                ->from($db->qn('#__alfa_inventory_locations')),
-        )->loadAssocList('id', 'title') ?: [];
-
+        $titles = InventoryCommands::locationTitles();
         $texts = [];
 
         foreach ($problems as $problem) {
-            $problem = (array) $problem;
-            $locationId = (int) ($problem['location_id'] ?? 0);
-            $location = (string) ($titles[$locationId] ?? ('#' . $locationId));
-
-            $text = match ((string) ($problem['code'] ?? '')) {
-                'not_a_location' => Text::sprintf('COM_ALFA_INVENTORY_TARGET_NOT_A_LOCATION', '#' . $locationId),
-                'location_disabled' => Text::sprintf('COM_ALFA_INVENTORY_TARGET_LOCATION_DISABLED', $location),
-                'negative_floor' => Text::sprintf('COM_ALFA_INVENTORY_TARGET_NEGATIVE', $location),
-                // The unit's figures as the inventory service reports them: the
-                // ones it shows without stock records, or those it showed when
-                // its hold began.
-                'ledger_missing', 'integrity_held' => InventoryIntegrityException::refusalText(
-                    stock: isset($problem['stock']) ? (float) $problem['stock'] : null,
-                    available: isset($problem['available']) ? (float) $problem['available'] : null,
-                    held: $problem['code'] === 'integrity_held',
-                ),
-                // Below what open orders reserve there: the service's own sentence, names escaped once.
-                'reserved_floor' => self::escapedText(text: InventoryReservedFloorException::refusalText(
-                    itemId: $itemId,
-                    combinationId: $combinationId,
-                    locationId: $locationId,
-                    onHand: (float) $problem['on_hand'],
-                    reserved: (float) $problem['reserved'],
-                    requested: (float) $problem['requested'],
-                )),
-                default => null,
-            };
+            $text = InventoryCommands::problemText(itemId: $itemId, combinationId: $combinationId, problem: (array) $problem, titles: $titles);
 
             if ($text !== null && !\in_array($text, $texts, true)) {
                 $texts[] = $text;
@@ -4186,7 +4775,7 @@ class ItemFieldsAdminHelper
      * it holds any, followed by the sentence naming every open order line that
      * still has stock to deduct from it. When only such lines hold it, that
      * sentence stands alone. For a screen that shows it as markup, the names
-     * that sentence carries are escaped.
+     * that sentence carries are escaped and its order lines link to their orders.
      *
      * @param int $itemId The product.
      * @param string $key COM_ALFA_COMBI_GENERATE_PARENT_STOCK or COM_ALFA_COMBI_CHANGE_PARENT_STOCK.
@@ -4221,11 +4810,7 @@ class ItemFieldsAdminHelper
             $activeReservations,
             $pendingEffects,
         );
-        $openLinesText = InventoryUnitRetirementException::openLinesText(itemId: $itemId, blockers: $held);
-
-        if ($openLinesText !== null && $markup) {
-            $openLinesText = self::escapedText(text: $openLinesText);
-        }
+        $openLinesText = InventoryUnitRetirementException::openLinesText(itemId: $itemId, blockers: $held, markup: $markup);
 
         return match (true) {
             $openLinesText === null => $stockText,
@@ -4251,15 +4836,15 @@ class ItemFieldsAdminHelper
     /**
      * One message per deleted combination that still holds stock or that open
      * order lines still rely on: the stock it holds (records, reservations,
-     * pending stock effects) when it holds any, followed by the sentence naming
-     * every open order line that still has stock to deduct from it. When only
+     * pending stock effects) when it holds any, followed by the sentence about the
+     * open order lines that still have stock to deduct from it. When only
      * such lines hold it, that sentence stands alone. The variant and product
      * names the texts carry are escaped.
      *
      * @param int $itemId The owning item.
      * @param array $blockers The inventory service's retirement blockers of the deleted combinations.
      *
-     * @return string[] Translated texts, one per blocked combination.
+     * @return array<int, string> Translated texts, one per blocked combination, by combination id.
      *
      * @since  2.0.0
      */
@@ -4285,13 +4870,14 @@ class ItemFieldsAdminHelper
                 (int) ($blocker['active_reservations'] ?? 0),
                 (int) ($blocker['pending_effects'] ?? 0),
             );
-            $openLinesText = InventoryUnitRetirementException::openLinesText(itemId: $itemId, blockers: [$blocker]);
+            $openLinesText = InventoryUnitRetirementException::openLinesText(itemId: $itemId, blockers: [$blocker], markup: true);
 
-            $texts[] = match (true) {
+            $text = match (true) {
                 $openLinesText === null => $stockText,
-                self::holdsStock(blocker: $blocker) => $stockText . ' ' . self::escapedText(text: $openLinesText),
-                default => self::escapedText(text: $openLinesText),
+                self::holdsStock(blocker: $blocker) => $stockText . ' ' . $openLinesText,
+                default => $openLinesText,
             };
+            $texts[$combinationId] = isset($texts[$combinationId]) ? $texts[$combinationId] . ' ' . $text : $text;
         }
 
         return $texts;
@@ -4402,18 +4988,25 @@ class ItemFieldsAdminHelper
     /**
      * The grid stock cells a payload posts for surviving combinations.
      *
+     * Each figure is compared with the figure its cell was rendered with (stock_baseline), which the grid renders
+     * beside every stock input: 0 for a combination with no stock yet. A save that posts a figure with no
+     * stock_baseline at all, a programmatic save that rendered no grid, is compared with the figure the grid renders
+     * now, as a programmatic save of the product's own stock figure is. A stock_baseline posted empty counts as
+     * missing, and the figure is refused rather than ignored.
+     *
+     * @param int $itemId The item.
      * @param array $existing The item's combination rows keyed by id.
      * @param array $payload The jform[combinations] array.
      * @param int[] $deletedIds Combinations the save deletes.
      *
-     * @return array<int, array{posted: ?string, baseline: ?string}> An empty
-     *                                                               figure counts as not posted; an empty baseline as missing.
+     * @return array<int, array{posted: ?string, baseline: ?string}> An empty figure counts as not posted.
      *
      * @since  2.0.0
      */
-    private static function gridStockEdits(array $existing, array $payload, array $deletedIds): array
+    private static function gridStockEdits(int $itemId, array $existing, array $payload, array $deletedIds): array
     {
         $edits = [];
+        $rendered = null;
 
         foreach ($payload as $combinationId => $row) {
             $combinationId = (int) $combinationId;
@@ -4426,15 +5019,49 @@ class ItemFieldsAdminHelper
             }
 
             $posted = trim((string) $row['stock']);
-            $baseline = trim((string) ($row['stock_baseline'] ?? ''));
+
+            if (\array_key_exists('stock_baseline', $row)) {
+                $baseline = trim((string) $row['stock_baseline']);
+                $baseline = $baseline === '' ? null : $baseline;
+            } else {
+                $rendered ??= self::gridRenderedFigures(itemId: $itemId);
+                $baseline = $rendered[$combinationId] ?? InventoryAvailabilityService::formatQuantity(value: 0.0);
+            }
 
             $edits[$combinationId] = [
                 'posted' => $posted === '' ? null : $posted,
-                'baseline' => $baseline === '' ? null : $baseline,
+                'baseline' => $baseline,
             ];
         }
 
         return $edits;
+    }
+
+    /**
+     * The figure the grid renders in each combination's stock cell now: the physical quantity at the location its one
+     * figure edits; where one figure cannot hold the combination's stock (it is held at several locations), the total,
+     * which no figure posted for the cell can be applied to. A combination with no stock record renders 0 and is not
+     * listed.
+     *
+     * @param int $itemId The item.
+     *
+     * @return array<int, string> The formatted figures by combination id.
+     *
+     * @since  3.0.0
+     */
+    private static function gridRenderedFigures(int $itemId): array
+    {
+        $enabledLocationIds = LocationPolicy::enabledIds(db: Factory::getContainer()->get('DatabaseDriver'));
+        $figures = [];
+
+        foreach (self::combinationStockByLocation(itemId: $itemId) as $combinationId => $unitRows) {
+            $locationId = self::gridStockLocation(unitRows: $unitRows, enabledLocationIds: $enabledLocationIds);
+            $figures[$combinationId] = InventoryAvailabilityService::formatQuantity(
+                value: $locationId !== null ? (float) ($unitRows[$locationId]['physical'] ?? 0.0) : array_sum(array_column($unitRows, 'physical')),
+            );
+        }
+
+        return $figures;
     }
 
     /**
@@ -4489,10 +5116,19 @@ class ItemFieldsAdminHelper
             ));
         }
 
+        if ($plan['action'] === 'invalid') {
+            throw new RuntimeException(self::invalidPriceText(
+                label: self::combinationLabels(itemId: $itemId)[$combinationId] ?? ('#' . $combinationId),
+                value: (string) ($quick['value'] ?? ''),
+            ));
+        }
+
         if ($plan['action'] === 'none') {
             return;
         }
 
+        // The rows change here: the pricing of this process reads them again.
+        PriceDataLoader::forgetLoaded();
         $db = Factory::getContainer()->get('DatabaseDriver');
 
         if ($plan['action'] === 'insert') {
@@ -4590,7 +5226,8 @@ class ItemFieldsAdminHelper
      * @param string[] $changes {@see self::quickCellChanges()}.
      *
      * @return array{action: string, rowId: int, set: array<string, mixed>}
-     *                                                                      action: none, insert, update, delete or refuse; set: column => value.
+     *                                                                      action: none, insert, update, delete, refuse or invalid (the typed
+     *                                                                      figure is not one the column stores); set: column => value.
      *
      * @since  2.0.0
      */
@@ -4606,10 +5243,19 @@ class ItemFieldsAdminHelper
         $cell = self::quickCell(cell: $quick);
         $hasDiscount = $row !== null && $row['override_value'] !== null;
         $rowId = $row === null ? 0 : (int) $row['id'];
+
+        // The typed figure as the DECIMAL(24,8) column stores it, on its digits, never through a float: a value
+        // that is not a number, or is finer or larger than the column holds, is refused.
+        try {
+            $value = $cell['value'] === '' ? null : StoredDecimal::ofTyped($cell['value']);
+        } catch (InvalidArgumentException) {
+            return ['action' => 'invalid', 'rowId' => $rowId, 'set' => []];
+        }
+
         $wants = [
             'mode' => $cell['mode'],
             'operation' => $cell['mode'] === 'adjust' ? $cell['operation'] : null,
-            'value' => (float) $cell['value'],
+            'value' => $value,
             'override_type' => $cell['mode'] === 'adjust' ? $cell['target'] : 'start',
         ];
 
@@ -4652,7 +5298,7 @@ class ItemFieldsAdminHelper
         foreach ($columns as $column) {
             $stored = $row[$column];
             $same = match ($column) {
-                'value' => $stored !== null && (float) $stored === $wants['value'],
+                'value' => $stored !== null && $wants['value'] !== null && ExactAmount::ofNumber((string) $stored)->compare(ExactAmount::of($wants['value'])) === 0,
                 'operation' => ($stored ?? ($storedMode === 'adjust' ? '+' : null)) === $wants['operation'],
                 default => $stored === $wants[$column],
             };
@@ -4703,7 +5349,12 @@ class ItemFieldsAdminHelper
             return $a === $b;
         }
 
-        return (float) $a === (float) $b;
+        // Compared exactly, on the digits.
+        try {
+            return ExactAmount::ofNumber($a)->compare(ExactAmount::ofNumber($b)) === 0;
+        } catch (InvalidArgumentException) {
+            return $a === $b;
+        }
     }
 
     /**
@@ -4810,6 +5461,20 @@ class ItemFieldsAdminHelper
     }
 
     /**
+     * The refusal of a grid price cell whose figure the price column cannot store: the combination and what was
+     * typed, in the operator's words.
+     *
+     * @param string $label The combination's label.
+     * @param string $value What was typed.
+     *
+     * @since  3.0.0
+     */
+    private static function invalidPriceText(string $label, string $value): string
+    {
+        return Text::sprintf('COM_ALFA_COMBI_QUICK_PRICE_INVALID', self::escapedText(text: $label), self::escapedText(text: $value));
+    }
+
+    /**
      * Persist ONE combination's Studio payload atomically; the popup's own
      * save: identity (gtin/mpn), logistics overrides (blank = inherit),
      * sparse translatable texts and the price editor rows. The gallery is
@@ -4853,8 +5518,9 @@ class ItemFieldsAdminHelper
      * refused and nothing of it is written. A save that posts no rendered state
      * (a programmatic caller) states its rows as they are.
      *
-     * @throws RuntimeException When the quantity rules or the stock-tracking switch are refused, or the
-     *                          price rows were changed elsewhere since the window rendered them.
+     * @throws RuntimeException When the quantity rules, a weight, a size or a stock figure, or the stock-tracking
+     *                          switch are refused, or the price rows were changed elsewhere since the window
+     *                          rendered them.
      *
      * @since  2.0.0
      */
@@ -4869,6 +5535,9 @@ class ItemFieldsAdminHelper
             return false;
         }
 
+        // The SKUs the product's units hold before the save: one they keep is never refused for it.
+        $skusBefore = SkuIndex::skusOf(itemId: $itemId);
+
         // Quantity rules are judged before anything is written; a refusal throws.
         $changedRules = self::changedQuantityRules(
             itemId: $itemId,
@@ -4877,15 +5546,34 @@ class ItemFieldsAdminHelper
             row: $row,
         );
 
+        // So is every number of its own.
+        foreach ($row as $column => $value) {
+            $refusal = self::overrideRefusal(column: (string) $column, value: $value);
+
+            if ($refusal !== null) {
+                throw new RuntimeException(Text::sprintf(
+                    'COM_ALFA_COMBI_VALUE_REFUSED',
+                    self::escapedText(text: InventoryUnitException::labelFor(itemId: $itemId, combinationId: $combinationId)),
+                    (string) (self::getCombinationOverrideDescriptors()[$column]->label ?? $column),
+                    self::escapedText(text: $refusal),
+                ));
+            }
+        }
+
+        // stock/available_quantity are inventory PROJECTIONS, written
+        // only by InventoryService, never here.
         $update = (object) [
             'id' => $combinationId,
-            'sku' => trim((string) ($row['sku'] ?? '')),
-            // stock/available_quantity are inventory PROJECTIONS, written
-            // only by InventoryService, never here.
-            'gtin' => (string) ($row['gtin'] ?? ''),
-            'mpn' => (string) ($row['mpn'] ?? ''),
             'modified_by' => (int) Factory::getApplication()->getIdentity()?->id,
         ];
+
+        // The identifiers the write sends: one it leaves out keeps its stored value (the variant window always posts
+        // all three; a REST PATCH or a service change sends only what changes). Clearing one sends ''.
+        foreach (['sku', 'gtin', 'mpn'] as $column) {
+            if (\array_key_exists($column, $row)) {
+                $update->{$column} = $column === 'sku' ? trim((string) $row[$column]) : (string) $row[$column];
+            }
+        }
 
         // Every scalar override, cast by the ONE registry the editor renders from:
         // no parallel column list to fall out of step with it.
@@ -4988,7 +5676,44 @@ class ItemFieldsAdminHelper
             }
 
             self::saveCombinationTranslations(combinationId: $combinationId, row: $row);
+
+            // The variant's own shipping and payment lists, each when the window posted its choice: as the product
+            // (no row), every method (the wildcard row) or the chosen methods. A write that does not post a kind's
+            // choice leaves its list as it is.
+            foreach (MethodKind::cases() as $kind) {
+                if (!\array_key_exists($kind->scopeName(), $row)) {
+                    continue;
+                }
+
+                $methodsRefusal = ItemMethods::choiceRefusal(
+                    db: $db,
+                    kind: $kind,
+                    choice: (string) $row[$kind->scopeName()],
+                    ids: $row[$kind->listName()] ?? [],
+                    held: ItemMethods::forItems($db, $kind, [$itemId])[$itemId]->combinations[$combinationId] ?? [],
+                );
+
+                if ($methodsRefusal !== null) {
+                    throw new RuntimeException($methodsRefusal);
+                }
+
+                ItemMethods::replace(
+                    db:            $db,
+                    kind:          $kind,
+                    itemId:        $itemId,
+                    combinationId: $combinationId,
+                    methodIds:     ItemMethods::posted(kind: $kind, choice: (string) $row[$kind->scopeName()], ids: $row[$kind->listName()] ?? [], combination: true),
+                );
+            }
+
             self::syncCombinationPrices(itemId: $itemId, combinationId: $combinationId, rows: $priceRows);
+
+            // The combination's prices and its sale rules are its product's: recorded in this transaction, for the
+            // REST API's filter[changed_since].
+            CommerceChange::mark(db: $db, itemIds: [$itemId]);
+
+            // The variant's SKU in the registry: one another unit holds refuses the save.
+            SkuIndex::keep(itemId: $itemId, before: $skusBefore);
 
             // What the inventory service announces for this save waits for this commit.
             TransactionState::commitLevel(db: $db);
@@ -5062,7 +5787,7 @@ class ItemFieldsAdminHelper
             }
         }
 
-        return $refusal->getMessage();
+        return ErrorText::of($refusal);
     }
 
     /**
@@ -5175,7 +5900,7 @@ class ItemFieldsAdminHelper
      *
      * DDL commits implicitly, so it runs before any transaction: the variant
      * saves call it before they open theirs, and the item save before it opens
-     * the one its grid edits run in (2.2.1).
+     * the one its grid edits run in.
      *
      * @since  2.0.0
      */
@@ -5256,13 +5981,15 @@ class ItemFieldsAdminHelper
      */
     protected static function syncCombinationPrices(int $itemId, int $combinationId, array $rows): void
     {
-        // A price row of a deleted place is never widened to every place (2.2.1): the grid edits are refused.
+        // A price row of a deleted place is never widened to every place: the grid edits are refused.
         $widened = PriceRowPlaces::widenedFromDeleted(itemId: $itemId, combinationId: $combinationId, rows: $rows);
 
         if ($widened !== []) {
             throw new RuntimeException(PriceRowPlaces::refusal(widened: $widened));
         }
 
+        // The rows change here: the pricing of this process reads them again.
+        PriceDataLoader::forgetLoaded();
         $db = Factory::getContainer()->get('DatabaseDriver');
 
         $db->setQuery(
@@ -5319,8 +6046,9 @@ class ItemFieldsAdminHelper
                 'combination_id' => $combinationId,
                 'mode' => $mode,
                 'operation' => ($mode === 'adjust' && in_array($operation, ['+', '-', '%', '-%'], true)) ? $operation : null,
-                'value' => (float) $row['value'],
-                'override_value' => ($mode === 'price' && trim((string) ($row['override_value'] ?? '')) !== '') ? (float) $row['override_value'] : null,
+                // Exact decimal text for the DECIMAL(24,8) columns, never through a float.
+                'value' => StoredDecimal::ofTyped($row['value']),
+                'override_value' => $mode === 'price' ? StoredDecimal::ofTyped($row['override_value'] ?? null) : null,
                 // For an adjust, override_type carries the net/gross target (a
                 // separate POST key); for a price it carries the override pin.
                 'override_type' => $mode === 'adjust'
@@ -5352,12 +6080,13 @@ class ItemFieldsAdminHelper
      * never reach the grid, the Studio, the save or the generator.
      *
      * @param int $itemId The item id.
+     * @param int|null $limit Only the first so many; null for every one.
      *
      * @return array<int, object>
      *
      * @since  2.0.0
      */
-    protected static function loadCombinationRows(int $itemId): array
+    protected static function loadCombinationRows(int $itemId, ?int $limit = null): array
     {
         $db = Factory::getContainer()->get('DatabaseDriver');
         $db->setQuery(
@@ -5367,6 +6096,8 @@ class ItemFieldsAdminHelper
                 ->where($db->qn('item_id') . ' = ' . $itemId)
                 ->where(CombinationState::currentSql(column: $db->qn('state')))
                 ->order($db->qn('ordering') . ' ASC, ' . $db->qn('id') . ' ASC'),
+            0,
+            max(0, (int) $limit),
         );
 
         return $db->loadObjectList('id') ?: [];

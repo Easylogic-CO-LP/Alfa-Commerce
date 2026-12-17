@@ -22,6 +22,7 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\PublishedDecimal;
 use Alfa\Component\Alfa\Site\Service\Pricing\TaxChain;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingPool;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxPart;
 use Joomla\CMS\Factory;
 use LogicException;
 use RuntimeException;
@@ -38,9 +39,11 @@ use RuntimeException;
  * The three charge kinds map onto the line vocabulary the issuer already
  * accepts, each linked to its frozen source row through `id_source`:
  *
- *   LINE_SHIPPING    one per #__alfa_order_shipments row (gross carrier
- *                    charge at its frozen VAT rate; cancelled/returned
- *                    parcels excluded)
+ *   LINE_SHIPPING    one per #__alfa_order_shipments row and VAT rate
+ *                    (gross carrier charge at its frozen VAT rate, or one
+ *                    line per rate part of a charge split over several
+ *                    rates, shipping_tax_parts; cancelled/returned parcels
+ *                    excluded)
  *   LINE_FEE         one per #__alfa_order_contributions row
  *   LINE_ADJUSTMENT  one or more NEGATIVE lines per #__alfa_order_cart_rule
  *                    row (qty stays 1: the issuer forbids qty <= 0, prices
@@ -55,24 +58,30 @@ use RuntimeException;
  * cannot double-claim.
  *
  * DISCOUNT SIZING on a partial draft: an order or product rule follows the
- * goods and is never picked. Each sales draft claims the rule's balance x
- * the value of the goods it invoices / the value of the goods still to
- * invoice, measured on the frozen line totals (OrderItemLines), one exact
- * fraction of minor units rounded once; the draft that takes the LAST
- * remaining item quantity claims what is left instead (the same remainder
- * rule OrderItemLines::claim() applies to the item lines). A claim never
- * goes past the draft's goods, so shipping and fees are never reduced by a
- * goods discount. A balance larger than the goods still to invoice (an
- * invoice issued before 2.2.1 without its share) keeps the rest unclaimed:
- * unclaimableDiscounts() names it for the document screen.
+ * goods and is never picked. A rule held as its shares of the order lines
+ * (line_shares, frozen at placement with each line's share) is claimed by
+ * those shares: each draft claims each of its lines' share for the quantity
+ * it invoices, at that line's own rate, and the draft that takes the last
+ * goods also claims the rest the rounded shares leave of the rule
+ * (shareClaims()). A rule frozen without shares is sized by value: each
+ * sales draft claims the rule's balance x the value of the goods it invoices
+ * / the value of the goods still to invoice, measured on the frozen line
+ * totals (OrderItemLines), one exact fraction of minor units rounded once;
+ * the draft that takes the LAST remaining item quantity claims what is left
+ * instead (the same remainder rule OrderItemLines::claim() applies to the
+ * item lines). A claim never goes past the draft's goods, so shipping and
+ * fees are never reduced by a goods discount. A balance larger than the goods
+ * still to invoice (an invoice issued without its share) keeps the rest
+ * unclaimed, as do the shares a rule holds of lines invoiced before it was
+ * on the order: unclaimableDiscounts() names it for the document screen.
  *
- * VAT of an order-level discount is attributed PRO-RATA across the draft's
- * item lines' VAT rates (one negative line per rate; rounding drift absorbed
- * into the largest bucket). Shipping-class rules attach to the draft's
- * shipping lines instead and are clamped so claimed shipping minus claimed
- * benefit can never go negative. The frozen rows do not record WHICH lines a
- * product-class rule matched, so pro-rata over all draft items is the
- * closest attribution the frozen state supports.
+ * VAT of an order-level discount sized by value is attributed PRO-RATA across
+ * the draft's item lines' VAT rates (one negative line per rate; rounding
+ * drift absorbed into the largest bucket). Shipping-class rules attach to the
+ * draft's shipping lines instead and are clamped so claimed shipping minus
+ * claimed benefit can never go negative. A rule sized by value does not
+ * record WHICH lines it matched, so pro-rata over all draft items is the
+ * closest attribution its frozen state supports.
  *
  * Charges apply to FISCAL documents. A SALES draft claims the ORDER's own
  * charges (above). A CREDIT draft claims the CORRECTED INVOICE's charge lines
@@ -156,16 +165,6 @@ final class OrderChargeLines
     }
 
     /**
-     * The same question about a magnitude, for a pool that may be signed.
-     *
-     * @param float $amount The amount.
-     * @param Currency $currency The authoritative currency.
-     *
-     * @return bool
-     *
-     * @since  2.0.0
-     */
-    /**
      * An amount as the authoritative record's money, exactly.
      *
      * THE POOLS ARE NOW CARRIED AT THE SAME EXACTNESS THEY ARE DECIDED AT.
@@ -227,6 +226,14 @@ final class OrderChargeLines
         return Money::max($gross->subtract(Money::of($used, $currency)), Money::zero($currency));
     }
 
+    /**
+     * The same question about a magnitude, for a pool that may be signed.
+     *
+     * @param float $amount The amount.
+     * @param Currency $currency The authoritative currency.
+     *
+     * @since  2.0.0
+     */
     private static function hasMagnitude(float $amount, Currency $currency): bool
     {
         return Money::of(abs($amount), $currency)->isPositive();
@@ -301,31 +308,47 @@ final class OrderChargeLines
 
         // Shipping: gross carrier charge per live parcel
         $query = $db->getQuery(true)
-            ->select($db->quoteName(['id', 'shipment_method_name', 'shipping_cost_tax_incl', 'shipping_cost_tax_excl', 'shipping_tax_rate']))
+            ->select($db->quoteName(['id', 'shipment_method_name', 'shipping_cost_tax_incl', 'shipping_cost_tax_excl', 'shipping_tax_rate', 'shipping_tax_parts']))
             ->from($db->quoteName('#__alfa_order_shipments'))
             ->where($db->quoteName('id_order') . ' = :orderId')
             ->where($db->quoteName('status') . " NOT IN ('cancelled', 'returned')")
             ->bind(':orderId', $orderId);
         $db->setQuery(query: $query);
+        $parcels = $db->loadObjectList() ?: [];
+        // What the sales documents took of each parcel at each rate: a parcel
+        // split over several rates is documented one line per rate.
+        $usedAtRate = $parcels === [] ? [] : self::shippingConsumedByRate(db: $db, orderId: $orderId);
 
-        foreach ($db->loadObjectList() ?: [] as $row) {
+        foreach ($parcels as $row) {
             // The parcel's two costs on their stored digits, and what it has
             // left as the exact decimal texts a document line is handed.
             $incl = Money::of((string) $row->shipping_cost_tax_incl, $currency);
             $excl = Money::of((string) $row->shipping_cost_tax_excl, $currency);
             $used = $consumed[DocumentHelper::LINE_SHIPPING][(int) $row->id] ?? ['incl' => 0.0, 'excl' => 0.0];
+            $leftIncl = self::remainderOf(gross: $incl, used: $used['incl']);
+            $leftExcl = self::remainderOf(gross: $excl, used: $used['excl']);
 
             $shipping[] = (object) [
                 'id' => (int) $row->id,
                 'name' => (string) ($row->shipment_method_name ?: 'Shipping'),
                 // The rate the charge was taxed at, frozen with it: a rate read
                 // back from the rounded amounts is not one (8.06 of 10.00 reads
-                // as 24.069%).
+                // as 24.069%). For a charge split over several rates, its
+                // parts' weighted rate: the lines are its parts'.
                 'tax_rate' => (float) $row->shipping_tax_rate,
                 'amount_incl' => ExactAmount::ofMoney($incl)->text(),
                 'amount_excl' => ExactAmount::ofMoney($excl)->text(),
-                'remaining_incl' => ExactAmount::ofMoney(self::remainderOf(gross: $incl, used: $used['incl']))->text(),
-                'remaining_excl' => ExactAmount::ofMoney(self::remainderOf(gross: $excl, used: $used['excl']))->text(),
+                'remaining_incl' => ExactAmount::ofMoney($leftIncl)->text(),
+                'remaining_excl' => ExactAmount::ofMoney($leftExcl)->text(),
+                'parts' => self::parcelParts(
+                    row: $row,
+                    incl: $incl,
+                    excl: $excl,
+                    leftIncl: $leftIncl,
+                    leftExcl: $leftExcl,
+                    usedAtRate: $usedAtRate[(int) $row->id] ?? [],
+                    currency: $currency,
+                ),
             ];
         }
 
@@ -361,7 +384,7 @@ final class OrderChargeLines
         $query = $db->getQuery(true)
             ->select($db->quoteName([
                 'id_order_cart_rule', 'name', 'code', 'discount_class',
-                'value_tax_excl', 'value_tax_incl', 'free_shipping',
+                'value_tax_excl', 'value_tax_incl', 'free_shipping', 'line_shares',
             ]))
             ->from($db->quoteName('#__alfa_order_cart_rule'))
             ->where($db->quoteName('id_order') . ' = :orderId')
@@ -374,7 +397,7 @@ final class OrderChargeLines
             $incl = (float) $row->value_tax_incl;
             $excl = (float) $row->value_tax_excl;
 
-            // Rows frozen before 1.9.0 carry no inclusive figure: the excl
+            // A row frozen without an inclusive figure: the excl
             // value is the only honest amount left (same fallback as
             // OrderTotalHelper::computeFromArrays).
             if (!Money::of($incl, $currency)->isPositive()) {
@@ -392,6 +415,9 @@ final class OrderChargeLines
                 // the customer typed, the frozen name for automatic rules.
                 'label' => (string) (($row->code ?? '') !== '' && $row->code !== null ? $row->code : $row->name),
                 'discount_class' => (string) $row->discount_class,
+                // Held as its shares of the order lines: a document claims each line's share, never the rule's
+                // balance shared out over the goods.
+                'line_shares' => (int) ($row->line_shares ?? 0) === 1,
                 'amount_incl' => $incl,
                 'amount_excl' => $excl,
                 'remaining_incl' => self::remainder($incl, Money::of(abs($used['incl']), $currency)->add($granted->granted_incl ?? Money::zero($currency))->getAmount(), $currency),
@@ -1018,21 +1044,30 @@ final class OrderChargeLines
                 continue;
             }
 
-            $lines[] = [
-                'line_type' => DocumentHelper::LINE_SHIPPING,
-                'id_order_item' => null,
-                'id_source' => $parcel->id,
-                'name' => $parcel->name,
-                'quantity' => 1,
-                'unit_price_tax_excl' => $parcel->remaining_excl,
-                'unit_price_tax_incl' => $parcel->remaining_incl,
-                'tax_rate' => $parcel->tax_rate,
-                'total_tax_excl' => $parcel->remaining_excl,
-                'total_tax_incl' => $parcel->remaining_incl,
-                // The parcel's figures are the exact texts of its remainder,
-                // and so is their difference.
-                'tax_amount' => ExactAmount::ofMoney(Money::of($parcel->remaining_incl, $currency)->subtract(Money::of($parcel->remaining_excl, $currency)))->text(),
-            ];
+            // One line per rate the parcel's charge carries: one for a charge
+            // at one rate, one per part of a charge split over several, so the
+            // VAT summary of each rate carries its part.
+            foreach ($parcel->parts as $part) {
+                if (!self::isPositive($part->remaining_incl, $currency)) {
+                    continue;
+                }
+
+                $lines[] = [
+                    'line_type' => DocumentHelper::LINE_SHIPPING,
+                    'id_order_item' => null,
+                    'id_source' => $parcel->id,
+                    'name' => $parcel->name,
+                    'quantity' => 1,
+                    'unit_price_tax_excl' => $part->remaining_excl,
+                    'unit_price_tax_incl' => $part->remaining_incl,
+                    'tax_rate' => $part->tax_rate,
+                    'total_tax_excl' => $part->remaining_excl,
+                    'total_tax_incl' => $part->remaining_incl,
+                    // The part's figures are the exact texts of its remainder,
+                    // and so is their difference.
+                    'tax_amount' => ExactAmount::ofMoney(Money::of($part->remaining_incl, $currency)->subtract(Money::of($part->remaining_excl, $currency)))->text(),
+                ];
+            }
 
             $shippingClaimIncl = $shippingClaimIncl->add(Money::of($parcel->remaining_incl, $currency));
             $shippingClaimExcl = $shippingClaimExcl->add(Money::of($parcel->remaining_excl, $currency));
@@ -1075,7 +1110,7 @@ final class OrderChargeLines
         // Rate carriers for the benefit split: the CLAIMED shipping lines.
         $shippingAsRateLines = array_values(array_filter(
             $lines,
-            static fn (array $l): bool => ($l['line_type'] ?? '') === DocumentHelper::LINE_SHIPPING,
+            static fn (array $l): bool => $l['line_type'] === DocumentHelper::LINE_SHIPPING,
         ));
         // What the rules before took at each of those rates, gross and net.
         $shippingTaken = [];
@@ -1123,7 +1158,7 @@ final class OrderChargeLines
         // draft's goods after the rules before it, so the goods' VAT rates
         // carry it all and no rate falls below nothing.
         $goodsToInvoice = self::goodsToInvoice(orderId: $orderId, docType: $docType, currency: $currency);
-        $claimable = self::claimableDiscounts(charges: $charges, goodsToInvoice: $goodsToInvoice, currency: $currency);
+        $claimable = self::claimableDiscounts(orderId: $orderId, docType: $docType, charges: $charges, goodsToInvoice: $goodsToInvoice, currency: $currency);
         $goodsLeft = $itemsIncl->nonNegative();
         $wholeShare = $finalForItems || !$itemsIncl->lessThan($goodsToInvoice);
         // What the rules before took at each of the goods' rates, gross and net.
@@ -1133,6 +1168,30 @@ final class OrderChargeLines
             $balance = $claimable[(int) $rule->id] ?? null;
 
             if ($balance === null || !$balance->isPositive()) {
+                continue;
+            }
+
+            // A rule held as its shares of the lines: the draft claims each of its lines' share for the quantity it
+            // invoices, at that line's own rate.
+            if ($rule->line_shares) {
+                $claimed = Money::zero($currency);
+
+                foreach (self::shareClaims(orderId: $orderId, rule: $rule, itemLines: $itemLines, docType: $docType, final: $wholeShare, currency: $currency) as [$rate, $gross, $net]) {
+                    $lines[] = self::adjustmentLine(
+                        sourceId: $rule->id,
+                        name:     $rule->label,
+                        incl:     -(float) Money::ofMinor($gross, $currency)->getAmount(),
+                        excl:     -(float) Money::ofMinor($net, $currency)->getAmount(),
+                        rate:     $rate,
+                        currency: $currency,
+                    );
+                    $key = self::rateKey($rate);
+                    $taken[$key] = [($taken[$key][0] ?? 0) + $gross, ($taken[$key][1] ?? 0) + $net];
+                    $claimed = $claimed->add(Money::ofMinor($gross, $currency));
+                }
+
+                $goodsLeft = $goodsLeft->subtract($claimed);
+
                 continue;
             }
 
@@ -1358,11 +1417,12 @@ final class OrderChargeLines
         // negative any more than a sales document may.
         $draftValueIncl = $draftIncl->add($shippingLeft)->add($feesIncl);
         $merchandise = self::merchandiseDiscounts(
-            charges:   $charges,
-            valueIncl: $draftValueIncl->getAmount(),
-            credited:  $credited,
-            final:     $final,
-            currency:  $currency,
+            charges:    $charges,
+            valueIncl:  $draftValueIncl->getAmount(),
+            credited:   $credited,
+            final:      $final,
+            currency:   $currency,
+            shareParts: self::shareCredits(orderId: $orderId, charges: $charges, itemLines: $itemLines, currency: $currency),
         );
 
         // Each rate's part is claimed from the rule's buckets at that rate only.
@@ -1381,7 +1441,8 @@ final class OrderChargeLines
         // discountHeadroom(); the issuer caps it again under the lock. It
         // follows this document's own lines for the rule when it carries
         // them, and the document's goods when it never carried the rule,
-        // split as the sales builder would have split it.
+        // split as the sales builder would have split it: by the rule's shares
+        // of those goods for a rule held as shares, by their value otherwise.
         $grants = (array) ($picks['amounts']['grants'] ?? []);
 
         if ($grants !== []) {
@@ -1390,7 +1451,8 @@ final class OrderChargeLines
 
             foreach ($grants as $ruleId => $amount) {
                 $own = self::ruleBuckets(db: $db, documentIds: [$correctsId], ruleId: (int) $ruleId);
-                $buckets = $own !== [] ? $own : self::goodsBuckets(db: $db, documentId: $correctsId);
+                $buckets = $own !== [] ? $own : (self::shareBuckets(db: $db, documentId: $correctsId, ruleId: (int) $ruleId)
+                    ?: self::goodsBuckets(db: $db, documentId: $correctsId));
 
                 foreach (self::spread(buckets: $buckets, incl: (float) $amount, ownRatio: $own !== [], currency: $currency) as $part) {
                     $lines[] = self::discountLine(ruleId: (int) $ruleId, label: (string) ($headroom[(int) $ruleId]->label ?? ''), part: $part, currency: $currency);
@@ -1430,6 +1492,10 @@ final class OrderChargeLines
      * @param array<string, object{incl: Money, qty: float}> $credited The goods the credit takes, keyed by rateKey().
      * @param bool $final Whether the credit takes the last goods the document has left.
      * @param Currency $currency The corrected document's currency.
+     * @param array<int, array<string, int>> $shareParts For a rule held as its shares of the order lines, by its id:
+     *                                                   what the credited lines' shares come to at each rate, in minor
+     *                                                   units ({@see self::shareCredits()}); such a rule gives back
+     *                                                   that at each rate, never more than it has left there.
      *
      * @return object{claims: list<array{0: object, 1: float, 2: array<string, int>}>, left: float} Each rule
      *                                                                                              that gives back money, in rule order: the rule, its gross claim (the sum of its parts, stated for a
@@ -1438,7 +1504,7 @@ final class OrderChargeLines
      *
      * @since  2.0.0
      */
-    private static function merchandiseDiscounts(object $charges, float $valueIncl, array $credited, bool $final, Currency $currency): object
+    private static function merchandiseDiscounts(object $charges, float $valueIncl, array $credited, bool $final, Currency $currency, array $shareParts = []): object
     {
         $claims = [];
         $value = Money::of($valueIncl, $currency);
@@ -1451,6 +1517,14 @@ final class OrderChargeLines
             $terms = [];
 
             foreach (self::leftByRate(rule: $rule, currency: $currency) as $rate => $left) {
+                if (isset($shareParts[(int) $rule->id])) {
+                    // Held as shares: the credited lines' shares at this rate, never more than is left there; the
+                    // last goods take what is left.
+                    $terms[$rate] = [$final ? $left : min($left, (int) ($shareParts[(int) $rule->id][$rate] ?? 0)), 1, 1];
+
+                    continue;
+                }
+
                 $terms[$rate] = $final
                     ? [$left, 1, 1]
                     : self::rateTerm(
@@ -2033,17 +2107,20 @@ final class OrderChargeLines
         $restNet = Money::of(abs((float) $bucket['remaining_excl']), $currency);
 
         if (!$restNet->greaterThan($restGross)) {
-            throw new RuntimeException(sprintf(
-                'charge "%s": this part cannot be stated after the credit notes already issued for it, which are correct as they are; credit the rest of it (%s) in one document.',
-                $entry->label,
-                Money::of(abs((float) $entry->remaining_incl), $currency)->format(),
-            ));
+            $rest = Money::of(abs((float) $entry->remaining_incl), $currency)->format();
+
+            throw new DocumentRefusedException(
+                message: "charge \"{$entry->label}\": this part cannot be stated after the credit notes already issued for it, which are correct as they are; credit the rest of it ({$rest}) in one document.",
+                key:     'COM_ALFA_DOCUMENTS_REFUSED_CHARGE_PART',
+                values:  [(string) $entry->label, $rest],
+            );
         }
 
-        throw new RuntimeException(sprintf(
-            'charge "%s": the credit notes already issued for it leave no part of it that can be stated at its tax rate; void or correct them first.',
-            $entry->label,
-        ));
+        throw new DocumentRefusedException(
+            message: "charge \"{$entry->label}\": the credit notes already issued for it leave no part of it that can be stated at its tax rate; void or correct them first.",
+            key:     'COM_ALFA_DOCUMENTS_REFUSED_CHARGE_NO_PART',
+            values:  [(string) $entry->label],
+        );
     }
 
     /**
@@ -2333,11 +2410,18 @@ final class OrderChargeLines
      * far as the goods still to invoice carry it.
      *
      * The goods still to invoice are shared out over the order's discounts in
-     * the order's own order, each taking at most what is left of them. A
-     * balance larger than that keeps the rest, which no sales document can
-     * claim: a partial invoice issued before 2.2.1 without its share of the
-     * discount leaves one (unclaimableDiscounts()).
+     * the order's own order, each taking at most what is left of them. A rule
+     * sized by value can claim its balance; a rule held as its shares of the
+     * order lines can claim only what its shares of the quantities still to
+     * invoice carry (shareClaimable()), since a sales document claims such a
+     * rule by its lines' shares. A balance larger than what a rule can claim
+     * keeps the rest, which no sales document can claim: a partial invoice
+     * issued without its share of the discount leaves one, and so does a
+     * coupon added to the order after some of its lines were invoiced
+     * (unclaimableDiscounts()).
      *
+     * @param int $orderId The order.
+     * @param string $docType The sales document type, for the quantities its pool has invoiced.
      * @param object $charges The order's charges (remaining()).
      * @param Money $goodsToInvoice The goods still to invoice (goodsToInvoice()).
      * @param Currency $currency The order's currency.
@@ -2347,17 +2431,26 @@ final class OrderChargeLines
      *
      * @since  2.2.1
      */
-    private static function claimableDiscounts(object $charges, Money $goodsToInvoice, Currency $currency): array
+    private static function claimableDiscounts(int $orderId, string $docType, object $charges, Money $goodsToInvoice, Currency $currency): array
     {
         $left = $goodsToInvoice->nonNegative();
         $claimable = [];
+        $held = array_values(array_filter(array_map(
+            static fn (object $rule): int => $rule->line_shares && $rule->discount_class !== 'shipping' ? (int) $rule->id : 0,
+            $charges->rules,
+        )));
+        $shares = $held === [] ? [] : self::sharesOf(ruleIds: $held);
+        $remaining = $held === [] ? [] : DocumentHelper::remainingQuantities(orderId: $orderId, docType: $docType);
 
         foreach ($charges->rules as $rule) {
             if ($rule->discount_class === 'shipping' || !self::isPositive($rule->remaining_incl, $currency)) {
                 continue;
             }
 
-            $take = Money::min(Money::of($rule->remaining_incl, $currency), $left);
+            $own = $rule->line_shares
+                ? self::shareClaimable(rule: $rule, shares: $shares[(int) $rule->id] ?? [], remaining: $remaining, currency: $currency)
+                : Money::of($rule->remaining_incl, $currency);
+            $take = Money::min($own, $left);
             $claimable[(int) $rule->id] = $take;
             $left = $left->subtract($take);
         }
@@ -2370,10 +2463,14 @@ final class OrderChargeLines
      * claim any more, for the order's document screen.
      *
      * A discount follows the goods, so a balance larger than the goods still
-     * to invoice can carry stays unclaimed: an invoice issued before 2.2.1
-     * without its share of the discount leaves one. The order's invoices then
-     * total more than the order by that amount; issued documents are never
-     * rewritten, and staff give it back with a credit note.
+     * to invoice can carry stays unclaimed: an invoice issued
+     * without its share of the discount leaves one. A rule held as its shares
+     * of the order lines is claimed by those shares alone, so the shares of
+     * lines invoiced before it was on the order (a coupon added to a placed
+     * order after a partial invoice) stay unclaimed from the moment it is
+     * added. The order's invoices then total more than the order by that
+     * amount; issued documents are never rewritten, and staff give it back
+     * with a credit note.
      *
      * @param int $orderId The order id.
      *
@@ -2388,6 +2485,8 @@ final class OrderChargeLines
         $charges = self::remaining(orderId: $orderId);
         // Every sales type reads the one sales pool; core's invoice names it.
         $claimable = self::claimableDiscounts(
+            orderId:        $orderId,
+            docType:        DocumentHelper::TYPE_INVOICE,
             charges:        $charges,
             goodsToInvoice: self::goodsToInvoice(orderId: $orderId, docType: DocumentHelper::TYPE_INVOICE, currency: $currency),
             currency:       $currency,
@@ -2665,6 +2764,289 @@ final class OrderChargeLines
     }
 
     /**
+     * What a sales draft claims of a cart rule held as its shares of the order lines, by VAT rate.
+     *
+     * Each of the draft's item lines that the rule has a share of claims that share for the quantity the draft
+     * invoices, cumulatively: what the line's invoiced quantity reaches after this draft, less what it reached before,
+     * each the share's gross times that quantity over the line's quantity, rounded once, half away from zero, and its
+     * net the split of that gross at the line's stored tax rate. The draft that reaches a line's whole quantity claims
+     * the exact rest of the line's share, both figures. The draft that takes the order's last goods claims the exact
+     * rest of the rule when the lines' parts differ from it by their roundings alone (at most one minor unit a line),
+     * the difference placed on its largest part; a larger rest is a share of lines invoiced before the rule was on
+     * the order, which no invoice claims and the correction flow grants. Nothing is shared out over the goods by their
+     * value, and no amount moves from one line to another.
+     *
+     * @param int $orderId The order.
+     * @param object $rule The rule's charge entry (remaining()), held as shares.
+     * @param array $itemLines The draft's item lines.
+     * @param string $docType The draft's document type, for the quantities its pool has invoiced.
+     * @param bool $final Whether the draft takes the order's last goods.
+     * @param Currency $currency The order's currency.
+     *
+     * @return array<int, array{0: float, 1: int, 2: int}> One [rate, gross, net] per VAT rate, the amounts in minor
+     *                                                     units, the parts with something to claim only.
+     *
+     * @since  3.0.0
+     */
+    private static function shareClaims(int $orderId, object $rule, array $itemLines, string $docType, bool $final, Currency $currency): array
+    {
+        $shares = self::sharesOf(ruleIds: [(int) $rule->id])[(int) $rule->id] ?? [];
+
+        if ($shares === []) {
+            return [];
+        }
+
+        $remaining = DocumentHelper::remainingQuantities(orderId: $orderId, docType: $docType);
+        $parts = [];
+
+        foreach ($itemLines as $line) {
+            $lineId = (int) ($line['id_order_item'] ?? 0);
+            $share = $shares[$lineId] ?? null;
+
+            if ($share === null || (float) $share->quantity <= 0.0) {
+                continue;
+            }
+
+            $before = self::invoicedOf(share: $share, remaining: $remaining[$lineId]['remaining'] ?? null);
+            $after = min((float) $share->quantity, $before + (float) ($line['quantity'] ?? 0));
+            [$grossBefore, $netBefore] = self::shareAt(share: $share, quantity: $before, currency: $currency);
+            [$grossAfter, $netAfter] = self::shareAt(share: $share, quantity: $after, currency: $currency);
+            $key = self::rateKey((float) $share->tax_rate);
+            $parts[$key] = [
+                (float) $share->tax_rate,
+                ($parts[$key][1] ?? 0) + $grossAfter - $grossBefore,
+                ($parts[$key][2] ?? 0) + $netAfter - $netBefore,
+            ];
+        }
+
+        $grossLeft = Money::of($rule->remaining_incl, $currency)->getMinorUnits() - array_sum(array_column($parts, 1));
+        $netLeft = Money::of($rule->remaining_excl, $currency)->getMinorUnits() - array_sum(array_column($parts, 2));
+
+        if ($final && $parts !== [] && abs($grossLeft) <= \count($shares) && abs($netLeft) <= \count($shares)) {
+            // The last goods take the rule's exact rest: the lines' roundings are placed on the largest part.
+            $grossByRate = array_map(static fn (array $part): int => $part[1], $parts);
+            $largest = array_keys($grossByRate, max($grossByRate))[0];
+            $parts[$largest][1] += $grossLeft;
+            $parts[$largest][2] += $netLeft;
+        }
+
+        return array_values(array_filter($parts, static fn (array $part): bool => $part[1] > 0));
+    }
+
+    /**
+     * What a rule held as its shares of the order lines can still claim over every sales document to come: each of
+     * its lines' share for the quantity still to invoice (the share at the line's whole quantity less the share at the
+     * quantity invoiced, as shareClaims() claims it draft by draft), and the rule's exact rest when it differs from
+     * those parts by their roundings alone (at most one minor unit a line, both figures), which the document that takes
+     * the last goods claims. A rest beyond that is a share of lines invoiced before the rule was on the order: no sales
+     * document claims it.
+     *
+     * @param object $rule The rule's charge entry (remaining()), held as shares, with a balance.
+     * @param array<int, object> $shares Its shares, by order line ({@see self::sharesOf()}).
+     * @param array<int, array{ordered: float, remaining: float}> $remaining The lines' quantities still to invoice.
+     * @param Currency $currency The order's currency.
+     *
+     * @since  3.0.0
+     */
+    private static function shareClaimable(object $rule, array $shares, array $remaining, Currency $currency): Money
+    {
+        $gross = 0;
+        $net = 0;
+        $open = false;
+
+        foreach ($shares as $lineId => $share) {
+            if ((float) $share->quantity <= 0.0) {
+                continue;
+            }
+
+            $left = $remaining[$lineId]['remaining'] ?? null;
+            [$grossWhole, $netWhole] = self::shareAt(share: $share, quantity: (float) $share->quantity, currency: $currency);
+            [$grossBefore, $netBefore] = self::shareAt(share: $share, quantity: self::invoicedOf(share: $share, remaining: $left), currency: $currency);
+            $gross += $grossWhole - $grossBefore;
+            $net += $netWhole - $netBefore;
+            $open = $open || ($left === null ? true : (float) $left > self::QUANTITY_EPSILON);
+        }
+
+        $balance = Money::of($rule->remaining_incl, $currency)->getMinorUnits();
+        $netBalance = Money::of($rule->remaining_excl, $currency)->getMinorUnits();
+
+        if ($open && abs($balance - $gross) <= \count($shares) && abs($netBalance - $net) <= \count($shares)) {
+            return Money::ofMinor($balance, $currency);
+        }
+
+        return Money::ofMinor(max(0, min($gross, $balance)), $currency);
+    }
+
+    /**
+     * The shares of the order lines some rules hold (#__alfa_order_item_cart_rule), each with its line's quantity and
+     * stored tax rate. One statement for the rules given.
+     *
+     * @param int[] $ruleIds The order's rule rows (#__alfa_order_cart_rule).
+     *
+     * @return array<int, array<int, object>> By the rule, then by the order line.
+     *
+     * @since  3.0.0
+     */
+    private static function sharesOf(array $ruleIds): array
+    {
+        $ruleIds = array_values(array_filter(array_map('intval', $ruleIds), static fn (int $id): bool => $id > 0));
+
+        if ($ruleIds === []) {
+            return [];
+        }
+
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $byRule = [];
+
+        foreach ($db->setQuery(
+            $db->getQuery(true)
+                ->select([
+                    $db->quoteName('s.id_order_cart_rule'), $db->quoteName('s.id_order_item'), $db->quoteName('s.value_tax_incl'),
+                    $db->quoteName('s.value_tax_excl'), $db->quoteName('i.quantity'), $db->quoteName('i.tax_rate'),
+                ])
+                ->from($db->quoteName('#__alfa_order_item_cart_rule', 's'))
+                ->join('INNER', $db->quoteName('#__alfa_order_items', 'i'), $db->quoteName('i.id') . ' = ' . $db->quoteName('s.id_order_item'))
+                ->whereIn($db->quoteName('s.id_order_cart_rule'), $ruleIds),
+        )->loadObjectList() ?: [] as $row) {
+            $byRule[(int) $row->id_order_cart_rule][(int) $row->id_order_item] = $row;
+        }
+
+        return $byRule;
+    }
+
+    /**
+     * The quantity of a share's line the sales documents have invoiced: its whole quantity less what is still to
+     * invoice; nothing when the line is not among the quantities read.
+     *
+     * @param object $share The share, with its line's quantity ({@see self::sharesOf()}).
+     * @param float|null $remaining The line's quantity still to invoice; null when not read.
+     *
+     * @since  3.0.0
+     */
+    private static function invoicedOf(object $share, ?float $remaining): float
+    {
+        return max(0.0, (float) $share->quantity - ($remaining ?? (float) $share->quantity));
+    }
+
+    /**
+     * What a line's share of a rule comes to at a quantity of the line, gross and net, in minor units: the whole share
+     * at the line's whole quantity, nothing at none, otherwise the share's gross times that quantity over the line's,
+     * rounded once, half away from zero, and its net that gross split at the line's stored tax rate.
+     *
+     * @param object $share The share, with its line's quantity and stored tax rate ({@see self::sharesOf()}).
+     * @param float $quantity A quantity of the line.
+     * @param Currency $currency The order's currency.
+     *
+     * @return array{0: int, 1: int} The gross and the net.
+     *
+     * @since  3.0.0
+     */
+    private static function shareAt(object $share, float $quantity, Currency $currency): array
+    {
+        $ordered = (float) $share->quantity;
+        $gross = Money::of((string) $share->value_tax_incl, $currency)->getMinorUnits();
+
+        if ($quantity >= $ordered - self::QUANTITY_EPSILON) {
+            return [$gross, Money::of((string) $share->value_tax_excl, $currency)->getMinorUnits()];
+        }
+
+        if ($quantity <= self::QUANTITY_EPSILON) {
+            return [0, 0];
+        }
+
+        $part = (int) round($gross * $quantity / $ordered, 0, PHP_ROUND_HALF_UP);
+
+        return [$part, OrderLineMoney::netAtStoredRate(gross: Money::ofMinor($part, $currency), taxRate: (float) $share->tax_rate)->getMinorUnits()];
+    }
+
+    /**
+     * What a credit's lines give back of each cart rule held as its shares of the order lines, by VAT rate.
+     *
+     * Each credited item line gives back its line's share of the rule for the quantity it credits, cumulatively over
+     * the order's credits: the share's gross at the quantity credited after this draft, less at the quantity credited
+     * before, each the share's gross times that quantity over the line's quantity, rounded once, half away from zero;
+     * the credit that reaches the line's whole quantity gives back the rest of its share. The parts are gross, at the
+     * line's own rate; the walk keeps each within what the corrected document has left of the rule there.
+     *
+     * @param int $orderId The order.
+     * @param object $charges The corrected document's charges (correctedCharges()).
+     * @param array $itemLines The credit draft's item lines.
+     * @param Currency $currency The corrected document's currency.
+     *
+     * @return array<int, array<string, int>> By the rule's id (#__alfa_order_cart_rule), its parts by rateKey(), in
+     *                                        minor units; only rules held as shares.
+     *
+     * @since  3.0.0
+     */
+    private static function shareCredits(int $orderId, object $charges, array $itemLines, Currency $currency): array
+    {
+        $ruleIds = array_values(array_filter(array_map(
+            static fn (object $rule): int => $rule->discount_class === 'shipping' ? 0 : (int) $rule->id,
+            $charges->rules,
+        )));
+
+        if ($ruleIds === []) {
+            return [];
+        }
+
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $rows = $db->setQuery(
+            $db->getQuery(true)
+                ->select([
+                    $db->quoteName('s.id_order_cart_rule'), $db->quoteName('s.id_order_item'), $db->quoteName('s.value_tax_incl'),
+                    $db->quoteName('i.quantity'), $db->quoteName('i.tax_rate'),
+                ])
+                ->from($db->quoteName('#__alfa_order_item_cart_rule', 's'))
+                ->join('INNER', $db->quoteName('#__alfa_order_items', 'i'), $db->quoteName('i.id') . ' = ' . $db->quoteName('s.id_order_item'))
+                ->join('INNER', $db->quoteName('#__alfa_order_cart_rule', 'r'), $db->quoteName('r.id_order_cart_rule') . ' = ' . $db->quoteName('s.id_order_cart_rule'))
+                ->where($db->quoteName('r.line_shares') . ' = 1')
+                ->whereIn($db->quoteName('s.id_order_cart_rule'), $ruleIds),
+        )->loadObjectList() ?: [];
+
+        if ($rows === []) {
+            return [];
+        }
+
+        $creditedBefore = DocumentHelper::consumedQuantities(orderId: $orderId, docTypes: DocumentHelper::creditTypes());
+        $draftQuantity = [];
+
+        foreach ($itemLines as $line) {
+            $lineId = (int) ($line['id_order_item'] ?? 0);
+
+            if ($lineId > 0) {
+                $draftQuantity[$lineId] = ($draftQuantity[$lineId] ?? 0.0) + (float) ($line['quantity'] ?? 0);
+            }
+        }
+
+        $at = static function (int $gross, float $quantity, float $ordered): int {
+            if ($quantity >= $ordered - self::QUANTITY_EPSILON) {
+                return $gross;
+            }
+
+            return $quantity <= self::QUANTITY_EPSILON ? 0 : (int) round($gross * $quantity / $ordered, 0, PHP_ROUND_HALF_UP);
+        };
+        $parts = [];
+
+        foreach ($rows as $row) {
+            $lineId = (int) $row->id_order_item;
+            $ordered = (float) $row->quantity;
+
+            if (!isset($draftQuantity[$lineId]) || $ordered <= 0.0) {
+                continue;
+            }
+
+            $gross = Money::of((string) $row->value_tax_incl, $currency)->getMinorUnits();
+            $before = min($ordered, (float) ($creditedBefore[$lineId] ?? 0.0));
+            $after = min($ordered, $before + $draftQuantity[$lineId]);
+            $rate = self::rateKey((float) $row->tax_rate);
+            $ruleId = (int) $row->id_order_cart_rule;
+            $parts[$ruleId][$rate] = ($parts[$ruleId][$rate] ?? 0) + $at($gross, $after, $ordered) - $at($gross, $before, $ordered);
+        }
+
+        return $parts;
+    }
+
+    /**
      * One negative adjustment draft line (qty 1; sign lives in the prices).
      *
      * @param int $sourceId The frozen #__alfa_order_cart_rule PK.
@@ -2691,6 +3073,118 @@ final class OrderChargeLines
             'total_tax_incl' => $incl,
             'tax_amount' => self::difference($incl, $excl, $currency),
         ];
+    }
+
+    /**
+     * A parcel's charge at each VAT rate it carries, with what the sales
+     * documents have left of each: one part for a charge at one rate (its
+     * frozen rate, the parcel's own remainder), and for a charge split over
+     * several rates (shipping_tax_parts) each part less what the documents took
+     * at its rate. The parts never leave more than the parcel has left: a part
+     * takes its remainder, at most what the parts before it left of the
+     * parcel's, so the lines a draft claims add up to the parcel's claim.
+     *
+     * @param object $row The parcel row (id, shipping_tax_rate, shipping_tax_parts).
+     * @param Money $incl The parcel's gross.
+     * @param Money $excl Its net.
+     * @param Money $leftIncl What the sales documents left of its gross.
+     * @param Money $leftExcl What they left of its net.
+     * @param array<string, array{incl: float, excl: float}> $usedAtRate What they took of it at each rate, by rateKey().
+     * @param Currency $currency The order's currency, at its frozen scale.
+     *
+     * @return list<object{tax_rate: float, amount_incl: string, amount_excl: string, remaining_incl: string, remaining_excl: string}>
+     *
+     * @throws RuntimeException When the parcel holds parts that are not its charge's.
+     *
+     * @since  3.0.0
+     */
+    private static function parcelParts(object $row, Money $incl, Money $excl, Money $leftIncl, Money $leftExcl, array $usedAtRate, Currency $currency): array
+    {
+        $stored = ShippingTaxPart::listOf(value: (string) ($row->shipping_tax_parts ?? '[]'), currency: $currency)
+            ?? throw new RuntimeException(sprintf('Parcel #%d holds shipping tax parts that are not a list of its charge\'s parts; no document can state its shipping.', (int) $row->id));
+
+        if ($stored === []) {
+            return [(object) [
+                'tax_rate' => (float) $row->shipping_tax_rate,
+                'amount_incl' => ExactAmount::ofMoney($incl)->text(),
+                'amount_excl' => ExactAmount::ofMoney($excl)->text(),
+                'remaining_incl' => ExactAmount::ofMoney($leftIncl)->text(),
+                'remaining_excl' => ExactAmount::ofMoney($leftExcl)->text(),
+            ]];
+        }
+
+        $parts = [];
+
+        foreach ($stored as $part) {
+            $used = $usedAtRate[self::rateKey((float) $part->rate)] ?? ['incl' => 0.0, 'excl' => 0.0];
+            $partIncl = Money::min(self::remainderOf(gross: $part->gross(), used: $used['incl']), $leftIncl);
+            $partExcl = Money::min(self::remainderOf(gross: $part->net, used: $used['excl']), $leftExcl);
+            $leftIncl = $leftIncl->subtract($partIncl);
+            $leftExcl = $leftExcl->subtract($partExcl);
+
+            $parts[] = (object) [
+                'tax_rate' => (float) $part->rate,
+                'amount_incl' => ExactAmount::ofMoney($part->gross())->text(),
+                'amount_excl' => ExactAmount::ofMoney($part->net)->text(),
+                'remaining_incl' => ExactAmount::ofMoney($partIncl)->text(),
+                'remaining_excl' => ExactAmount::ofMoney($partExcl)->text(),
+            ];
+        }
+
+        return $parts;
+    }
+
+    /**
+     * What the order's issued sales documents took of each parcel at each VAT
+     * rate: the shipping lines summed per parcel and rate, a voided document
+     * releasing its claim, as consumedBySource() sums them per parcel.
+     *
+     * @param object $db Database driver.
+     * @param int $orderId The order id.
+     *
+     * @return array<int, array<string, array{incl: float, excl: float}>> By parcel id, then rateKey().
+     *
+     * @since  3.0.0
+     */
+    private static function shippingConsumedByRate(object $db, int $orderId): array
+    {
+        $salesTypes = DocumentHelper::salesTypes();
+
+        if ($salesTypes === []) {
+            return [];
+        }
+
+        $query = $db->getQuery(true)
+            ->select([
+                $db->quoteName('i.id_source'),
+                $db->quoteName('i.tax_rate'),
+                'SUM(' . $db->quoteName('i.total_tax_incl') . ') AS incl',
+                'SUM(' . $db->quoteName('i.total_tax_excl') . ') AS excl',
+            ])
+            ->from($db->quoteName('#__alfa_document_items', 'i'))
+            ->join('INNER', $db->quoteName('#__alfa_documents', 'd') . ' ON d.id = i.id_document')
+            ->where([
+                $db->quoteName('d.id_order') . ' = :orderId',
+                $db->quoteName('d.status') . ' = ' . DocumentHelper::STATUS_ISSUED,
+                $db->quoteName('d.doc_type') . ' IN (' . implode(',', array_map([$db, 'quote'], $salesTypes)) . ')',
+                $db->quoteName('i.line_type') . ' = ' . $db->quote(DocumentHelper::LINE_SHIPPING),
+                $db->quoteName('i.id_source') . ' IS NOT NULL',
+            ])
+            ->group([$db->quoteName('i.id_source'), $db->quoteName('i.tax_rate')])
+            ->bind(':orderId', $orderId);
+        $db->setQuery(query: $query);
+
+        $map = [];
+
+        foreach ($db->loadObjectList() ?: [] as $row) {
+            // A shipping claim is positive by design: a stray negative line never raises what a part has left.
+            $map[(int) $row->id_source][self::rateKey((float) $row->tax_rate)] = [
+                'incl' => max(0.0, (float) $row->incl),
+                'excl' => max(0.0, (float) $row->excl),
+            ];
+        }
+
+        return $map;
     }
 
     /**
@@ -2793,12 +3287,15 @@ final class OrderChargeLines
      *
      * @param int $orderId The order id.
      *
-     * @return object{negative: array{shipping: array<int, float>, fees: array<int, float>, rules: array<int, float>},
-     *                positive: array{shipping: array<int, float>, fees: array<int, float>},
-     *                labels: array{shipping: array<int, string>, fees: array<int, string>},
-     *                offset: bool}
+     * @return object{negative: array{shipping: array<int, float>, fees: array<int, float>, rules: array<int, float>,
+     *                                 grants: array<int, float>},
+     *                positive: array{shipping: array<int, float>, fees: array<int, float>, reversals: array<int, float>},
+     *                labels: array{shipping: array<int, string>, fees: array<int, string>, discounts: array<int, string>},
+     *                offset: bool,
+     *                blocked: list<object{id: int, label: string, reason: string}>}
      *         Gross amounts at the order's frozen scale, non-zero entries only.
-     *         `labels` names every negative source as its documents printed it.
+     *         `labels` names every negative source as its documents printed it; `grants`, `reversals`, `discounts`
+     *         and `blocked` are discountDrift()'s.
      *
      * @since  2.0.0
      */
@@ -2810,12 +3307,9 @@ final class OrderChargeLines
         $credited = self::consumedBySource(db: $db, orderId: $orderId, docTypes: DocumentHelper::creditTypes());
         $pools = self::remaining(orderId: $orderId);
 
-        $drift = (object) [
-            'negative' => ['shipping' => [], 'fees' => [], 'rules' => []],
-            'positive' => ['shipping' => [], 'fees' => []],
-            'labels' => ['shipping' => [], 'fees' => []],
-            'offset' => false,
-        ];
+        $negative = ['shipping' => [], 'fees' => [], 'rules' => []];
+        $positive = ['shipping' => [], 'fees' => []];
+        $labels = ['shipping' => [], 'fees' => []];
 
         foreach ([
             'shipping' => [DocumentHelper::LINE_SHIPPING, $pools->shipping],
@@ -2827,7 +3321,7 @@ final class OrderChargeLines
                 $current[$row->id] = Money::of($row->amount_incl, $currency);
 
                 if (Money::of($row->remaining_incl, $currency)->isPositive()) {
-                    $drift->positive[$kind][$row->id] = $row->remaining_incl;
+                    $positive[$kind][$row->id] = $row->remaining_incl;
                 }
             }
 
@@ -2837,8 +3331,8 @@ final class OrderChargeLines
                     ->subtract($current[$sourceId] ?? Money::zero($currency));
 
                 if ($over->isPositive()) {
-                    $drift->negative[$kind][$sourceId] = $over->getAmount();
-                    $drift->labels[$kind][$sourceId] = $claimed['name'];
+                    $negative[$kind][$sourceId] = $over->getAmount();
+                    $labels[$kind][$sourceId] = $claimed['name'];
                 }
             }
         }
@@ -2867,7 +3361,7 @@ final class OrderChargeLines
                 ->subtract($applied);
 
             if ($over->isPositive()) {
-                $drift->negative['rules'][$rule->id] = $over->getAmount();
+                $negative['rules'][$rule->id] = $over->getAmount();
             }
         }
 
@@ -2877,21 +3371,27 @@ final class OrderChargeLines
         $shippingBack = Money::zero($currency);
         $discountBack = Money::zero($currency);
 
-        foreach ($drift->negative['shipping'] as $incl) {
+        foreach ($negative['shipping'] as $incl) {
             $shippingBack = $shippingBack->add(Money::of($incl, $currency));
         }
 
-        foreach ($drift->negative['rules'] as $incl) {
+        foreach ($negative['rules'] as $incl) {
             $discountBack = $discountBack->add(Money::of($incl, $currency));
         }
 
-        $drift->offset = $drift->negative['shipping'] !== []
-            && $drift->negative['fees'] === []
+        $offset = $negative['shipping'] !== []
+            && $negative['fees'] === []
             && $shippingBack->subtract(Money::min($discountBack, $shippingBack))->isZero();
 
-        self::discountDrift(db: $db, orderId: $orderId, drift: $drift, currency: $currency);
+        $discounts = self::discountDrift(db: $db, orderId: $orderId, currency: $currency);
 
-        return $drift;
+        return (object) [
+            'negative' => $negative + ['grants' => $discounts['grants']],
+            'positive' => $positive + ['reversals' => $discounts['reversals']],
+            'labels' => $labels + ['discounts' => $discounts['labels']],
+            'offset' => $offset,
+            'blocked' => $discounts['blocked'],
+        ];
     }
 
     /**
@@ -2912,27 +3412,28 @@ final class OrderChargeLines
      *     kept is stored nowhere, so a change is not additive (goods_credited);
      *   - a rule whose frozen net/gross no longer matches the documented one,
      *     or the goods' for a rule never documented, changed its tax semantic
-     *     and is section 17's, not money's (tax_changed).
+     *     and is a semantic mismatch, not money (tax_changed). A rule held as
+     *     its shares of the order lines is not asked: each share's net is the
+     *     split at its own line's rate, and a grant follows the shares.
      *
      * @param object $db Database driver.
      * @param int $orderId The order id.
-     * @param object $drift chargeDrift()'s result, extended in place.
      * @param Currency $currency The order's frozen currency.
      *
+     * @return array{grants: array<int, float>, reversals: array<int, float>, labels: array<int, string>,
+     *               blocked: list<object{id: int, label: string, reason: string}>}
+     *         Per rule id: what a credit grants, what a sales document reverses, the rule's label; and the rules
+     *         refused, with the reason.
      *
      * @since  2.0.0
      */
-    private static function discountDrift(object $db, int $orderId, object $drift, Currency $currency): void
+    private static function discountDrift(object $db, int $orderId, Currency $currency): array
     {
-        $drift->negative['grants'] = [];
-        $drift->positive['reversals'] = [];
-        $drift->labels['discounts'] = [];
-        $drift->blocked = [];
-
+        $discounts = ['grants' => [], 'reversals' => [], 'labels' => [], 'blocked' => []];
         $headroom = self::discountHeadroom(orderId: $orderId);
 
         if ($headroom === []) {
-            return;
+            return $discounts;
         }
 
         $goodsDocumented = array_filter(
@@ -2952,29 +3453,31 @@ final class OrderChargeLines
                 continue;
             }
 
-            $drift->labels['discounts'][$ruleId] = $rule->label;
+            $discounts['labels'][$ruleId] = $rule->label;
 
             $cause = match (true) {
                 $goodsCredited => 'goods_credited',
-                Money::of($rule->current_incl, $currency)->isPositive()
+                Money::of($rule->current_incl, $currency)->isPositive() && !$rule->line_shares
                     && !self::discountTaxHolds(db: $db, orderId: $orderId, rule: $rule, currency: $currency) => 'tax_changed',
                 default => '',
             };
 
             if ($cause !== '') {
-                $drift->blocked[] = (object) ['id' => $ruleId, 'label' => $rule->label, 'reason' => $cause];
+                $discounts['blocked'][] = (object) ['id' => $ruleId, 'label' => $rule->label, 'reason' => $cause];
 
                 continue;
             }
 
             if ($grant->isPositive()) {
-                $drift->negative['grants'][$ruleId] = $grant->getAmount();
+                $discounts['grants'][$ruleId] = $grant->getAmount();
             }
 
             if ($reverse->isPositive()) {
-                $drift->positive['reversals'][$ruleId] = $reverse->getAmount();
+                $discounts['reversals'][$ruleId] = $reverse->getAmount();
             }
         }
+
+        return $discounts;
     }
 
     /**
@@ -3225,7 +3728,7 @@ final class OrderChargeLines
      *
      * @return array<int, object{current_incl: float, current_excl: float, grantable_incl: float,
      *                           reversible_incl: float, documented_incl: float, label: string,
-     *                           ledger: object|null}> Keyed by rule id.
+     *                           ledger: object|null, line_shares: bool}> Keyed by rule id.
      *
      * @since  2.0.0
      */
@@ -3236,7 +3739,7 @@ final class OrderChargeLines
         $ledger = self::discountLedger(db: $db, orderId: $orderId, currency: $currency);
 
         $query = $db->getQuery(true)
-            ->select($db->quoteName(['id_order_cart_rule', 'name', 'code', 'value_tax_excl', 'value_tax_incl']))
+            ->select($db->quoteName(['id_order_cart_rule', 'name', 'code', 'value_tax_excl', 'value_tax_incl', 'line_shares']))
             ->from($db->quoteName('#__alfa_order_cart_rule'))
             ->where($db->quoteName('id_order') . ' = :orderId')
             ->where($db->quoteName('deleted') . ' = 0')
@@ -3256,14 +3759,14 @@ final class OrderChargeLines
             $incl = $rule === null ? 0.0 : abs((float) $rule->value_tax_incl);
             $excl = $rule === null ? 0.0 : abs((float) $rule->value_tax_excl);
 
-            // Rows frozen before 1.9.0 carry no inclusive figure (remaining()).
+            // A row frozen without an inclusive figure takes the excl one (remaining()).
             if ($rule !== null && !Money::of($incl, $currency)->isPositive()) {
                 $incl = $excl;
             }
 
             $held = Money::of($incl, $currency);
-            $given = ($entry?->sales_incl ?? Money::zero($currency))->negate()->add($entry?->granted_incl ?? Money::zero($currency));
-            $takenBack = $entry?->reversed_incl ?? Money::zero($currency);
+            $given = ($entry->sales_incl ?? Money::zero($currency))->negate()->add($entry->granted_incl ?? Money::zero($currency));
+            $takenBack = $entry->reversed_incl ?? Money::zero($currency);
             $documented = Money::max($given->subtract($takenBack), Money::min($given, $held));
 
             $headroom[$ruleId] = (object) [
@@ -3276,6 +3779,9 @@ final class OrderChargeLines
                     ? (string) (($rule->code ?? '') !== '' ? $rule->code : $rule->name)
                     : (string) ($entry->label ?? ''),
                 'ledger' => $entry,
+                // Held as its shares of the order lines: each share's net is its line's rate, so the rule's own
+                // net over gross is no one ratio to hold.
+                'line_shares' => (int) ($rule->line_shares ?? 0) === 1,
             ];
         }
 
@@ -3321,6 +3827,74 @@ final class OrderChargeLines
         return self::bucketsOf(db: $db, documentIds: [$documentId], where: [
             $db->quoteName('i.line_type') . ' = ' . $db->quote(DocumentHelper::LINE_ITEM),
         ]);
+    }
+
+    /**
+     * The VAT buckets of a rule held as its shares of the order lines, weighted by the shares of the goods a document
+     * carries: the allocation a grant of that rule follows on a document that never stated it.
+     *
+     * Each item line of the document weighs its order line's share of the rule for the quantity the document carries
+     * (the share times that quantity over the line's, rounded once, half away from zero), in that line's VAT identity.
+     * The net of a part follows the bucket's rate, as the share's own net does.
+     *
+     * @param object $db Database driver.
+     * @param int $documentId The document.
+     * @param int $ruleId The #__alfa_order_cart_rule id.
+     *
+     * @return list<array{rate: float, vat_category: ?int, vat_exemption_code: ?string, incl: float, excl: float}>
+     *                                                                                                             Largest first; empty when the rule holds no shares of the document's goods.
+     *
+     * @since  3.0.0
+     */
+    private static function shareBuckets(object $db, int $documentId, int $ruleId): array
+    {
+        $rows = $db->setQuery(
+            $db->getQuery(true)
+                ->select([
+                    $db->quoteName('i.tax_rate'), $db->quoteName('i.vat_category'), $db->quoteName('i.vat_exemption_code'),
+                    $db->quoteName('i.quantity', 'carried'), $db->quoteName('o.quantity', 'ordered'), $db->quoteName('s.value_tax_incl', 'share'),
+                ])
+                ->from($db->quoteName('#__alfa_document_items', 'i'))
+                ->join('INNER', $db->quoteName('#__alfa_order_items', 'o'), $db->quoteName('o.id') . ' = ' . $db->quoteName('i.id_order_item'))
+                ->join('INNER', $db->quoteName('#__alfa_order_item_cart_rule', 's'), $db->quoteName('s.id_order_item') . ' = ' . $db->quoteName('i.id_order_item')
+                    . ' AND ' . $db->quoteName('s.id_order_cart_rule') . ' = ' . $ruleId)
+                ->join('INNER', $db->quoteName('#__alfa_order_cart_rule', 'r'), $db->quoteName('r.id_order_cart_rule') . ' = ' . $ruleId
+                    . ' AND ' . $db->quoteName('r.line_shares') . ' = 1')
+                ->where($db->quoteName('i.id_document') . ' = ' . $documentId)
+                ->where($db->quoteName('i.line_type') . ' = ' . $db->quote(DocumentHelper::LINE_ITEM)),
+        )->loadObjectList() ?: [];
+
+        if ($rows === []) {
+            return [];
+        }
+
+        $currency = DocumentMoney::currencyOf(DocumentHelper::getById($documentId)
+            ?? throw new RuntimeException("document #{$documentId} does not exist."));
+        $buckets = [];
+
+        foreach ($rows as $row) {
+            $ordered = (float) $row->ordered;
+            $carried = min($ordered, abs((float) $row->carried));
+            $share = Money::of((string) $row->share, $currency)->getMinorUnits();
+            $weight = $ordered <= 0.0 ? 0 : ($carried >= $ordered - self::QUANTITY_EPSILON ? $share : (int) round($share * $carried / $ordered, 0, PHP_ROUND_HALF_UP));
+            $key = self::rateKey((float) $row->tax_rate) . '|' . $row->vat_category . '|' . $row->vat_exemption_code;
+            $buckets[$key] ??= [
+                'rate' => (float) $row->tax_rate,
+                'vat_category' => $row->vat_category === null ? null : (int) $row->vat_category,
+                'vat_exemption_code' => $row->vat_exemption_code === null ? null : (string) $row->vat_exemption_code,
+                'incl' => 0,
+                'excl' => 0.0,
+            ];
+            $buckets[$key]['incl'] += $weight;
+        }
+
+        $buckets = array_values(array_filter(
+            array_map(static fn (array $bucket): array => ['incl' => Money::ofMinor((int) $bucket['incl'], $currency)->getAmount()] + $bucket, $buckets),
+            static fn (array $bucket): bool => $bucket['incl'] > 0,
+        ));
+        usort($buckets, static fn (array $a, array $b): int => $b['incl'] <=> $a['incl']);
+
+        return $buckets;
     }
 
     /**
@@ -3500,42 +4074,49 @@ final class OrderChargeLines
                 $entry = $byId[$id] ?? null;
 
                 if ($entry === null) {
-                    throw new RuntimeException("charge #{$id} is not on the corrected document; a credit gives back what that document charged.");
+                    throw new DocumentRefusedException(
+                        message: "charge #{$id} is not on the corrected document; a credit gives back what that document charged.",
+                        key:     'COM_ALFA_DOCUMENTS_REFUSED_CHARGE_NOT_THERE',
+                    );
                 }
 
                 $label = (string) $entry->label;
                 $raw = trim((string) ($posted['amounts'][$kind][$id] ?? ''));
 
                 if ($raw === '') {
-                    throw new RuntimeException("enter the amount of {$label} to credit; a charge is credited by the amount stated, never whole by default.");
+                    throw new DocumentRefusedException(
+                        message: "enter the amount of {$label} to credit; a charge is credited by the amount stated, never whole by default.",
+                        key:     'COM_ALFA_DOCUMENTS_REFUSED_CHARGE_NO_AMOUNT',
+                        values:  [$label],
+                    );
                 }
 
                 try {
                     $amount = ExactMoney::of(value: $raw, currency: $currency, commaDecimal: true);
                 } catch (ExactMoneyRefusal $e) {
-                    throw new RuntimeException(match ($e->reason()) {
-                        ExactMoney::FINER => sprintf("%s: '%s' has more decimal places than %s allows (%d); an amount is never rounded.", $label, $raw, $currency->getCode(), $currency->getDecimalPlaces()),
-                        ExactMoney::GROUPED => sprintf("%s: '%s' has more decimal places than %s allows (%d); enter the amount without a thousands separator.", $label, $raw, $currency->getCode(), $currency->getDecimalPlaces()),
-                        ExactMoney::LARGER => sprintf("%s: '%s' is larger than an amount of %s holds.", $label, $raw, $currency->getCode()),
-                        default => "{$label}: '{$raw}' is not an amount in this document's currency.",
-                    }, 0, $e);
+                    throw new DocumentRefusedException(message: "{$label}: {$e->getMessage()}", key: $e->key(), values: $e->values(field: $label), previous: $e);
                 }
 
                 // What is left, exactly (correctedChargesFor()).
                 $left = Money::of($entry->remaining_incl_exact, $currency);
 
                 if (!$amount->isPositive()) {
-                    throw new RuntimeException("{$label}: the amount to credit must be more than zero.");
+                    throw new DocumentRefusedException(
+                        message: "{$label}: the amount to credit must be more than zero.",
+                        key:     'COM_ALFA_MONEY_INPUT_NOT_POSITIVE',
+                        values:  [$label, $raw],
+                    );
                 }
 
                 if ($amount->greaterThan($left)) {
                     // Both figures on their digits, as the modal prints them.
-                    throw new RuntimeException(sprintf(
-                        '%s: %s is more than the %s the document has left for it after earlier credits.',
-                        $label,
-                        self::shownFigure($amount),
-                        self::shownFigure($left),
-                    ));
+                    $figures = [self::shownFigure($amount), self::shownFigure($left)];
+
+                    throw new DocumentRefusedException(
+                        message: "{$label}: {$figures[0]} is more than the {$figures[1]} the document has left for it after earlier credits.",
+                        key:     'COM_ALFA_DOCUMENTS_REFUSED_CHARGE_TOO_MUCH',
+                        values:  [$label, ...$figures],
+                    );
                 }
 
                 $picks[$kind][] = $id;

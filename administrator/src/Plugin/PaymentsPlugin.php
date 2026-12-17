@@ -17,7 +17,7 @@
  *    CREATE:
  *      $paymentId = $this->payment($order)->pending()->save();
  *      $paymentId = $this->payment($order)->authorized()->transactionId('ch_3M..')->save();
- *      $paymentId = $this->payment($order)->refund()->amount(50)->completed()->save();
+ *      (a refund: $this->refundPayment($paymentId, $money), never a refund row built here)
  *
  *    UPDATE:
  *      $this->paymentUpdate($paymentId)->completed()->save();
@@ -39,19 +39,46 @@
  *    $payments = $this->getPaymentsByOrder($orderId);
  *    $this->deletePayment($paymentId, $orderId);
  *
- *  THE GATEWAY'S BOOKS (since 2.2.0):
+ *  THE GATEWAY'S BOOKS:
  *    $due     = $this->orderBalance(orderId: $orderId);                          // signed Money: > 0 owed, < 0 overpaid
+ *    $room    = $this->collectableNow(paymentId: $paymentId);                    // what your open row may still collect when settled
+ *    $answer  = $this->withLockWait(seconds: 8, work: fn () => ...);              // a notification's writes wait at most 8 s for the order
  *    $holders = $this->countReferenceHolders(reference: $txId, types: [self::TYPE_PAYMENT]);
  *    $rowId   = $this->findOwnRowByReference(reference: $refundId, types: [self::TYPE_REFUND]); // the one row, or null
  *    $kind    = $this->refundTypeFor(paymentId: $paymentId, amount: $refund);   // self::REFUND_FULL or self::REFUND_PARTIAL
  *    $mine    = $this->claimPendingAttempt(paymentId: $paymentId, reference: $sessionId); // one wins, the other is told false
  *    $first   = $this->firstMethodRow(methodId: $methodId, kind: self::FIRST_PAID); // a method's first settled payment
  *
- *  SINCE 2.2.1:
+ *  REFUNDS, OWN METHODS AND THE ACTIONS LOG:
  *    $ceiling = $this->bookedRefundable(orderId: $orderId);                     // Money: collected less returned
  *    $methods = $this->ownMethods();                                             // this plugin's published methods, by id
  *    $retry   = $this->failRefundAttempt($reservationId, $failedRefundId, $why); // keep the reservation for the retry
  *    $this->recordActionLog('PLG_ALFA_PAYMENTS_<YOU>_LOG_REFUND_STARTED', ['title' => '#12'], $orderId); // User Actions Log
+ *    $rowId   = $this->recordActionLogPending('PLG_ALFA_PAYMENTS_<YOU>_LOG_CLOSED', ['title' => '#12'], $orderId); // a row to take back
+ *    $gone    = $this->withdrawActionLog($rowId);                               // ...when the act it records did not stand
+ *
+ *  WRITES OF A BUYER'S VISIT, each answering WHY (a PaymentWriteVerdict: decide on ->kind, then ->code):
+ *    $open    = $this->latestPendingPayment($orderId);                           // 0. your own open attempt first: resume, claim or close it
+ *    $verdict = $this->payment($order)->pending()->transactionId($minted)->saveWithVerdict(); // 1. the row first, a reference you minted
+ *    // only VERDICT_WRITTEN goes on to the provider, with an idempotency key derived from $verdict->rowId or $minted;
+ *    // VERDICT_REFUSED stops (REFUSAL_OPEN_ATTEMPT: another payment of this order is still open; REFUSAL_OVER_TOTAL:
+ *    // covered); VERDICT_LOCK_NOT_TAKEN and VERDICT_WRITE_FAILED: try again with the SAME reference, no provider call made
+ *    $verdict = $this->paymentUpdate($rowId)->transactionId($providerId)->saveWithVerdict(); // 3. the provider's id on the row
+ *    $verdict = $this->settleAttemptVerdict($write, $orderId, $txId);            // the settle, its CRITICAL or WARNING line kept
+ *    $verdict = $this->supersedeAttemptVerdict($paymentId, 'New gateway visit'); // close your own attempt, never another gateway's
+ *    $verdict = $this->failCapture($paymentId, $providerReason);              // a capture your provider accepted did not stand
+ *    $verdict = $this->claimPendingAttemptVerdict(paymentId: $paymentId, reference: $sessionId); // a placement row without a reference
+ *    // WRITTEN with ->existing true on a pending row: your provider call may have been made; make it safe to repeat
+ *    // (the provider's idempotency key from the reference) or ask the provider by the reference before creating anything
+ *    // call these outside any transaction of your own: inside one that has already read, the reference lookup sees its
+ *    // older snapshot
+ *
+ *  A RENEWAL (supportsRecurring() answers true; your onPaymentChargeReference(ChargeReferenceEvent $event)):
+ *    $verdict = $this->chargeAttempt($event)->saveWithVerdict();               // the attempt's row first, its reference renewalReference()
+ *    // only VERDICT_WRITTEN calls the provider, keyed on that reference; settle your row, then answer naming it:
+ *    $event->setSuccess($providerId, $verdict->rowId);                          // or setPending($ref, $why, $verdict->rowId)
+ *    $event->setFailure($why, ChargeReferenceEvent::DECLINE_FINAL);             // or setNotSent($why, ChargeReferenceEvent::NOT_SENT_RETRY)
+ *    $may = $this->renewalsAllowed($methodId);                                  // the gateway, the method published, its own setting
  *
  *  THE RULE: this class is the supported payment API. A gateway never calls
  *  PaymentLedger and never reads or writes #__alfa_order_payments itself;
@@ -60,6 +87,7 @@
  *
  *  LOGGING (inherited from Plugin.php):
  *    $logId = $this->log(['id_order' => $orderId, ...]);
+ *    $line  = ErrorText::of($e);                                               // an exception's text safe for a log line (no database user, host, schema or credential)
  *    $logs  = $this->loadLogs($orderId, $paymentId);
  *    $xml   = $this->getLogsSchema();
  *
@@ -79,20 +107,29 @@
 
 namespace Alfa\Component\Alfa\Administrator\Plugin;
 
+use Alfa\Component\Alfa\Administrator\Event\Payments\ChargeReferenceEvent;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\PaymentToken;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Model\PaymentModel;
 use Alfa\Component\Alfa\Administrator\Plugin\Traits\HasActionLogTrait;
 use Alfa\Component\Alfa\Administrator\Plugin\Traits\HasOrderContextTrait;
 use Alfa\Component\Alfa\Administrator\Plugin\Traits\HasTransportUrlsTrait;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
+use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
+use Alfa\Component\Alfa\Administrator\Service\Order\DisputeWriter;
+use Alfa\Component\Alfa\Administrator\Service\Order\MethodState;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentEnvironment;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
+use Alfa\Component\Alfa\Administrator\Service\Order\PaymentWriteVerdict;
 use Alfa\Component\Alfa\Administrator\Service\Order\Transition;
 use Alfa\Component\Alfa\Site\Service\Checkout\SessionOrder;
 use Alfa\Component\Alfa\Site\Service\Order\Order;
 use Alfa\Component\Alfa\Site\Service\Order\Payment;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
+use Closure;
 use InvalidArgumentException;
 use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Factory;
@@ -100,12 +137,13 @@ use Joomla\CMS\Log\Log;
 use Joomla\Database\ParameterType;
 use Joomla\Database\QueryInterface;
 use Joomla\Event\SubscriberInterface;
+use LogicException;
 use RuntimeException;
 use Throwable;
 
 defined('_JEXEC') or die;
 
-abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, TargetedHandlersInterface
+abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
 {
     use HasActionLogTrait;
     use HasOrderContextTrait;
@@ -127,14 +165,14 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
     public const TYPE_AUTHORIZATION = PaymentLedger::TYPE_AUTHORIZATION;
 
     /**
-     * @var string A provider fact undoing a refund or a chargeback; see recordReversal().
+     * @var string A fact undoing a refund (see recordReversal()) or a chargeback (booked by its dispute).
      *
      * @since  2.0.0
      */
     public const TYPE_REVERSAL = PaymentLedger::TYPE_REVERSAL;
 
     /**
-     * @var string Money the customer's bank took back; see recordChargeback().
+     * @var string Money the customer's bank took back: booked by a dispute's loss; see dispute().
      *
      * @since  2.0.0
      */
@@ -143,7 +181,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
     public const REFUND_FULL = PaymentLedger::REFUND_FULL;
     public const REFUND_PARTIAL = PaymentLedger::REFUND_PARTIAL;
 
-    // The kinds of firstMethodRow() (2.2.0): a method's first settled payment, its first refund.
+    // The kinds of firstMethodRow(): a method's first settled payment, its first refund.
     public const FIRST_PAID = 'paid';
     public const FIRST_REFUND = 'refund';
 
@@ -151,6 +189,40 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
     public const WRITE_OK = PaymentLedger::WRITE_OK;
     public const WRITE_RACED = PaymentLedger::WRITE_RACED;
     public const WRITE_FAILED = PaymentLedger::WRITE_FAILED;
+
+    // The kinds and codes of a write's verdict: saveWithVerdict(), settleAttemptVerdict(),
+    // supersedeAttemptVerdict(), claimPendingAttemptVerdict(). A plugin decides by kind, and handles a code it does not
+    // know as its kind; a value never changes and is never reused within the major version. Their meanings:
+    // PaymentLedger's constants.
+    public const VERDICT_WRITTEN = PaymentLedger::VERDICT_WRITTEN;
+    public const VERDICT_REFUSED = PaymentLedger::VERDICT_REFUSED;
+    public const VERDICT_LOCK_NOT_TAKEN = PaymentLedger::VERDICT_LOCK_NOT_TAKEN;
+    public const VERDICT_WRITE_FAILED = PaymentLedger::VERDICT_WRITE_FAILED;
+    public const VERDICT_RACED = PaymentLedger::VERDICT_RACED;
+    public const REFUSAL_NO_ORDER = PaymentLedger::REFUSAL_NO_ORDER;
+    public const REFUSAL_ORDER_UNREADABLE = PaymentLedger::REFUSAL_ORDER_UNREADABLE;
+    public const REFUSAL_AMOUNT_CURRENCY = PaymentLedger::REFUSAL_AMOUNT_CURRENCY;
+    public const REFUSAL_AMOUNT_SCALE = PaymentLedger::REFUSAL_AMOUNT_SCALE;
+    public const REFUSAL_AMOUNT_INVALID = PaymentLedger::REFUSAL_AMOUNT_INVALID;
+    public const REFUSAL_AMOUNT_NEGATIVE = PaymentLedger::REFUSAL_AMOUNT_NEGATIVE;
+    public const REFUSAL_OVER_TOTAL = PaymentLedger::REFUSAL_OVER_TOTAL;
+    public const REFUSAL_OPEN_ATTEMPT = PaymentLedger::REFUSAL_OPEN_ATTEMPT;
+    public const REFUSAL_CURRENCY_MISMATCH = PaymentLedger::REFUSAL_CURRENCY_MISMATCH;
+    public const REFUSAL_NOT_WRITER = PaymentLedger::REFUSAL_NOT_WRITER;
+    public const REFUSAL_WALLET = PaymentLedger::REFUSAL_WALLET;
+    public const REFUSAL_FACT_TYPE = PaymentLedger::REFUSAL_FACT_TYPE;
+    public const REFUSAL_REFERENCE_TAKEN = PaymentLedger::REFUSAL_REFERENCE_TAKEN;
+    public const REFUSAL_ROW_MISSING = PaymentLedger::REFUSAL_ROW_MISSING;
+    public const REFUSAL_HISTORY_LOCKED = PaymentLedger::REFUSAL_HISTORY_LOCKED;
+    public const REFUSAL_METHOD_FIXED = PaymentLedger::REFUSAL_METHOD_FIXED;
+    public const REFUSAL_SETTLED_REFUND = PaymentLedger::REFUSAL_SETTLED_REFUND;
+    public const REFUSAL_CLASSIFICATION = PaymentLedger::REFUSAL_CLASSIFICATION;
+    public const REFUSAL_REFUND_SOURCE = PaymentLedger::REFUSAL_REFUND_SOURCE;
+    public const REFUSAL_REFUND_DUPLICATE = PaymentLedger::REFUSAL_REFUND_DUPLICATE;
+    public const REFUSAL_REFUND_PAST_PAYMENT = PaymentLedger::REFUSAL_REFUND_PAST_PAYMENT;
+    public const REFUSAL_REFUND_PAST_ORDER = PaymentLedger::REFUSAL_REFUND_PAST_ORDER;
+    public const REFUSAL_REFUND_START = PaymentLedger::REFUSAL_REFUND_START;
+    public const REFUSAL_REFUND_DOCUMENT = PaymentLedger::REFUSAL_REFUND_DOCUMENT;
 
     // refundPayment() outcomes
     public const OUTCOME_OK = PaymentLedger::OUTCOME_OK;
@@ -226,8 +298,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      */
     public const REFUND_BEYOND_PREFIX = PaymentLedger::REFUND_BEYOND_PREFIX;
 
-    // recordReversal() / recordChargeback() outcomes (with DUPLICATE,
-    //    NOTHING_LEFT and FAILED above)
+    // recordReversal() outcomes (with DUPLICATE, NOTHING_LEFT and FAILED above)
 
     /**
      * @var string The fact is written.
@@ -284,64 +355,15 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
     protected string $processPageUrl;
 
     /**
-     * The events Alfa addresses to one plugin of this family alone (2.2.0, design 2.15.2): mode B only, never on the
-     * shared dispatcher, never in getSubscribedEvents(). onPaymentStoreReference and onPaymentChargeReference
-     * are addressed by the Subscriptions engine.
-     *
-     * @since  2.2.0
-     */
-    public const TARGETED_EVENTS = [
-        'onItemView',
-        'onCartView',
-        'onCartViewAssets',
-        'onOrderProcessView',
-        'onOrderCompleteView',
-        'onOrderBeforePlace',
-        'onOrderAfterPlace',
-        'onPaymentResponse',
-        'onPaymentWebhook',
-        'onGetActions',
-        'onExecuteAction',
-        'onAdminOrderDelete',
-        'onPaymentCheckup',
-        'onPaymentStoreReference',
-        'onPaymentChargeReference',
-        // A gateway's own data (2.1.0's Clear Data), addressed to it alone (2.2.0, part C14b).
-        'onClearData',
-    ];
-
-    /**
      * Events this plugin subscribes to.
      *
      * @since  1.0.0
      */
     public static function getSubscribedEvents(): array
     {
-        // 2.2.0: every Alfa event a gateway handles is addressed to it alone (TARGETED_EVENTS); a gateway that needs
-        // an ambient Joomla event merges its own map.
+        // Every Alfa event a gateway handles is addressed to it alone, on its method of the event's name; a
+        // gateway that needs an ambient Joomla event merges its own map.
         return [];
-    }
-
-    /**
-     * Alfa's targeted-handler declaration (2.2.0, design 2.15.2): each event of TARGETED_EVENTS this plugin
-     * handles, by the method of the same name. The helper's targeted mode reads it; nothing here is registered on the
-     * shared dispatcher.
-     *
-     * @return array<string, string>
-     *
-     * @since  2.2.0
-     */
-    public function getTargetedHandlers(): array
-    {
-        $handlers = [];
-
-        foreach (static::TARGETED_EVENTS as $event) {
-            if (\is_callable([$this, $event])) {
-                $handlers[$event] = $event;
-            }
-        }
-
-        return $handlers;
     }
 
     /**
@@ -372,6 +394,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
     /**
      * Get the order completion page URL.
      *
+     * @api READ ONLY: the completion page's address.
+     *
      * @since  1.0.0
      */
     public function getCompletePageUrl(): string
@@ -391,6 +415,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
 
     /**
      * Get the payment-in-progress (process) page URL.
+     *
+     * @api READ ONLY: the process page's address.
      *
      * @since  1.0.0
      */
@@ -414,7 +440,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
     //  These return a PaymentLedger builder instance. The builder
     //  validates, auto-fills, and delegates to the ledger internally.
     //
-    //  The base-class API is the supported one (2.2.0): a gateway writes
+    //  The base-class API is the supported one: a gateway writes
     //  and reads its payments through this class (the builder wrappers,
     //  the intent verbs, the reads, and the books API: orderBalance(),
     //  countReferenceHolders(), refundTypeFor(), claimPendingAttempt()),
@@ -424,20 +450,20 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
     /**
      * Create a new payment (returns fluent builder in CREATE mode).
      *
-     * Amount is auto-resolved from the best available source:
-     *   Primary: $order->total_paid_tax_incl (always correct, Money object)
-     *   Priority 2: OrderTotalHelper (items + shipping - discounts from DB)
-     *   Priority 3: ->amount($x) manual override (always wins when called)
+     * The amount, when ->amount($x) is not called, is amountToCollect($order) as the order's Money: the grand total
+     * minus what the shop still holds of it. ->amount($x) sets it.
      *
      * Usage:
      *   $paymentId = $this->payment($order)->pending()->save();
      *   $paymentId = $this->payment($order)->authorized()->transactionId('ch_3M..')->save();
-     *   $paymentId = $this->payment($order)->refund()->amount(50)->completed()->save();
      *
-     * The row records this plugin's element (2.2.0), never the live type of a
+     * The row records this plugin's element, never the live type of a
      * method row: the method it names (the order's, or ->method($id)) must be one
      * of this plugin's, and a refund or chargeback must return this plugin's own
      * money, or the save answers false and writes nothing.
+     *
+     * @api ANSWERS: the ledger in builder mode with this plugin as the writer; its save() writes only on this plugin's
+     *      own methods.
      *
      * @param object $order Full order object (->id, ->items, ->id_payment_method)
      *
@@ -455,8 +481,10 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * The amount YOUR gateway should collect for this order: the one
      * number every payment plugin must build on.
      *
-     * Grand total minus money already collected (e.g. a customer-credit
-     * payment applied at placement). Contract for gateway authors:
+     * Grand total minus what the shop still holds of it (money collected less
+     * anything given back), clamped at zero: a customer-credit payment applied
+     * at placement counts, and money refunded is owed again. Contract for
+     * gateway authors:
      *
      *   - Charge amountToCollect($order), NEVER a raw order total field;
      *     with split payment the raw total over-charges the customer.
@@ -470,6 +498,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      *   $due = $this->amountToCollect($order);
      *   if ($due <= 0.0) { return; }
      *   $this->payment($order)->amount($due)->pending()->save();
+     *
+     * @api READ ONLY: what a new charge should collect, clamped at zero.
      *
      * @param object $order The hydrated order.
      *
@@ -492,7 +522,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * payment it is on: the order's pending provider refunds (see
      * unbookedProviderRefunds()) and its refunds in the books that are not
      * settled (pending or authorized refund rows, every refund reservation
-     * among them; since 2.1.0). It is a read: the decision to start a refund
+     * among them). It is a read: the decision to start a refund
      * is taken by reserveRefund(), under the order's lock, before your
      * provider is asked; never hold the booking of money the provider already
      * moved to this figure.
@@ -500,9 +530,11 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * Usage:
      *   if (!$this->refundableNow($order)->isPositive()) { ...offer no Refund action... }
      *
+     * @api READ ONLY: what a new refund start may take now.
+     *
      * @param object $order The hydrated order.
      *
-     * @return float Refundable amount, never negative.
+     * @return Money Refundable amount in the order's currency, never negative.
      *
      * @since  2.0.0
      */
@@ -522,7 +554,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * provider refunds reserve (see unbookedProviderRefunds()) is not left on it
      * either, nor what its refund rows in the books that are not settled
      * (pending or authorized, its refund reservations among them) reserve: that
-     * money is held for them on this payment (since 2.1.0). A new refund is
+     * money is held for them on this payment. A new refund is
      * held to both figures by reserveRefund(). Never hold the booking of money
      * the provider already moved to it: settleRefund() and refundPayment() with
      * gateway_moved book against the books alone.
@@ -530,15 +562,16 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * Send it to the gateway in minor units through the order's own currency,
      * never `* 100`:
      *
-     *   $left  = $this->refundFormMaximum((int) $payment->id);
-     *   $minor = Money::of($left, $order->currency)->getMinorUnits();
+     *   $minor = $this->refundFormMaximum((int) $payment->id)->getMinorUnits();
      *
      * Alfa ships currencies with 0, 1, 3 and 4 decimals (JPY, MOP, OMR, ...), so
      * a hard-coded hundred is wrong on four of them.
      *
+     * @api READ ONLY: what is left to refund on one payment row.
+     *
      * @param int $paymentId Original payment row PK.
      *
-     * @return float Remaining refundable amount, 0.0 when nothing is left.
+     * @return Money Remaining refundable amount, zero when nothing is left.
      *
      * @since  2.0.0
      */
@@ -559,6 +592,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      *
      * Usage:
      *   $max = $this->refundFormMaximum((int) $payment->id);   // the form's maximum
+     *
+     * @api READ ONLY: the most the refund form offers for one payment.
      *
      * @param int $paymentId The payment.
      *
@@ -581,9 +616,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * block (settled, or pending with no exact amount in the order's currency,
      * or malformed), no new refund starts on any of them. A pending refund
      * with an exact amount does not refuse here: it reserves that amount
-     * ({@see self::refundableNow()}). A gateway that requires Alfa Commerce
-     * 2.1.0 or later declares its Refund and Partial refund actions with
-     * PluginAction::startsRefund() (the order screen then withholds them and the
+     * ({@see self::refundableNow()}). A gateway declares its Refund and
+     * Partial refund actions with PluginAction::startsRefund() (the order screen then withholds them and the
      * action page refuses them before this plugin runs); in its refund handler
      * reserveRefund() decides the start again under the order's lock, with this
      * refusal, and reserves it before anything is sent; it keeps no check of its
@@ -592,6 +626,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * Usage:
      *   $refusal = $this->refundStartRefusal($event->getOrder());
      *   if ($refusal !== null) { ...refuse with $refusal, send nothing... }
+     *
+     * @api READ ONLY: why a refund cannot start now, or null.
      *
      * @param object $order The hydrated order.
      *
@@ -650,8 +686,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      *                   reports are the same refund exactly when they are about
      *                   the same payment of the same gateway and their reportIds
      *                   are equal byte for byte. Valid UTF-8.
-     *                   A refund REQUEST this site sends is never listed
-     *                   (the former rule 4 is retired since 2.1.0): the core
+     *                   A refund REQUEST this site sends is never listed:
+     *                   the core
      *                   holds it as a reservation in the books, made before
      *                   the provider is asked (reserveRefund()). A reportId
      *                   that starts with REPORT_REQUEST_PREFIX is malformed
@@ -714,13 +750,21 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      *     failed or cancelled row holds none). The core leaves out, whatever the
      *     plugin lists, a report already booked under its provider id and one
      *     whose outcome it keeps (recorded, reconciled, duplicate or invalid);
-     *     a malformed entry holds the block, shown with what is wrong;
+     *     a malformed entry holds the block, and the payments log says what is
+     *     wrong with it;
      *   - read only from the plugin's own log and the books: it writes nothing,
      *     takes no lock and never calls the provider;
      *   - empty for a payment that is not this plugin's, or that does not exist.
      *
+     * The core's reading of these reports for one payment is
+     * unbookedProviderRefundsOfPayment(), never called from here: the
+     * core refuses it with a LogicException and reads the payment as unread.
+     *
      * This default answers empty: a payment method with no provider channel (the
      * bundled Standard method) can never hold a refund a provider reported.
+     *
+     * @api HOOK: the provider's refunds the books do not hold, one entry per refund, oldest first; core asks it of each
+     *      payment's gateway when it decides a refund start and for the order screen's notice.
      *
      * @param int $paymentId The payment.
      *
@@ -746,11 +790,11 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      *
      * A plugin's write carries no staff mark, inside a staff user's request or not: the ledger's staff guard (a
      * gateway payment's provider id, method and pending refunds, for the payment form and the REST API) never refuses
-     * it (since 2.1.0). Arm ->expectStatus() where a webhook and a return can race.
+     * it. Arm ->expectStatus() where a webhook and a return can race.
      *
      * The builder names this plugin as its writer, so save(), saveVerdict() and settleAttempt() alike write only a
      * payment recorded as this plugin's, and move it only to another method of this plugin; anything else is refused
-     * and nothing is written (2.2.0).
+     * and nothing is written.
      *
      * THE PAYMENT'S PLUGIN DATA. A payment reads its own payload, and a write goes back through this builder, which
      * merges:
@@ -767,6 +811,9 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * Storing null KEEPS the key (has() stays true, a typed getter answers with its default); removing takes it away.
      * The merge is one level deep: a key you write replaces what was under it, wholesale. Core never looks inside any
      * of it.
+     *
+     * @api ANSWERS: the ledger in builder mode for one row, naming this plugin as the writer, so its save() refuses
+     *      another plugin's row; throws when the payment is not found.
      *
      * @param int $paymentId Existing payment row PK
      *
@@ -823,7 +870,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * The builder names this gateway as its writer (paymentUpdate()), so the
      * compare-and-set holds the plain update's rule: only this gateway's own
      * rows, moved only to another method of its own; anything else is refused
-     * and answers WRITE_FAILED (2.2.0).
+     * and answers WRITE_FAILED.
      *
      * Usage:
      *   $write = $this->paymentUpdate((int) $payment->id)
@@ -837,6 +884,9 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      *       case self::WRITE_RACED: ... the other transport won; agree with it
      *       default:                ... refuse; the money is not in the books
      *   }
+     *
+     * @api ANSWERS: WRITE_OK, WRITE_RACED or WRITE_FAILED; the staged plugin data is written by the same
+     *      compare-and-set as the status, or not at all.
      *
      * @param PaymentLedger $write Update builder with ->expectStatus() armed.
      * @param int $orderId Order the attempt belongs to.
@@ -874,6 +924,65 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
     }
 
     /**
+     * Settle a verified attempt exactly once, and answer what the write did.
+     *
+     * The write settleAttempt() makes, answered as a verdict: written, raced (the other transport won: agree with it),
+     * refused (a rule refused it: repeating the settle is useless; $code says which), lock_not_taken (the settle waits
+     * for the provider's next delivery or the buyer's return; the row stays pending and is settled once then), or
+     * write_failed. Its line in this plugin's log: CRITICAL for refused and write_failed (the money moved and the books
+     * did not: reconcile), WARNING for lock_not_taken, none for written and raced. The gateway answers its provider
+     * with the verdict's providerStatus(): 200 when the word is in the books (written or raced), 503 otherwise, so the
+     * provider sends it again.
+     *
+     * Usage:
+     *   $verdict = $this->settleAttemptVerdict($write, (int) $order->id, $txId);
+     *   return $verdict->providerStatus();
+     *
+     * @api ANSWERS: a PaymentWriteVerdict for the settle (written, raced, refused, lock_not_taken or write_failed).
+     *
+     * @param PaymentLedger $write Update builder with ->expectStatus() armed.
+     * @param int $orderId Order the attempt belongs to.
+     * @param string $reference Gateway transaction id or order reference, for the log line.
+     *
+     * @return PaymentWriteVerdict What the write did.
+     *
+     * @since  3.0.0
+     */
+    protected function settleAttemptVerdict(PaymentLedger $write, int $orderId, string $reference = ''): PaymentWriteVerdict
+    {
+        $verdict = $write->saveWithVerdict();
+        $shown = $reference !== '' ? $reference : '(no reference)';
+
+        if ($verdict->kind === self::VERDICT_REFUSED || $verdict->kind === self::VERDICT_WRITE_FAILED) {
+            Log::add(
+                sprintf(
+                    '%s: verified transaction %s on order #%d was rejected by the ledger (%s%s): the money moved and the books did not. Reconcile manually.',
+                    ucfirst((string) $this->_name),
+                    $shown,
+                    $orderId,
+                    $verdict->kind,
+                    $verdict->code !== '' ? ', ' . $verdict->code : '',
+                ),
+                Log::CRITICAL,
+                $this->logCategory(),
+            );
+        } elseif ($verdict->kind === self::VERDICT_LOCK_NOT_TAKEN) {
+            Log::add(
+                sprintf(
+                    '%s: verified transaction %s on order #%d waits: another operation held the order; the provider\'s next delivery or the buyer\'s return settles it once.',
+                    ucfirst((string) $this->_name),
+                    $shown,
+                    $orderId,
+                ),
+                Log::WARNING,
+                $this->logCategory(),
+            );
+        }
+
+        return $verdict;
+    }
+
+    /**
      * Close a gateway attempt nobody is going to pay: the buyer walked
      * away, or came back and started a new one.
      *
@@ -893,13 +1002,14 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * deciding reports WRITE_RACED and is left as the winner left it; treat
      * anything but WRITE_OK as "the ledger no longer says what I assumed",
      * and reload rather than hand the buyer to the gateway. Only this
-     * gateway's own attempts: another gateway's row is refused, WRITE_FAILED
-     * (2.2.0).
+     * gateway's own attempts: another gateway's row is refused, WRITE_FAILED.
      *
      * Usage:
      *   if ($this->supersedeAttempt((int) $payment->id, 'New gateway visit') !== self::WRITE_OK) {
      *       throw new RuntimeException(Text::_('..._ERROR_NO_PENDING_PAYMENT'));
      *   }
+     *
+     * @api ANSWERS: WRITE_OK, WRITE_RACED or WRITE_FAILED; this plugin's own attempts only.
      *
      * @param int $paymentId Pending attempt row PK.
      * @param string $reason Why it was abandoned, stamped into the row's note.
@@ -911,6 +1021,32 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
     protected function supersedeAttempt(int $paymentId, string $reason = ''): int
     {
         return PaymentLedger::supersedeAttempt($paymentId, $reason, writer: (string) $this->_name);
+    }
+
+    /**
+     * Close a gateway attempt nobody is going to pay, and answer what the write did: the write
+     * supersedeAttempt() makes, as a verdict. Written when this call closed it; raced when it was no longer pending;
+     * refused with REFUSAL_ROW_MISSING (the row or its order is gone) or REFUSAL_NOT_WRITER (another gateway's row: a
+     * gateway never closes another gateway's attempt); lock_not_taken; write_failed.
+     *
+     * Usage (step zero of opening an attempt: the plugin's own open attempt first):
+     *   $open = $this->latestPendingPayment((int) $order->id);
+     *   if ($open !== null && !$reusable) {
+     *       $closed = $this->supersedeAttemptVerdict((int) $open->id, 'New gateway visit');
+     *   }
+     *
+     * @api ANSWERS: a PaymentWriteVerdict for the close; another gateway's row is refused (REFUSAL_NOT_WRITER).
+     *
+     * @param int $paymentId Pending attempt row PK.
+     * @param string $reason Why it was abandoned, stamped into the row's note.
+     *
+     * @return PaymentWriteVerdict What the write did.
+     *
+     * @since  3.0.0
+     */
+    protected function supersedeAttemptVerdict(int $paymentId, string $reason = ''): PaymentWriteVerdict
+    {
+        return PaymentLedger::supersedeAttemptVerdict($paymentId, $reason, writer: (string) $this->_name);
     }
 
     /**
@@ -939,7 +1075,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * A REFUND YOUR PLUGIN STARTS never comes here: reserveRefund() FIRST (it
      * decides and reserves under the order's lock), then the provider with the
      * reservation's key and no lock held, then settleRefund(), holdRefund() or
-     * releaseRefund() (since 2.1.0). This verb with 'gateway_moved' => true
+     * releaseRefund(). This verb with 'gateway_moved' => true
      * books money a provider moved that no reservation covers (a refund made
      * in the provider's portal, found by a check or a notification): the money
      * has already left, so when the books refuse the audit row the ledger
@@ -952,7 +1088,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * plugin's: sent inside one, it is answered OUTCOME_FAILED and nothing is
      * written. The core's reads there would be your transaction's snapshot,
      * taken before the order's lock, and a delivery committed meanwhile could
-     * be booked a second time (since 2.1.1). Any transaction open on the
+     * be booked a second time. Any transaction open on the
      * connection counts, one held by the caller of your hook included: send
      * the word once that transaction has committed.
      *
@@ -968,6 +1104,9 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      *       $event->setError(Text::sprintf('..._ERROR_REFUND', $result['reason']));
      *   }
      *
+     * @api ANSWERS: an array whose 'outcome' is one of the OUTCOME_ constants of this class, with the refund's id and a
+     *      reason.
+     *
      * @param int $paymentId Original payment row PK.
      * @param ?Money $amount Amount to return; null = the refundable
      *                       remainder. A zero or negative Money is REFUSED
@@ -980,9 +1119,9 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      *                       'plugin' is set to this plugin: a start on
      *                       another plugin's payment is refused
      *                       (OUTCOME_REFUSED); money moved on it is kept for
-     *                       staff (OUTCOME_UNRECONCILED) (since 2.1.0).
+     *                       staff (OUTCOME_UNRECONCILED).
      *
-     * @return array ['outcome' => self::OUTCOME_*, 'refund_id' => int, 'reason' => string]
+     * @return array ['outcome' => self::OUTCOME_*, 'refund_id' => int, 'amount' => the amount refunded, 'reason' => string]
      *
      * @since  2.0.0
      */
@@ -1015,6 +1154,9 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      *   $r = $this->reserveRefund((int) $payment->id, $typedOrNull, ['mark' => $postedMark, 'reason' => $why]);
      *   if ($r['outcome'] !== self::OUTCOME_RESERVED) { ...refuse with $r['reason'], send nothing... }
      *   $answer = <provider refund of $r['amount'], idempotency key $r['key']>;
+     *
+     * @api ANSWERS: an array whose 'outcome' is one of the OUTCOME_ constants of this class, with the reservation and
+     *      its key.
      *
      * @param int $paymentId The completed payment to refund.
      * @param Money|null $amount In the order's currency; null = the form's maximum: what may start on
@@ -1067,6 +1209,9 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * kept for staff (OUTCOME_UNRECONCILED). Sent outside any transaction of
      * yours (inside one: OUTCOME_FAILED, nothing written; see refundPayment()).
      *
+     * @api ANSWERS: an array whose 'outcome' is one of the OUTCOME_ constants of this class, with the refund's id and a
+     *      reason.
+     *
      * @param int $reservationId The reservation (or a pending refund row split off it).
      * @param Money $amount The provider's figure, in the order's currency.
      * @param string|null $providerRefundId The provider's refund id as given; null when it gives none.
@@ -1089,6 +1234,9 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * (beyond the ceiling it is kept and every start is refused). Sent outside
      * any transaction of yours, as settleRefund() is.
      *
+     * @api ANSWERS: an array whose 'outcome' is one of the OUTCOME_ constants of this class, with the refund's id and a
+     *      reason.
+     *
      * @param int $reservationId The reservation.
      * @param string|null $providerRefundId The provider's refund id as given; null when it gives none.
      * @param Money|null $amount The provider's figure; null = the whole reservation.
@@ -1110,6 +1258,9 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * ({@see PaymentLedger::releaseRefund()}). Never for an unknown outcome.
      * Sent outside any transaction of yours, as settleRefund() is.
      *
+     * @api ANSWERS: an array whose 'outcome' is one of the OUTCOME_ constants of this class, with the refund's id and a
+     *      reason.
+     *
      * @param int $reservationId The reservation.
      * @param string $reason Why, plain text.
      * @param array $options 'status' (self::STATUS_FAILED or self::STATUS_CANCELLED),
@@ -1126,7 +1277,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
 
     /**
      * One attempt of a reserved refund failed at the provider and the request stands: keep the reservation for the
-     * retry ({@see PaymentLedger::failRefundAttempt()}, since 2.2.1).
+     * retry ({@see PaymentLedger::failRefundAttempt()}).
      *
      * For your provider's definite failure of the refund it held under $providerRefundId, when you will try again for
      * the same request. The reservation keeps its amount and is given a new key; send the retry with the answer's
@@ -1139,6 +1290,9 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * Usage:
      *   $r = $this->failRefundAttempt($reservationId, $failedRefundId, $why);
      *   if ($r['outcome'] === self::OUTCOME_RESERVED) { ...retry: $r['amount'], idempotency key $r['key']... }
+     *
+     * @api ANSWERS: an array whose 'outcome' is one of the OUTCOME_ constants of this class, with the reservation's new
+     *      key.
      *
      * @param int $reservationId The reservation.
      * @param string $providerRefundId The provider's id of the refund that failed, exactly as given.
@@ -1159,6 +1313,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * One reservation as the books hold it, with its key while the provider has
      * not named the refund ({@see PaymentLedger::refundReservation()}). Read only.
      *
+     * @api READ ONLY: the reservation, or null.
+     *
      * @param int $reservationId The reservation.
      *
      * @return array{reservation: int, payment: int, order: int, amount: Money, status: string, key: ?string, providerRefundId: ?string}|null
@@ -1175,6 +1331,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * reports, or null ({@see PaymentLedger::reportOutcome()}). Read only, and it
      * never asks this plugin, so unbookedProviderRefunds() may call it.
      *
+     * @api READ ONLY: the outcome core keeps for one of this plugin's refund reports, or null; never asks the plugin.
+     *
      * @param int $paymentId The payment.
      * @param string $reportId The report's reference.
      *
@@ -1188,20 +1346,101 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
     }
 
     /**
-     * Record that a booked refund, or a chargeback, did not stand at the provider.
+     * The refunds this plugin's provider reports for one of its payments that the books do not hold, as the core
+     * reads them ({@see PaymentLedger::unbookedProviderRefundsOfPayment()}): from the reports this plugin gives in
+     * unbookedProviderRefunds(), those already booked under their provider id and those whose outcome the core keeps
+     * are left out; 'reserved' lists the pending ones whose exact amount reserves the refundable pool, 'refunds' the
+     * ones that hold the refund block, and 'unread' says, for staff, that the core could not read the answer (a
+     * malformed entry, an answer that threw), or is null; what was wrong with it is in the payments log.
      *
-     * A fact the provider has already stated; no gateway is called. The refund
-     * or chargeback row is never edited: a new 'reversal' row names it. A
-     * reversed refund that leaves its payment holding money again puts the
-     * payment back to completed as bookkeeping only: no status_on_completed,
-     * no order move, no email. A won dispute is this call on the chargeback row.
+     * Not this plugin's own report: that is unbookedProviderRefunds(), which the core asks to build this answer, so
+     * this is never called from it. A call from it is refused with a LogicException; the core then reads the payment as
+     * unread, and the refund block holds until the plugin is fixed.
+     *
+     * @api READ ONLY: writes nothing, takes no lock and never calls the provider; asks this plugin's
+     *      unbookedProviderRefunds() once; a payment that is not this plugin's, or not a payment, answers the empty shape.
+     *
+     * @param int $paymentId The payment.
+     *
+     * @return array{refunds: list<array{reportId: string, id: ?string, amount: ?Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string, words?: list<array{kind: string, id: string, amount: string, currency: string, at: string}>}>, reserved: list<array{reportId: string, id: ?string, amount: Money, providerAmount: string, providerCurrency: string, reportedOn: string, status: string}>, unread: string|null}
+     *
+     * @throws LogicException When called from this plugin's own unbookedProviderRefunds().
+     *
+     * @since  3.0.0
+     */
+    final protected function unbookedProviderRefundsOfPayment(int $paymentId): array
+    {
+        // Another gateway's row is never read through this plugin, as for every scoped reader of the set: one row of this
+        // plugin's element (the row's own payment_method_type, which keeps answering after the method row is deleted)
+        // and of type payment, by its id, read raw: nothing is hydrated, so an order without a currency answers as
+        // the ledger's reader answers it (unread), never with an exception of its own.
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $owned = $paymentId > 0 && (int) $db->setQuery(
+            $db->getQuery(true)
+                ->select('1')
+                ->from($db->quoteName('#__alfa_order_payments'))
+                ->where($db->quoteName('id') . ' = ' . $paymentId)
+                ->where($db->quoteName('payment_method_type') . ' = ' . $db->quote($this->_name))
+                ->where($db->quoteName('payment_type') . ' = ' . $db->quote(PaymentLedger::TYPE_PAYMENT)),
+        )->loadResult() === 1;
+
+        if (!$owned) {
+            return ['refunds' => [], 'reserved' => [], 'unread' => null];
+        }
+
+        return PaymentLedger::unbookedProviderRefundsOfPayment(paymentId: $paymentId);
+    }
+
+    /**
+     * Record that a capture your provider accepted did not stand: the money did not arrive after all (a card scheme
+     * rejected the capture later). Your completed payment moves to failed, the order is owed its amount again, and
+     * staff are told on the order; nothing is refunded and nothing is sent to the customer. Bookkeeping: the method's
+     * status map does not run, so the order's status, its e-mails and its download access stay as they are; staff
+     * decide what follows.
+     *
+     * Answer your provider 200 on VERDICT_WRITTEN and on VERDICT_RACED (no longer completed: the same report again);
+     * VERDICT_REFUSED with REFUSAL_HISTORY_LOCKED means a refund or a chargeback names the payment: keep your staff
+     * record, the order is settled by hand; VERDICT_LOCK_NOT_TAKEN and VERDICT_WRITE_FAILED: 503, so the provider
+     * delivers again.
+     *
+     * Usage:
+     *   $verdict = $this->failCapture($paymentId, 'The card scheme rejected the capture (code 905).');
+     *
+     * @api ANSWERS: a PaymentWriteVerdict; this plugin's own completed payments only.
+     *
+     * @param int $paymentId Your completed payment whose capture did not stand.
+     * @param string $reason What your provider reported, operator-safe (no secrets).
+     *
+     * @return PaymentWriteVerdict What the write did.
+     *
+     * @throws Throwable A failure that ended a database transaction you hold open.
+     *
+     * @since  3.0.0
+     */
+    final protected function failCapture(int $paymentId, string $reason): PaymentWriteVerdict
+    {
+        return PaymentLedger::failCapture(paymentId: $paymentId, reason: $reason, writer: (string) $this->_name);
+    }
+
+    /**
+     * Record that a refund of this gateway did not stand at the provider (it failed or came back).
+     *
+     * A fact the provider has already stated; no gateway is called. The
+     * refund row is never edited: a new 'reversal' row names it. A reversed
+     * refund that leaves its payment holding money again puts the payment
+     * back to completed as bookkeeping only: no status_on_completed, no order
+     * move, no email. A chargeback is not reversed here: it follows its
+     * dispute, so a won case is told to core with dispute(), which books the
+     * return of the money; a chargeback row given here is refused.
      *
      * Answer the provider 200 on OUTCOME_RECORDED, OUTCOME_DUPLICATE and
      * OUTCOME_NOTHING_LEFT; 200 and report on OUTCOME_REFUSED; 503 on
      * OUTCOME_FAILED so the provider redelivers. Never throws. Only this
-     * gateway's own rows: another gateway's row is refused (2.2.0).
+     * gateway's own rows: another gateway's row is refused.
      *
-     * @param int $rowId The refund or chargeback row.
+     * @api ANSWERS: ['outcome', 'row_id', 'reason', 'amount', 'reopened']; never throws; this plugin's own refunds only.
+     *
+     * @param int $rowId The refund row.
      * @param Money|null $amount What did not stand; null means all not yet reversed.
      * @param array $options 'transaction_id' (required), 'reason',
      *                       'gateway_response', 'processed_at' (UTC Y-m-d H:i:s).
@@ -1216,23 +1455,42 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
     }
 
     /**
-     * Record money the customer's bank took back from a completed payment of this gateway.
+     * The dispute of one of this gateway's payments under the provider's dispute id: found, or started. A gateway's one
+     * way to tell core a dispute's state; core keeps the case, books the money at the bank's decision and answers what
+     * to tell the provider.
      *
-     * Never capped, never flips the payment, never moves the order. Outcomes
-     * and options as recordReversal(); another gateway's payment is refused
-     * (2.2.0).
+     *     $verdict = $this->dispute(paymentId: (int) $payment->id, reference: 'du_1QxYz')
+     *         ->open()
+     *         ->amount(amount: '49.90', currency: 'EUR')
+     *         ->reason(code: DisputeLedger::REASON_NOT_RECEIVED, text: 'product_not_received')
+     *         ->evidenceDueBy(utc: $evidenceDueUtc)
+     *         ->fee(amount: '15.00', currency: 'EUR')
+     *         ->providerLink(url: 'https://provider.example/disputes/du_1QxYz')
+     *         ->gatewayResponse(json: $raw)
+     *         ->save();
      *
-     * @param int $paymentId The completed payment.
-     * @param Money $amount What the bank took back, in the order's currency.
-     * @param array $options As recordReversal().
+     *     return $verdict->providerStatus();
      *
-     * @return array ['outcome', 'row_id', 'reason', 'amount', 'reopened']
+     * The states: inquiry(), open(), evidenceSent(), won(), lost(), closed(DisputeLedger::CLOSED_INQUIRY_ENDED). The
+     * money: an opened dispute or a hold at the provider books nothing and the payment stays paid; lost() books the
+     * disputed amount as a chargeback; won() books nothing (the return of a chargeback when an earlier loss turns into
+     * a win); a case opened again keeps its last decision until the bank decides again. A partial dispute states its
+     * own amount. The same word again writes nothing new; a word older than the one applied (asOf()) answers stale; a
+     * refused word is kept for staff by core. The gateway never books a chargeback or a reversal of one itself, never
+     * converts a currency and never writes a staff record for a dispute; it calls with nothing of its own held (the
+     * save takes the order's row lock in its own transaction).
      *
-     * @since  2.0.0
+     * @api CONTRACT: the one way a gateway writes a dispute; save() answers a DisputeVerdict, providerStatus() the HTTP
+     *      status for the provider.
+     *
+     * @param int $paymentId One of this gateway's payment rows (completed or refunded).
+     * @param string $reference The provider's dispute id: one per case, the same across its rounds; required.
+     *
+     * @since  3.0.0
      */
-    protected function recordChargeback(int $paymentId, Money $amount, array $options = []): array
+    protected function dispute(int $paymentId, string $reference): DisputeLedger
     {
-        return PaymentLedger::recordChargeback(paymentId: $paymentId, amount: $amount, options: ['plugin' => $this->_name] + $options);
+        return DisputeLedger::for(paymentId: $paymentId, reference: $reference, writer: DisputeWriter::gateway(element: $this->_name));
     }
 
     /**
@@ -1240,6 +1498,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      *
      * A failed or cancelled row reserves nothing and is never returned. The
      * reference is compared whole and byte for byte.
+     *
+     * @api READ ONLY: the refund or chargeback row carrying the reference, matched byte for byte, or null.
      *
      * @param int $paymentId The payment.
      * @param string $type self::TYPE_REFUND or self::TYPE_CHARGEBACK.
@@ -1258,7 +1518,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * RECURRING CONTRACT: whether this gateway can charge a stored
      * credential off-session (merchant-initiated transactions).
      *
-     * Gateways that return true implement two boot-and-call handlers:
+     * Gateways that return true implement these handlers, each the public
+     * method of the event's name, called on this gateway alone:
      *
      *   onPaymentStoreReference(StoreReferenceEvent $event): void
      *     After a successful customer-present payment: extract whatever the
@@ -1270,58 +1531,100 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      *     A GENERIC payment attempt: charge getAmount()/getCurrencyCode()
      *     against getReference() with no customer present, then answer
      *     exactly once. The gateway never knows WHY it is charging (renewal,
-     *     re-charge, ...); the caller writes the payment row and the method's
-     *     status_on_<phase> automation map drives the order.
+     *     re-charge, ...). The attempt's payment row is the gateway's, booked
+     *     before the provider is called, as for a checkout payment; the
+     *     caller books nothing and reads the row the answer names.
      *
-     *     setSuccess($transactionId)
+     *     1. An earlier attempt of this order still unresolved (your own
+     *        pending row of the order under another reference,
+     *        latestPendingPayment(), or one your provider still holds): book
+     *        nothing, send nothing, answer
+     *        setNotSent($why, ChargeReferenceEvent::NOT_SENT_EARLIER_UNRESOLVED).
+     *     2. Book the attempt's row:
+     *          $verdict = $this->chargeAttempt($event)->saveWithVerdict();
+     *        a pending payment of your gateway for getAmount(), its reference
+     *        renewalReference() of the order, the credential and the attempt's
+     *        number. The same attempt sent again answers the same row and
+     *        writes nothing new. Only VERDICT_WRITTEN goes on to the provider.
+     *        VERDICT_LOCK_NOT_TAKEN and VERDICT_WRITE_FAILED: setNotSent()
+     *        with NOT_SENT_RETRY. VERDICT_REFUSED with REFUSAL_OPEN_ATTEMPT:
+     *        setNotSent() with NOT_SENT_EARLIER_UNRESOLVED. Any other refusal
+     *        (REFUSAL_OVER_TOTAL: the order is covered; REFUSAL_REFERENCE_TAKEN:
+     *        this attempt's row is already closed, so this number is spent):
+     *        setFailure() with DECLINE_CONFIGURATION.
+     *     3. Call the provider with the row's reference as the merchant
+     *        reference and the idempotency key. A provider that cannot take it
+     *        as it is may be sent a form derived from it alone; your webhook
+     *        and Reconcile still find the row by the row's own reference, or
+     *        by the provider's id once you write it on the row.
+     *     4. Settle your row as any attempt (settleAttemptVerdict(); the
+     *        method's status_on_<phase> map runs when it completes), then
+     *        answer, naming it:
+     *
+     *     setSuccess($transactionId, $verdict->rowId)
      *       The provider confirmed THIS charge as taken, for exactly the
-     *       amount and currency asked. Pass the provider's id of the new
-     *       charge, exactly as it gave it. The caller books it as completed;
-     *       an id it cannot book exactly as sent (see setPending) is not
-     *       booked, and the caller asks an operator to review at once.
+     *       amount and currency asked, and your row is settled completed with
+     *       the provider's id of the charge, exactly as it gave it.
      *
-     *     setFailure($error)
+     *     setPending($reference, $reason, $verdict->rowId)
+     *       The provider may have taken money: your row stays pending, the
+     *       caller never charges that attempt again, and your webhook or
+     *       Reconcile settles it (settleAttempt() with
+     *       ->expectStatus(self::STATUS_PENDING) and ->completed() when the
+     *       provider confirms, ->failed() when it definitively refuses). Use it
+     *       whenever the request may have reached the provider and you hold no
+     *       definite answer: a timeout or dropped connection after sending,
+     *       HTTP 0 or 5xx, an unreadable body, a status the provider itself
+     *       calls pending or processing, or a "success" whose amount, currency
+     *       or identity does not match what was asked. $reference is what your
+     *       webhook and Reconcile find the row by through
+     *       gatewayPaymentByReference(): the provider's id of this charge when
+     *       it gave one (write it on the row), else the row's reference.
+     *
+     *     setFailure($error, $decline)
      *       No money moved, and you know it: the provider answered with a
-     *       definite refusal (declined, expired or revoked token, insufficient
-     *       funds), or you refused to send the request (bad reference, wrong
-     *       currency or scale, missing credentials). The caller books nothing
-     *       and bills the cycle again: dunning retries it, and the renewal
-     *       order stays owed. Once you have answered success or pending, a
-     *       later setFailure() is ignored.
+     *       definite refusal, or you refused to send the request. Close your
+     *       row failed first. The attempt is spent; the kind says when the
+     *       caller may try a new one: DECLINE_NOW (declined for now: funds, a
+     *       generic decline; the default), DECLINE_FINAL (declined for good:
+     *       stolen, closed account, revoked mandate, expired card),
+     *       DECLINE_AUTHENTICATE (the customer must confirm the payment),
+     *       DECLINE_NEW_CREDENTIAL (the customer must give a new credential),
+     *       DECLINE_CONFIGURATION (the method's settings, the currency or scale,
+     *       a credential of the other credential set, the order's books: staff
+     *       must act). Once you have answered success or pending, a later
+     *       failure is ignored.
      *
-     *     setPending($reference, $reason)
-     *       The provider may have taken money; do not charge again; the
-     *       webhook or Reconcile settles it. Use it whenever the request may
-     *       have reached the provider and you hold no definite answer: a
-     *       timeout or dropped connection after sending, HTTP 0 or 5xx, an
-     *       unreadable body, a status the provider itself calls pending or
-     *       processing, or a "success" whose amount, currency or identity does
-     *       not match what was asked. $reference is what your webhook and
-     *       Reconcile will find the row by through gatewayPaymentByReference():
-     *       the provider's id of this charge when it gave one, else the
-     *       merchant reference you sent with the request, exactly as sent,
-     *       never trimmed or cut. The caller books a PENDING payment row of
-     *       your gateway with that transaction_id and the charged amount, and
-     *       never charges that cycle again. A reference that is empty,
-     *       carries a control character, is not UTF-8, or is longer than the
-     *       ledger's transaction_id column holds cannot be booked exactly as
-     *       sent, so the caller books no row and asks an operator to review
-     *       at once.
-     *       Settle the row with the same finaliser as any other pending
-     *       attempt: settleAttempt() with ->expectStatus(self::STATUS_PENDING) and
-     *       ->completed() when the provider confirms, ->failed() when it
-     *       definitively refuses.
+     *     setNotSent($reason, $why)
+     *       Nothing reached the provider for this attempt and no money moved.
+     *       NOT_SENT_RETRY (the default): leave your row pending as it is; the
+     *       caller sends the same attempt again, with the same number, and
+     *       finds it. NOT_SENT_EARLIER_UNRESOLVED: an earlier attempt of the
+     *       order is unresolved; book nothing.
      *
      *     Never throw and never return without answering: the caller treats
-     *     both as an unknown outcome with no row to settle, books nothing,
-     *     never charges again and asks an operator to review.
+     *     both as an unknown outcome, never charges again and asks an operator
+     *     to review (or asks you first, below).
      *
-     * Gateways without token support keep the default false; such methods
-     * fall back to manual renewals (pay-link email) automatically.
+     *   onPaymentChargeQuery(ChargeQueryEvent $event): void (optional)
+     *     The caller asks, before it sends again an attempt whose outcome it
+     *     does not know, what your provider holds for it: find it by what you
+     *     keyed the request on (the order, the credential, the attempt and the
+     *     amount) and answer setSuccess($transactionId), setPending($reference,
+     *     $reason), setFailure($error, $decline), or setNotSent($reason) when
+     *     the provider has no record of it. Read only: charge nothing, write
+     *     nothing. A gateway without the method cannot be asked; the caller
+     *     leaves the attempt to staff.
+     *
+     * Gateways without token support keep the default false: a renewal on
+     * such a method is never charged by the gateway; its order stays owed, for
+     * the customer to pay and staff to collect.
      *
      * This states only what the gateway can do. Whether a method actually
-     * renews on its own is renewalsAllowed(): this AND the method's own
-     * setting (methodAllowsRenewals()).
+     * renews on its own is renewalsAllowed(): this, the method published, and
+     * the method's own setting (methodAllowsRenewals()).
+     *
+     * @api HOOK: whether this gateway can charge a stored credential off-session; false by default.
      *
      * @since  2.0.0
      */
@@ -1348,9 +1651,35 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * request state, and books nothing at a provider merely by being invoked.
      *
      *
+     * @api HOOK: whether staff may place an order with this method; false by default.
+     *
      * @since  2.0.0
      */
     public function supportsOperatorPlacement(): bool
+    {
+        return false;
+    }
+
+    /**
+     * May an order of this gateway that still owes money be paid again: does its process view open a new attempt?
+     *
+     * Pay now (the order's confirmation page, the customer's order e-mail, the payment link staff send from the order
+     * screen) brings the buyer back to onOrderProcessView for an order that may already hold an earlier attempt of
+     * yours: abandoned, declined or expired. Return true only when your process view then opens a new attempt for what
+     * is owed (amountToCollect()): the earlier one made unpayable at your provider and closed with
+     * supersedeAttemptVerdict(), or placement's reference-less row claimed; the new pending row written first; a new
+     * payment page made for exactly that row. A process view that only sends the buyer back to a page made at
+     * placement does not qualify: once that page has expired or its attempt is closed, there is nothing to pay on.
+     *
+     * DEFAULT NO, and the default is the point: core cannot see inside a process view, so a gateway that does not
+     * answer offers no Pay now and no payment link. A method that takes no payment on the process page (an offline
+     * one) keeps the default.
+     *
+     * @api HOOK: whether the process view opens a new attempt for an existing order with money owed; false by default.
+     *
+     * @since  3.0.0
+     */
+    public function supportsPayAgain(): bool
     {
         return false;
     }
@@ -1370,12 +1699,17 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
 
     /**
      * Whether a renewal of this method may run without the customer: the
-     * gateway can do it at all (supportsRecurring()) and the method's saved
-     * settings allow it (methodAllowsRenewals()).
+     * gateway can do it at all (supportsRecurring()), the method is published
+     * (MethodState::of()), and the method's saved settings allow it
+     * (methodAllowsRenewals()).
      *
-     * The one answer the Subscriptions engine asks, both before it asks for a
-     * mandate and before it charges a stored one. A method of another gateway,
-     * or none, is false.
+     * The one answer a subscriptions extension's billing engine asks, both before
+     * it asks for a mandate and before it charges a stored one. A method of another gateway,
+     * or none, is false; so is an unpublished, archived or trashed method: no new renewal
+     * starts on it (settling an attempt already made stays the gateway's).
+     *
+     * @api READ ONLY: whether a renewal of the method may run without the customer; another gateway's method, a method
+     *      that is not published, or none, is false.
      *
      * @param int $methodId #__alfa_payments.id.
      *
@@ -1390,7 +1724,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
 
         $method = $this->loadPaymentMethod($methodId);
 
-        if ($method === null) {
+        if ($method === null || !MethodState::of(MethodState::PAYMENT, $methodId)->isPublished()) {
             return false;
         }
 
@@ -1405,6 +1739,9 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * applies its own conditions (a card gateway: not on instant payments). The default is
      * false, so a gateway that does not answer never renews automatically.
      *
+     * @api HOOK: whether the method's saved settings allow automatic renewals; false by default; read by
+     *      renewalsAllowed().
+     *
      * @param array $params The method's saved params.
      *
      *
@@ -1416,10 +1753,79 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
     }
 
     /**
+     * The reference of a renewal attempt's payment row: one value for the order, the stored credential and the
+     * attempt's number, the same every time they are the same, so the same attempt sent again finds its own row and a
+     * new attempt is a new row. The credential's keys are read in sorted order, so their order does not change it.
+     *
+     * The form: rn-<order id>-<16 hexadecimal digits of the credential's SHA-256>-a<attempt>, letters, digits and
+     * hyphens, at most 60 characters. The row is booked with it (chargeAttempt()), and it is what the provider is sent
+     * as the merchant reference and idempotency key.
+     *
+     * @api READ ONLY: a value computed from its arguments; reads and writes nothing.
+     *
+     * @param Order $order The order the attempt pays for.
+     * @param array $credential The stored credential, as ChargeReferenceEvent::getReference() gives it.
+     * @param int $attempt The attempt's number, from 1, as ChargeReferenceEvent::getAttempt() gives it.
+     *
+     * @return string The reference.
+     *
+     * @throws InvalidArgumentException An order without an id, an empty credential, or an attempt under 1.
+     *
+     * @since  3.0.0
+     */
+    final protected function renewalReference(Order $order, array $credential, int $attempt): string
+    {
+        if ($order->id() < 1 || $credential === [] || $attempt < 1) {
+            throw new InvalidArgumentException('renewalReference(): an order with an id, a stored credential and an attempt of at least 1 are required.');
+        }
+
+        $sorted = static function (array $value) use (&$sorted): array {
+            ksort($value, SORT_STRING);
+
+            return array_map(static fn (mixed $part): mixed => \is_array($part) ? $sorted($part) : $part, $value);
+        };
+        $digest = hash('sha256', json_encode($sorted($credential), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+
+        return 'rn-' . $order->id() . '-' . substr($digest, 0, 16) . '-a' . $attempt;
+    }
+
+    /**
+     * The builder of a renewal attempt's payment row, booked by the gateway before it calls the provider: a pending
+     * payment of this gateway for the charge's amount, its reference renewalReference() of the charge's order,
+     * credential and attempt. Finish it with ->saveWithVerdict() and go on to the provider only on VERDICT_WRITTEN; the
+     * same attempt sent again answers the same row and writes nothing (supportsRecurring() states the whole sequence).
+     *
+     * Usage:
+     *   $verdict = $this->chargeAttempt($event)->saveWithVerdict();
+     *   if ($verdict->kind !== self::VERDICT_WRITTEN) { ...answer not sent, or a failure, by the verdict... }
+     *
+     * @api ANSWERS: the ledger in builder mode with this plugin as the writer, its saveWithVerdict() the verdict.
+     *
+     * @param ChargeReferenceEvent $event The charge this gateway was handed.
+     *
+     * @return PaymentLedger The builder; finish with ->saveWithVerdict().
+     *
+     * @throws InvalidArgumentException When the charge's order, credential or attempt cannot make a reference.
+     *
+     * @since  3.0.0
+     */
+    final protected function chargeAttempt(ChargeReferenceEvent $event): PaymentLedger
+    {
+        $order = $event->getOrder();
+
+        return $this->payment($order)
+            ->pending()
+            ->amount($event->getAmount())
+            ->transactionId($this->renewalReference(order: $order, credential: $event->getReference(), attempt: $event->getAttempt()));
+    }
+
+    /**
      * The credential set an existing payment was made in, as its attempt
      * recorded it under PAYLOAD_ENVIRONMENT. Never guessed and never read from
      * the switch: a payment that recorded none answers null, and the gateway
      * then offers no follow-up action for it.
+     *
+     * @api READ ONLY: the environment the payment's attempt recorded, or null.
      *
      * @param object $payment The #__alfa_order_payments row, or its Payment reader.
      *
@@ -1472,7 +1878,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * Delete an order payment record.
      *
      * Only a payment recorded as this plugin's: another plugin's row, or one that records no plugin, is refused and
-     * nothing is deleted (2.2.0).
+     * nothing is deleted.
      *
      * @param int $id Payment row PK
      * @param int $orderId Order PK (for activity log)
@@ -1486,14 +1892,6 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
         return PaymentLedger::delete($id, $orderId, writer: (string) $this->_name);
     }
 
-    /**
-     * Load a single payment with method params attached.
-     *
-     *
-     * @return object|null Payment record with ->params, or null
-     *
-     * @since  1.0.0
-     */
     /**
      * THIS gateway's payment METHOD for an order: its settings, credentials
      * included, `$method->params` already decoded to an array.
@@ -1513,7 +1911,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      *
      *     $this->getPaymentMethod($orderId, (int) $payment->id_payment_method);
      *
-     * EXACT, NEVER A SIBLING (2.2.0): a method id asked is answered with that
+     * EXACT, NEVER A SIBLING: a method id asked is answered with that
      * method, while it is one of this plugin's, or with nothing; it never falls
      * back to the order's chosen method or to another of this plugin's methods,
      * which may hold other credentials. Asked by order alone, the answer is the
@@ -1525,6 +1923,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * plausible method, because every plausible method is a different set of
      * credentials. Foreign methods are never returned either: an order paid
      * through another gateway resolves to nothing here.
+     *
+     * @api READ ONLY: this plugin's method only, in any state, trashed included; never a fallback or a sibling method.
      *
      * @param int $orderId Order PK (0 when only a method id is asked).
      * @param int $methodId #__alfa_payments.id a payment row named, if any.
@@ -1580,10 +1980,9 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
             return null;
         }
 
-        // NO OTHER STEP. A method id that names nothing of this plugin's used to fall to the order's chosen method,
-        // and an order chosen elsewhere to the newest of this plugin's own rows: both could answer a sibling method,
-        // another set of credentials. Before 2.0 a further step took "the oldest published method of this type";
-        // method deletion is refused while orders or ledger rows reference a method (PaymentModel::delete).
+        // NO OTHER STEP. A method id that names nothing of this plugin's is not resolved to another of its methods (the
+        // order's chosen one, the newest or the oldest of its type): that could answer a sibling method, another set of
+        // credentials. Method deletion is refused while orders or ledger rows reference a method (PaymentModel::delete).
         return $this->loadPaymentMethod((int) $header->id_payment_method);
     }
 
@@ -1608,9 +2007,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
             return null;
         }
 
-        $this->paymentMethodModel ??= Factory::getApplication()->bootComponent('com_alfa')
-            ->getMVCFactory()
-            ->createModel('Payment', 'Administrator', ['ignore_request' => true]);
+        $this->paymentMethodModel ??= Models::create(PaymentModel::class, ['ignore_request' => true]);
 
         $method = $this->paymentMethodModel->getItem($methodId);
 
@@ -1634,6 +2031,9 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * Refund rows are excluded: an attempt is a 'payment'. A refund can carry
      * the same transaction_id as the payment it returns, so including them
      * makes "the newest row with this reference" ambiguous.
+     *
+     * @api READ ONLY: only rows this plugin wrote (any of its methods, deleted ones included), newest first; throws
+     *      OrderCurrencyException for an order that cannot be read.
      *
      * @param int $orderId Order PK.
      * @param int|array $methodId Narrow to one method or a SET of them (0 = any
@@ -1684,6 +2084,9 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * decision whether a link hint is worth anything; the controller knows
      * how the message arrived, not what it means.
      *
+     * @api READ ONLY: the order a browser-return link names when its payment token proves the browser may see it; never
+     *      proof that a payment was made.
+     *
      * @return Order|null The order, or NULL when the link proves nothing.
      *
      * @since  2.0.0
@@ -1724,7 +2127,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
     }
 
     /**
-     * Point the visitor's session at an order whose browser return this gateway has authenticated (2.2.1).
+     * Point the visitor's session at an order whose browser return this gateway has authenticated.
      *
      * The process page and the completed page's arrival show the session's order only when this session placed it
      * or a gateway said, through this method, that it authenticated a return for it. A browser return is a request
@@ -1747,6 +2150,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      *
      * Idempotent: the same order again changes nothing; another order replaces the session's order and its mark.
      * It reads no table. Outside a storefront request there is no visitor's session, and nothing is set.
+     *
+     * @api SESSION ONLY: points the visitor's session at the order and its mark; reads no table; idempotent.
      *
      * @param int $orderId The order the authenticated return is for.
      *
@@ -1775,7 +2180,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
             SessionOrder::authenticatedReturn($app, $orderId);
         } catch (Throwable $e) {
             AlfaLog::register();
-            Log::add('authenticatedReturnFor(' . $orderId . ') could not write the session (' . $e::class . ': ' . $e->getMessage() . '); the order pages will refuse it.', Log::ERROR, 'com_alfa.payments');
+            Log::add('authenticatedReturnFor(' . $orderId . ') could not write the session (' . $e::class . ': ' . ErrorText::of($e) . '); the order pages will refuse it.', Log::ERROR, 'com_alfa.payments');
         }
     }
 
@@ -1794,6 +2199,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * an order that also carries another gateway's pending row the naive
      * version handed back somebody else's payment. Rows arrive newest first,
      * so the first pending one genuinely is the latest.
+     *
+     * @api READ ONLY: this plugin's newest pending row of the order, or null.
      *
      * @param int $orderId Order PK.
      * @param int $methodId Narrow to one method (0 = any of this gateway's).
@@ -1833,6 +2240,9 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      *
      * A reference is matched whole and byte for byte:
      * letter case and trailing spaces are part of it.
+     *
+     * @api READ ONLY: this plugin's row carrying the reference, matched byte for byte, or null; throws
+     *      OrderCurrencyException for an order that cannot be read.
      *
      * @param string[] $references Reference and/or gateway transaction id ('' skipped).
      * @param int $orderId Order PK, or 0 when the payload names none.
@@ -1930,6 +2340,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * One payment row by its id, with its payment method's record attached ({@see PaymentLedger::get()}). Not scoped
      * to this plugin: the row may be another gateway's.
      *
+     * @api READ ONLY: one row by id, not scoped to this plugin (check the row's plugin before acting).
+     *
      * @param int $id The payment row's id.
      *
      * @return object|null The row, its amount as Money; NULL when the id names no row.
@@ -1956,9 +2368,12 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * {@see self::gatewayPayments()} or {@see self::gatewayPaymentByReference()},
      * which scope to this plugin.
      *
+     * @api READ ONLY: every payment row of the order, whatever the gateway: read to refuse or explain, never to pick a
+     *      row to write.
+     *
      * @param int $orderId Order PK.
      *
-     * @return array Raw rows with plain floats, newest first.
+     * @return array The rows, newest first, their amounts as the order's Money (PaymentLedger::hydrateAll()).
      *
      * @since  1.0.0
      */
@@ -1967,7 +2382,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
         return PaymentLedger::getByOrder($orderId);
     }
 
-    //  THE GATEWAY'S BOOKS (2.2.0)
+    //  THE GATEWAY'S BOOKS
     //
     //  What a gateway asks of the books beyond the builder and the intent
     //  verbs: the order's signed balance, how many of its own rows hold a
@@ -1993,6 +2408,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      *   $due = $this->orderBalance(orderId: (int) $order->id());
      *   if ($row->amount->greaterThan($due)) { ...refuse the capture... }
      *
+     * @api READ ONLY: the order's signed balance, never clamped.
+     *
      * @param int $orderId The order.
      *
      * @return Money Signed, in the order's currency and scale.
@@ -2012,6 +2429,71 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
     }
 
     /**
+     * What one of this plugin's payment rows may still collect when it is settled: the order's total less what the
+     * order holds against it with this row left out (its pending, authorized and completed payments of every gateway,
+     * less its chargebacks and the settled refunds of money still recorded), never below zero, in the order's currency
+     * and scale.
+     *
+     * Ask it before the provider captures or charges an authorized or pending row, and take no more than it answers:
+     * the row's settle checks the same rule under the order's lock and refuses what does not fit
+     * (REFUSAL_OPEN_ATTEMPT while another payment of the order is open, REFUSAL_OVER_TOTAL otherwise), after the
+     * provider has already taken the money. orderBalance() is not that check: it counts completed payments only, so a
+     * capture it allows can still be refused at the settle.
+     *
+     * Read without the lock, so never a guarantee: the settle decides. A row of another gateway, a row that is not a
+     * payment, and a payment no longer pending or authorized answer zero.
+     *
+     * Usage:
+     *   $room = $this->collectableNow(paymentId: $paymentId);
+     *   if ($capture->greaterThan($room)) { ...capture no more than $room, or offer no capture... }
+     *
+     * @api READ ONLY: what the row may still collect; zero for another gateway's row, a row that is not a payment, or
+     *      a payment no longer pending or authorized.
+     *
+     * @param int $paymentId One of this plugin's payment rows.
+     *
+     * @return Money In the order's currency and scale, never negative.
+     *
+     * @throws OrderCurrencyException When the row's order does not exist or names no currency.
+     *
+     * @since  3.0.0
+     */
+    final protected function collectableNow(int $paymentId): Money
+    {
+        return PaymentLedger::collectableNow(paymentId: $paymentId, gateway: (string) $this->_name);
+    }
+
+    /**
+     * Run ledger work with a bounded wait for the order's lock: inside $work, every write of the books on an order
+     * waits at most $seconds for the order another operation holds, then answers as for any lock it could not take (a
+     * verdict write VERDICT_LOCK_NOT_TAKEN, nothing written). Without it, a write waits the database server's own
+     * limit (50 seconds by default).
+     *
+     * For your provider's notification handler, which must answer within the provider's window: past the bound,
+     * answer "not accepted" (a 503) and let the provider deliver again; the next delivery writes once the order is
+     * free. A bound inside a bound keeps the shorter.
+     *
+     * Usage:
+     *   $verdict = $this->withLockWait(seconds: 8, work: fn () => $this->settleAttemptVerdict($write, $orderId, $txId));
+     *   if ($verdict->kind === self::VERDICT_LOCK_NOT_TAKEN) { ...answer 503: the provider delivers again... }
+     *
+     * @api ANSWERS: what $work returns; the books' writes inside it wait at most the bound for an order's lock.
+     *
+     * @param int $seconds The bound, 1 to 30 seconds.
+     * @param Closure $work The work, calls of this class's writes.
+     *
+     * @return mixed What $work returns.
+     *
+     * @throws InvalidArgumentException When the bound is outside 1 to 30; $work is not run.
+     *
+     * @since  3.0.0
+     */
+    final protected function withLockWait(int $seconds, Closure $work): mixed
+    {
+        return PaymentLedger::withLockWait(seconds: $seconds, work: $work);
+    }
+
+    /**
      * What the books still allow to be refunded on this order, ignoring what is reserved
      * ({@see PaymentLedger::bookedRefundable()}): the money ever collected less everything already returned, by
      * every route. A pure read: nothing is written or locked.
@@ -2022,6 +2504,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      *
      * Usage:
      *   $ceiling = $this->bookedRefundable(orderId: (int) $order->id());
+     *
+     * @api READ ONLY: what the books still allow to be refunded on the order.
      *
      * @param int $orderId The order, above zero.
      *
@@ -2046,6 +2530,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      *   foreach ($this->ownMethods() as $methodId => $method) {
      *       $key = (string) ($method->params['webhook_key'] ?? '');
      *   }
+     *
+     * @api READ ONLY: this plugin's methods only.
      *
      * @param bool $publishedOnly True: the published methods only; false: every method of this plugin, whatever its
      *                            state.
@@ -2093,6 +2579,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      *
      * Usage:
      *   if ($this->countReferenceHolders(reference: $txId, types: [self::TYPE_PAYMENT]) !== 1) { ...prove nothing... }
+     *
+     * @api READ ONLY: how many of this plugin's rows of the given types hold exactly the reference.
      *
      * @param string $reference The provider reference, whole.
      * @param string[] $types The row types to count, each one of self::TYPE_PAYMENT, self::TYPE_AUTHORIZATION,
@@ -2263,6 +2751,9 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * Usage:
      *   $bookedAs = $this->refundTypeFor(paymentId: $paymentId, amount: $refund) === self::REFUND_FULL ? 'refund' : 'refund_partial';
      *
+     * @api READ ONLY: whether a refund of the amount on one of this plugin's payments is full or partial, as the ledger
+     *      books it.
+     *
      * @param int $paymentId One of this gateway's payment rows.
      * @param Money|null $amount The refund, positive, in the order's currency; null means what is left to refund on it.
      *
@@ -2311,6 +2802,9 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      * spaces and letter case kept, so a gateway claims with the very value
      * it later looks the attempt up by.
      *
+     * @api ANSWERS: true when this call claimed the attempt, false when it is not, or no longer, this plugin's pending
+     *      attempt without a reference; throws when the order cannot be locked.
+     *
      * @param int $paymentId The pending attempt.
      * @param string $reference The provider reference, not blank, stored whole.
      *
@@ -2333,10 +2827,40 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
         return PaymentLedger::claimReference(id: $paymentId, gateway: (string) $this->_name, reference: $reference);
     }
 
+    /**
+     * Claim one of this gateway's pending attempts for a provider reference, and answer what the write did:
+     * the claim claimPendingAttempt() makes, as a verdict. Written when this call claimed it; raced when it is
+     * this gateway's but no longer a pending attempt without a reference (another visit or delivery owns it: agree with
+     * the winner); refused with REFUSAL_ROW_MISSING (the row or its order is gone) or REFUSAL_NOT_WRITER (another
+     * gateway's row, or not a payment or authorization); lock_not_taken where claimPendingAttempt() throws (the
+     * attempt stays claimable: try again); write_failed. A plugin never reads a refusal or a lock as "make a new row".
+     *
+     * @api ANSWERS: a PaymentWriteVerdict for the claim; another gateway's row is refused (REFUSAL_NOT_WRITER).
+     *
+     * @param int $paymentId The pending attempt.
+     * @param string $reference The provider reference, not blank, stored whole.
+     *
+     * @return PaymentWriteVerdict What the write did.
+     *
+     * @throws InvalidArgumentException A payment id under 1 or a blank reference.
+     *
+     * @since  3.0.0
+     */
+    protected function claimPendingAttemptVerdict(int $paymentId, string $reference): PaymentWriteVerdict
+    {
+        if ($paymentId <= 0 || trim($reference) === '') {
+            throw new InvalidArgumentException('claimPendingAttemptVerdict(): a payment id and a reference that is not blank are required.');
+        }
+
+        return PaymentLedger::claimReferenceVerdict(id: $paymentId, gateway: (string) $this->_name, reference: $reference);
+    }
+
     //  FRONTEND HOOKS (abstract: plugin MUST implement)
 
     /**
      * Order process view: redirect to gateway or show processing page.
+     *
+     * @api HOOK: called for the process page (redirect to the gateway or show progress).
      *
      * @param object $event OrderProcessViewEvent
      * @since  1.0.0
@@ -2345,6 +2869,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
 
     /**
      * Order complete view: show thank-you page.
+     *
+     * @api HOOK: called for the completion page.
      *
      * @param object $event OrderCompleteViewEvent
      * @since  1.0.0
@@ -2363,6 +2889,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      *       ->confirm('Mark as paid?');
      *
      * Default: no actions.
+     *
+     * @api HOOK: the order screen's action buttons; none by default.
      *
      * @param object $event GetPaymentActionsEvent
      * @since  1.0.0
@@ -2385,6 +2913,8 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
      *
      * Default: sets error "Unknown action".
      *
+     * @api HOOK: a click on one of this plugin's buttons; "Unknown action" by default.
+     *
      * @param object $event ExecutePaymentActionEvent
      * @since  1.0.0
      */
@@ -2396,9 +2926,15 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface, Tar
     /**
      * Veto hook fired before an order is deleted in the admin.
      *
-     * The default allows deletion. Override to block it (e.g. refuse to delete a
-     * captured payment) via $event->setResult(false), or to run gateway-side
-     * cleanup before the order and its related rows are removed.
+     * Core refuses an order with a payment that was completed or is authorized,
+     * a refund, a dispute, a document or a parcel that left before any
+     * plugin is asked (OrderEvidence). For the others the default allows the
+     * deletion. Override to block it with $event->setError(), whose reason staff
+     * read, or with $event->setResult(false), which gives none, or to run
+     * gateway-side cleanup before the order and its related rows are removed.
+     *
+     * @api HOOK: before an order is deleted in the admin; vetoes with $event->setError() or $event->setResult(false);
+     *      allows by default.
      *
      * @param object $event AdminOrderDeleteEvent
      *

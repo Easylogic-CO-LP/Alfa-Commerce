@@ -11,8 +11,8 @@
  * The builder's placement card: what will be placed, and the intent to place it.
  *
  * EVERYTHING COMMERCIAL WAS ALREADY DECIDED. The items, the customer, the two
- * addresses and the two methods belong to the live cart, chosen on the tabs
- * beside this one and settled by the engine. This card STATES them so an
+ * addresses and the two methods belong to the live cart, chosen in the sections
+ * above this one and settled by the engine. This card STATES them so an
  * operator can check what they are about to commit, and it offers as INPUT only
  * the two things that are genuinely placement intent: the status the order
  * should land in, and whether to spend the customer's credit.
@@ -36,11 +36,12 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
-use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
+use Alfa\Component\Alfa\Administrator\Helper\EmailAddress;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
 use Alfa\Component\Alfa\Site\Service\Cart\MethodRequirement;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Router\Route;
 
 $snapshot = $this->builderSnapshot;
@@ -93,7 +94,7 @@ if ($offers->paymentRequirement === MethodRequirement::Unavailable) {
 }
 
 // A plugin that adds charges or checks to this customer's cart and that Joomla does not load for this account: the
-// totals lack its part and placement refuses, so the button is disabled with the same sentence as its reason (UX-40).
+// totals lack its part and placement refuses, so the button is disabled with the same sentence as its reason.
 $notLoaded = array_map(
     static fn (string $plugin): string => Text::sprintf('COM_ALFA_PLUGIN_NOT_LOADED_FOR_OPERATOR', AlfaPluginHelper::get()->name(PluginId::of($plugin))),
     array_values((array) $snapshot->totals->contributionsNotLoaded),
@@ -114,7 +115,7 @@ $notLoaded = array_map(
                     <div class="text-muted"><?php echo Text::_('COM_ALFA_CART_CHECKOUT_GUEST'); ?></div>
                 <?php else : ?>
                     <div class="fw-semibold"><?php echo $this->escape($customer->name); ?></div>
-                    <div class="small text-muted"><?php echo $this->escape($customer->email); ?></div>
+                    <div class="small text-muted"><?php echo EmailAddress::markup((string) $customer->email); ?></div>
                 <?php endif; ?>
             </div>
 
@@ -176,43 +177,23 @@ $notLoaded = array_map(
             <?php // THE MERCHANT'S CHECKOUT FIELDS. Placement freezes the address
                   // from these buckets, and they arrive seeded from the rows the
                   // cart points at, which is what carries the operator's choice
-                  // into the order. Rendered through the one renderer, so a
-                  // merchant's own field appears without this template changing. ?>
-            <?php
-            $deliveryHtml = $this->checkoutForm !== null
-                ? FieldsHelper::renderFieldset($this->checkoutForm, 'user_details')
-                : '';
-            $billingHtml = $this->checkoutForm !== null
-                ? FieldsHelper::renderFieldset($this->checkoutForm, 'user_details_billing')
-                : '';
-            $invoiceDiffers = !$customer->sameAddress;
-            ?>
-
-            <?php if (trim($deliveryHtml) !== '') : ?>
-                <fieldset class="adminform">
-                    <legend><?php echo Text::_('COM_ALFA_FIELDSET_USER_DETAILS'); ?></legend>
-                    <?php echo $deliveryHtml; ?>
-                </fieldset>
-            <?php endif; ?>
-
-            <?php if (trim($billingHtml) !== '') : ?>
-                <?php // An UNTICKED toggle is a meaningful value: invoice to the
-                      // delivery address. The engine parks the hidden section's
-                      // inputs, so the billing bucket then arrives empty and
-                      // placement resolves the invoice to the delivery record. ?>
-                <div class="form-check mb-2" data-showon-name="invoice_differs">
-                    <input type="checkbox" class="form-check-input" id="alfa-checkout-invoice-differs"
-                           name="invoice_differs" value="1"<?php echo $invoiceDiffers ? ' checked' : ''; ?>>
-                    <label class="form-check-label" for="alfa-checkout-invoice-differs">
-                        <?php echo Text::_('COM_ALFA_CART_INVOICE_DIFFERS'); ?>
-                    </label>
-                </div>
-
-                <fieldset class="adminform" data-showon-scope<?php echo $invoiceDiffers ? '' : ' hidden'; ?>
-                          data-showon-rule='{"match":"all","rules":[{"operand":"invoice_differs.value","operator":"=","value":"1"}],"action":"show"}'>
-                    <legend><?php echo Text::_('COM_ALFA_FORM_BILLING_DETAILS'); ?></legend>
-                    <?php echo $billingHtml; ?>
-                </fieldset>
+                  // into the order. Printed by the layout the order screen prints
+                  // them with, so a merchant's own field appears without this
+                  // template changing. An unticked toggle invoices the delivery
+                  // record: the billing bucket then arrives empty and placement
+                  // resolves the invoice to it. ?>
+            <?php if ($this->checkoutForm !== null) : ?>
+                <?php echo LayoutHelper::render(
+                    'order.checkout_details',
+                    [
+                        'form'           => $this->checkoutForm,
+                        'invoiceDiffers' => !$customer->sameAddress,
+                        'toggleName'     => 'invoice_differs',
+                        'toggleId'       => 'checkout-invoice-differs',
+                    ],
+                    null,
+                    ['component' => 'com_alfa', 'client' => 1],
+                ); ?>
             <?php endif; ?>
 
             <hr>
@@ -225,10 +206,10 @@ $notLoaded = array_map(
                       // being acceptable between here and the commit is still
                       // policed there. ?>
                 <div class="col-md-5">
-                    <label class="form-label" for="alfa-checkout-status">
+                    <label class="form-label" for="checkout-status">
                         <?php echo Text::_('COM_ALFA_CART_BUILDER_PLACE_STATUS'); ?>
                     </label>
-                    <select class="form-select" name="order_status" id="alfa-checkout-status">
+                    <select class="form-select" name="order_status" id="checkout-status">
                         <?php foreach ($this->placementStatuses as $status) : ?>
                             <option value="<?php echo (int) $status->id; ?>"
                                     <?php echo (int) $status->is_initial === 1 ? 'selected' : ''; ?>>
@@ -243,8 +224,8 @@ $notLoaded = array_map(
                     <div class="col-md-4">
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" value="1"
-                                   name="use_credit" id="alfa-checkout-credit">
-                            <label class="form-check-label" for="alfa-checkout-credit">
+                                   name="use_credit" id="checkout-credit">
+                            <label class="form-check-label" for="checkout-credit">
                                 <?php echo Text::sprintf(
                                     'COM_ALFA_CART_CHECKOUT_USE_CREDIT',
                                     $this->escape((string) $customer->credit),
@@ -268,9 +249,9 @@ $notLoaded = array_map(
                             <p class="mb-2"><?php echo Text::_('COM_ALFA_CART_SHOPPER_CART_NOTICE'); ?></p>
                             <p class="fw-semibold"><?php echo Text::_('COM_ALFA_CART_PLACE_SHOPPER_CONFIRM'); ?></p>
                             <div class="form-check mb-0">
-                                <input type="checkbox" class="form-check-input" id="alfa-place-shopper-ack"
+                                <input type="checkbox" class="form-check-input" id="place-shopper-ack"
                                        name="place_shopper_ack" value="1" required>
-                                <label class="form-check-label" for="alfa-place-shopper-ack">
+                                <label class="form-check-label" for="place-shopper-ack">
                                     <?php echo Text::_('COM_ALFA_CART_PLACE_SHOPPER_ACK'); ?>
                                 </label>
                             </div>
@@ -279,13 +260,13 @@ $notLoaded = array_map(
                 <?php endif; ?>
 
                 <div class="col-md-3 text-end">
-                    <button type="submit" class="btn btn-lg <?php echo $this->isShopperCart ? 'btn-danger' : 'btn-primary'; ?>" data-alfa-place-once<?php
-                        echo $notLoaded === [] ? '' : ' disabled aria-describedby="alfa-place-not-loaded"'; ?>>
+                    <button type="submit" class="btn btn-lg <?php echo $this->isShopperCart ? 'btn-danger' : 'btn-primary'; ?>" data-place-once<?php
+                        echo $notLoaded === [] ? '' : ' disabled aria-describedby="place-not-loaded"'; ?>>
                         <span class="icon-checkbox" aria-hidden="true"></span>
                         <?php echo Text::_($this->isShopperCart ? 'COM_ALFA_CART_PLACE_SHOPPER_SUBMIT' : 'COM_ALFA_CART_CHECKOUT_PLACE'); ?>
                     </button>
                     <?php if ($notLoaded !== []) : ?>
-                        <div class="small text-danger text-start mt-2" id="alfa-place-not-loaded">
+                        <div class="small text-danger text-start mt-2" id="place-not-loaded">
                             <?php foreach ($notLoaded as $reason) : ?>
                                 <p class="mb-1"><?php echo $this->escape($reason); ?></p>
                             <?php endforeach; ?>
@@ -316,7 +297,7 @@ $notLoaded = array_map(
         }
 
         form.addEventListener('submit', function () {
-            var button = form.querySelector('[data-alfa-place-once]');
+            var button = form.querySelector('[data-place-once]');
 
             if (button) {
                 window.setTimeout(function () { button.disabled = true; }, 0);

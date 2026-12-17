@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Document;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Joomla\CMS\Language\Text;
 
 /**
@@ -81,16 +82,18 @@ final class CreditExclusionList
                 );
             }
 
+            $clauses = [$row];
+
             // One clause per shipping discount the charge still holds a share of.
             foreach ($entry['discount_shares'] as $share) {
-                $row .= '; ' . Text::sprintf(
+                $clauses[] = Text::sprintf(
                     'COM_ALFA_DOCUMENTS_CREDIT_NOT_CREDITED_SHARE',
                     $escape((string) $share['label']),
                     $money((float) $share['share']),
                 );
             }
 
-            $rows[] = $row;
+            $rows[] = StaffWords::items($clauses);
         }
 
         return $rows;

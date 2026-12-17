@@ -29,7 +29,7 @@ defined('_JEXEC') or die;
  *   ['value' => [21, 22]]                   // a multi-select: an array of ids
  *
  * The slice is keyed WITHOUT the field prefix; the bag namespaces it under the
- * field's machine name (so a rule addresses `size.value`, `configurator.ready`).
+ * field's number (so a rule addresses `7.value`, `14.ready`).
  *
  * @since  2.0.0
  */

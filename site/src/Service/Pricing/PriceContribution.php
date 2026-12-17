@@ -37,6 +37,11 @@ final class PriceContribution
      * @param string $target 'start' (apply on net) or 'final' (apply on gross).
      * @param int $sortOrder Fold order; lower folds first.
      * @param string $source Owning plugin element (the collector fills it when empty).
+     * @param bool $suppliesBase The plugin's contributions are the whole price of the product: a product with no
+     *                           price row that applies is priced from them. Without it, a product with no price row is
+     *                           not priced whatever its contributions add, as it is not priced whatever its options add.
+     * @param int $fieldId The product's field the line is of, filled by the collector: an order keeps the line with
+     *                     that field's choice. 0 for none.
      *
      * @since  2.0.0
      */
@@ -48,6 +53,32 @@ final class PriceContribution
         public readonly string $target = 'final',
         public readonly int $sortOrder = 0,
         public readonly string $source = '',
+        public readonly bool $suppliesBase = false,
+        public readonly int $fieldId = 0,
     ) {
+    }
+
+    /**
+     * The same contribution with its owning plugin and its field named, as the collector keeps it; everything else
+     * stays.
+     *
+     * @param string $source The owning plugin element.
+     * @param int $fieldId The product's field it is of.
+     *
+     * @since  3.0.0
+     */
+    public function withSource(string $source, int $fieldId = 0): self
+    {
+        return new self(
+            code:         $this->code,
+            label:        $this->label,
+            operation:    $this->operation,
+            amount:       $this->amount,
+            target:       $this->target,
+            sortOrder:    $this->sortOrder,
+            source:       $source,
+            suppliesBase: $this->suppliesBase,
+            fieldId:      $fieldId,
+        );
     }
 }

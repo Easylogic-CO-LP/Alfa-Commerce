@@ -42,9 +42,9 @@ final class MultilingualAliasConfig
     ];
 
     /**
-     * Main-table column(s) scoping alias uniqueness per table. A collision only
-     * counts when another row shares these values (e.g. the same parent_id).
-     * Tables absent here dedupe globally ([]).
+     * Main-table column(s) scoping alias uniqueness per table, one entry for every
+     * table of FIELDS. A collision only counts when another row shares these values
+     * (e.g. the same parent_id); a table with none ([]) dedupes globally.
      *
      * @var array<string, string[]>
      *
@@ -52,6 +52,8 @@ final class MultilingualAliasConfig
      */
     public const SCOPE = [
         '#__alfa_categories' => ['parent_id'],
+        '#__alfa_items' => [],
+        '#__alfa_manufacturers' => [],
         // Value aliases only need to be unique within their field (per language).
         '#__alfa_item_field_values' => ['item_field_id'],
     ];

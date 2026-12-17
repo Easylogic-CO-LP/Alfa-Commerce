@@ -11,10 +11,14 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Controller\Traits\AnswersListTasks;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\UnlocksRows;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
-use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Controller\AdminController;
 use Joomla\CMS\Router\Route;
 use Throwable;
@@ -26,6 +30,9 @@ use Throwable;
  */
 class FormfieldsController extends AdminController
 {
+    use AnswersListTasks;
+    use UnlocksRows;
+
     /**
      * Set where a field shows in ONE section, straight from the list.
      *
@@ -55,30 +62,12 @@ class FormfieldsController extends AdminController
         try {
             $model = $this->getModel();
             $applied = $model->setVisibility(id: $id, section: $section, level: $level);
-
-            // Names the FIELD: seven rows of chips look alike, and the click
-            // that changed one of them has to say which. The name is
-            // translatable (it lives only in the per-language tables, so the
-            // main row has none); the machine key stands in when a language
-            // has no name for it. The floor can raise what was asked for (a
-            // system row is never hidden from a section that needs it), so the
-            // level reported is the one now stored.
-            $field = $model->getItem($id);
-            $name = MultilingualHelper::getTranslatedValue(
-                id:                $id,
-                tableName:         '#__alfa_form_fields',
-                primaryColumnName: 'id_formfield',
-                field:             'name',
-            );
-
-            $this->setMessage(Text::sprintf(
-                'COM_ALFA_FORMFIELD_VISIBILITY_SET',
-                $name !== '' ? $name : $field->field_name,
-                Text::_('COM_ALFA_FORM_LBL_SHOW_' . strtoupper($section === 'shipping' ? 'delivery' : ($section === 'billing' ? 'invoice' : 'registration'))),
-                Text::_('COM_ALFA_FORM_FIELD_LEVEL_' . ['HIDDEN', 'OPTIONAL', 'REQUIRED'][$applied]),
-            ));
+            $this->setMessage($model->visibilitySentence(id: $id, section: $section, level: $applied));
+        } catch (RefusedException $e) {
+            $this->setMessage($e->refusal->markup(), 'error');
         } catch (Throwable $e) {
-            $this->setMessage($e->getMessage(), 'error');
+            Log::add('Form field #' . $id . ': its visibility could not be set: ' . $e::class . ': ' . ErrorText::of($e), Log::ERROR, 'com_alfa');
+            $this->setMessage(Text::_('COM_ALFA_FORMFIELD_VISIBILITY_FAILED'), 'error');
         }
 
         $this->setRedirect(Route::_('index.php?option=com_alfa&view=formfields' . $this->getRedirectToListAppend(), false));

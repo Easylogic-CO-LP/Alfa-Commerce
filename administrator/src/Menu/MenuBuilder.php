@@ -120,7 +120,7 @@ final class MenuBuilder
      */
     private function collect(): BuildMenuEvent
     {
-        // The component's own entries and headings enter with the event, before any plugin is asked (2.2.0): a plugin
+        // The component's own entries and headings enter with the event, before any plugin is asked: a plugin
         // may position the heading it owns but never move Sales below its own.
         $event = new BuildMenuEvent('onAlfaBuildMenu', ['coreItems' => $this->coreItems(), 'coreSections' => $this->coreSections()]);
 
@@ -166,7 +166,7 @@ final class MenuBuilder
      */
     public function panelLookups(Input $input, User $user, string $group, string $element, string $panel): array
     {
-        return $this->panelItem(input: $input, user: $user, group: $group, element: $element, panel: $panel)?->lookups ?? [];
+        return $this->panelItem(input: $input, user: $user, group: $group, element: $element, panel: $panel)->lookups ?? [];
     }
 
     /**
@@ -196,13 +196,6 @@ final class MenuBuilder
         return null;
     }
 
-    /**
-     * Parse the core entries from menu.xml into MenuItems.
-     *
-     * @return MenuItem[]
-     *
-     * @since  2.0.0
-     */
     /**
      * The headings menu.xml places, keyed by language key.
      *
@@ -237,6 +230,13 @@ final class MenuBuilder
         return $sections;
     }
 
+    /**
+     * Parse the core entries from menu.xml into MenuItems.
+     *
+     * @return MenuItem[]
+     *
+     * @since  2.0.0
+     */
     private function coreItems(): array
     {
         $file = JPATH_ADMINISTRATOR . '/components/com_alfa/menu.xml';

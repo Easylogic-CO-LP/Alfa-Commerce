@@ -15,10 +15,17 @@
  * Row actions are TOUR-FIRST: while the row's guided tour exists and this user has not
  * completed/skipped it, the primary action starts the tour ("Show me how", the core
  * `button-start-guidedtour` API) and the deep link demotes to "just take me there";
- * afterwards they flip. No tour in the DB (they ship in a later slice) -> plain CTA.
+ * afterwards they flip. No tour in the DB -> plain CTA.
  * Styling: setup-dashboard.css.
  *
- * @var array $displayData  ['status'       => array (SetupHelper::evaluate() shape),
+ * Above the steps, where the kept checklist stands: checked when (and how long ago), checking
+ * now, waiting for a start ahead (said with when), out of date since a change, or failed with its
+ * reason. While a run is on the card carries data-checking, and the script asks for the card again
+ * until the run ends, from the start of one that waits for it (data-starts-in); the refresh button
+ * owes a run due now ("Check again").
+ *
+ * @var array $displayData  ['status'       => array (SetupHelper::status() shape),
+ *                           'stored'       => array (SetupChecklistStore::status(): the kept checklist's state),
  *                           'tours'        => array<uid, {id:int, seen:bool}>,
  *                           'state'        => 'open'|'collapsed',
  *                           'canProvision' => bool: may this viewer run a row's one-click fix]
@@ -26,6 +33,9 @@
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
+use Alfa\Component\Alfa\Administrator\Service\Stored\StoredMoment;
+use Alfa\Component\Alfa\Administrator\Service\Stored\StoredResult;
 use Alfa\Component\Alfa\Administrator\Setup\SetupCheck;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
@@ -79,11 +89,41 @@ $svg = static function (string $name): string {
         . ($paths[$name] ?? '') . '</svg>';
 };
 
+// The steps the merchant ignored leave their tier and are listed together at the end, under their own heading.
+$ignored = ['label' => Text::_('COM_ALFA_SETUP_TIER_IGNORED'), 'rows' => []];
+
 foreach ($status['checks'] ?? [] as $row) {
+    if (!empty($row['ignored'])) {
+        $ignored['rows'][] = $row;
+
+        continue;
+    }
+
     $tiers[$row['tier'] ?? SetupCheck::TIER_REQUIRED]['rows'][] = $row;
 }
+
+$tiers['ignored'] = $ignored;
+$ignoredCount = \count($ignored['rows']);
+
+// Where the kept checklist stands, in one line: checking now, failed, out of date since a change, or checked when.
+$stored = (array) ($displayData['stored'] ?? []);
+$storedState = (string) ($stored['state'] ?? StoredResult::STATE_NEVER);
+$checking = $storedState === StoredResult::STATE_RUNNING;
+// A run waiting for a start ahead (a burst of saves gathered into one) is never said to check: it says when it starts,
+// and the card is asked for again from that start, a second after it.
+$startsAt = StoredResult::startsAt(status: $stored);
+$startsIn = $startsAt === null ? 0 : (StoredMoment::secondsUntil(utc: $startsAt) + 1) * 1000;
+$keptAt = (string) ($stored['summary']['finished_at'] ?? '');
+// Its moments as every stored line says them: how long ago, then when (StoredMoment).
+$storedLine = match ($storedState) {
+    StoredResult::STATE_RUNNING => $startsAt !== null ? Text::sprintf('COM_ALFA_STORED_STATE_WAITING_AT', StoredMoment::date(utc: $startsAt)) : Text::_('COM_ALFA_SETUP_CARD_CHECKING'),
+    StoredResult::STATE_FAILED => Text::sprintf('COM_ALFA_STORED_STATE_FAILED', htmlspecialchars((string) ($stored['failure'] ?? ''), ENT_QUOTES, 'UTF-8')),
+    StoredResult::STATE_STALE => Text::sprintf('COM_ALFA_STORED_STATE_STALE', StoredMoment::when(utc: (string) ($stored['stale_since'] ?? ''))),
+    StoredResult::STATE_NEVER => Text::_('COM_ALFA_STORED_STATE_NEVER'),
+    default => Text::sprintf('COM_ALFA_STORED_CHECKED', StoredMoment::when(utc: $keptAt)),
+};
 ?>
-<section class="setup-card" data-region="component" data-state="<?php echo $state; ?>" data-ready="<?php echo $ready ? '1' : '0'; ?>">
+<section class="setup-card" data-region="component" data-state="<?php echo $state; ?>" data-ready="<?php echo $ready ? '1' : '0'; ?>" data-checking="<?php echo $checking ? '1' : '0'; ?>" data-starts-in="<?php echo $startsIn; ?>">
 
     <header class="setup-head">
         <div class="setup-headline">
@@ -93,6 +133,10 @@ foreach ($status['checks'] ?? [] as $row) {
                     ? Text::_('COM_ALFA_SETUP_CARD_READY_SHORT')
                     : Text::sprintf('COM_ALFA_SETUP_CARD_PROGRESS', $done, $total); ?>
             </span>
+            <?php if ($ignoredCount > 0) : ?>
+                <span class="setup-ignored-text"><?php echo Text::sprintf('COM_ALFA_SETUP_CARD_IGNORED', $ignoredCount); ?></span>
+            <?php endif; ?>
+            <span class="setup-checked-text" data-region="checked" data-stored-state="<?php echo $storedState; ?>"><?php echo $storedLine; ?></span>
         </div>
         <div class="setup-progress" role="progressbar" aria-valuenow="<?php echo $percent; ?>" aria-valuemin="0" aria-valuemax="100">
             <span class="setup-progress-fill" style="width: <?php echo $percent; ?>%"></span>
@@ -132,19 +176,40 @@ foreach ($status['checks'] ?? [] as $row) {
                     $cta      = (string) ($row['cta'] ?? '');
                     $ctaHref  = $cta !== '' ? Route::_($cta) : '';
                     $tourFirst = !$isPass && $tour !== null && empty($tour['seen']);
+                    // Ignore and Show again: the Super User's, as the one-click fixes. Ignore is offered on a
+                    // recommended or optional step that is not done; Show again on every ignored step.
+                    $owner     = (string) ($row['owner_group'] ?? '') . '.' . (string) ($row['owner_name'] ?? '');
+                    $isIgnored = !empty($row['ignored']);
+                    $canIgnore = $canProvision && !$isIgnored && !$isPass && !empty($row['ignorable']);
+                    $canShow   = $canProvision && $isIgnored;
+                    // An ignored step's actions stay quiet, as a done one's.
+                    $quiet     = $isPass || $isIgnored;
+                    $ownButton = static function (string $action, string $words) use ($owner, $row): void {
+                        echo '<button type="button" class="setup-item-alt setup-item-' . $action . '" data-action="' . $action . '"'
+                            . ' data-owner="' . htmlspecialchars($owner, ENT_QUOTES, 'UTF-8') . '"'
+                            . ' data-check="' . htmlspecialchars((string) $row['id'], ENT_QUOTES, 'UTF-8') . '">'
+                            . Text::_($words) . '</button>';
+                    };
                     ?>
-                    <li class="setup-item is-<?php echo $rowState; ?> tier-<?php echo $tierKey; ?>" data-check="<?php echo htmlspecialchars((string) $row['id'], ENT_QUOTES, 'UTF-8'); ?>">
+                    <li class="setup-item is-<?php echo $rowState; ?> tier-<?php echo $tierKey; ?><?php echo $isIgnored ? ' is-ignored' : ''; ?>" data-check="<?php echo htmlspecialchars((string) $row['id'], ENT_QUOTES, 'UTF-8'); ?>">
                         <span class="setup-state" aria-hidden="true">
                             <?php echo $svg($isPass ? 'check' : ($rowState === SetupCheck::STATE_WARN ? 'warn' : 'circle')); ?>
                         </span>
                         <div class="setup-item-body">
                             <span class="setup-item-label"><?php echo Text::_((string) $row['label']); ?></span>
+                            <?php if ($isIgnored) : ?>
+                                <span class="setup-item-tier"><?php echo Text::_('COM_ALFA_SETUP_TIER_' . strtoupper((string) ($row['tier'] ?? ''))); ?></span>
+                            <?php endif; ?>
                             <?php if (!$isPass && (string) ($row['reason'] ?? '') !== '') : ?>
-                                <?php $reasonArgs = array_map(static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'), (array) ($row['reason_args'] ?? [])); ?>
+                                <?php // Each value as the job kept it: plain text, or a core text's parameter said in the reader's language. ?>
+                                <?php $reasonArgs = array_map(static fn ($value): string => htmlspecialchars(NotificationText::readParameter($value), ENT_QUOTES, 'UTF-8'), (array) ($row['reason_args'] ?? [])); ?>
                                 <span class="setup-item-reason"><?php echo $reasonArgs === [] ? Text::_((string) $row['reason']) : Text::sprintf((string) $row['reason'], ...$reasonArgs); ?></span>
                             <?php endif; ?>
+                            <?php if ((string) ($row['note'] ?? '') !== '') : ?>
+                                <span class="setup-item-note"><?php echo Text::_((string) $row['note']); ?></span>
+                            <?php endif; ?>
                         </div>
-                        <?php if ($ctaHref !== '' || $tour !== null || (!$isPass && $canProvision && !empty($row['provisionable']))) : ?>
+                        <?php if ($ctaHref !== '' || $tour !== null || $canIgnore || $canShow || (!$isPass && $canProvision && !empty($row['provisionable']))) : ?>
                             <?php
                             // NOTHING disappears: Open and the tour stay
                             // available even on a completed row; the checklist doubles
@@ -162,7 +227,7 @@ foreach ($status['checks'] ?? [] as $row) {
                             };
                             ?>
                             <div class="setup-item-actions">
-                                <?php if (!$isPass && $canProvision && !empty($row['provisionable'])) : ?>
+                                <?php if (!$quiet && $canProvision && !empty($row['provisionable'])) : ?>
                                     <?php foreach ((array) ($row['choices'] ?? []) as $choice) : ?>
                                         <?php if (($choice['options'] ?? []) === []) { continue; } ?>
                                         <label class="setup-item-choice">
@@ -172,7 +237,7 @@ foreach ($status['checks'] ?? [] as $row) {
                                                     data-provision-answer="<?php echo htmlspecialchars((string) $choice['name'], ENT_QUOTES, 'UTF-8'); ?>"
                                                     title="<?php echo htmlspecialchars(Text::_((string) $choice['label']), ENT_QUOTES, 'UTF-8'); ?>">
                                                 <?php foreach ($choice['options'] as $value => $text) : ?>
-                                                    <option value="<?php echo htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars((string) $text, ENT_QUOTES, 'UTF-8'); ?></option>
+                                                    <option value="<?php echo htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(NotificationText::readParameter($text), ENT_QUOTES, 'UTF-8'); ?></option>
                                                 <?php endforeach; ?>
                                             </select>
                                         </label>
@@ -183,16 +248,18 @@ foreach ($status['checks'] ?? [] as $row) {
                                     </button>
                                     <?php if ($ctaHref !== '') { $openLink('setup-item-alt'); } ?>
                                     <?php if ($tour !== null) { $tourButton('setup-item-alt'); } ?>
-                                <?php elseif (!$isPass && $tourFirst) : ?>
+                                <?php elseif (!$quiet && $tourFirst) : ?>
                                     <?php $tourButton('btn btn-sm btn-primary'); ?>
                                     <?php if ($ctaHref !== '') { $openLink('setup-item-alt'); } ?>
-                                <?php elseif (!$isPass) : ?>
+                                <?php elseif (!$quiet) : ?>
                                     <?php if ($ctaHref !== '') { $openLink('btn btn-sm btn-primary'); } ?>
                                     <?php if ($tour !== null) { $tourButton('setup-item-alt'); } ?>
                                 <?php else : ?>
                                     <?php if ($ctaHref !== '') { $openLink('setup-item-alt'); } ?>
                                     <?php if ($tour !== null) { $tourButton('setup-item-alt'); } ?>
                                 <?php endif; ?>
+                                <?php if ($canIgnore) { $ownButton('ignore', 'COM_ALFA_SETUP_ROW_IGNORE'); } ?>
+                                <?php if ($canShow) { $ownButton('show-again', 'COM_ALFA_SETUP_ROW_SHOW_AGAIN'); } ?>
                             </div>
                         <?php endif; ?>
                     </li>

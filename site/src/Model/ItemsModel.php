@@ -7,11 +7,6 @@
  * @license    GNU General Public License version 3 or later; see LICENSE
  */
 
-/**
- * @package    Alfa Commerce
- * @since  1.0.0
- */
-
 namespace Alfa\Component\Alfa\Site\Model;
 
 defined('_JEXEC') or die;
@@ -22,15 +17,25 @@ use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemsListPrepareEvent;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\Surfaces;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\ValueFacetGroupsEvent;
+use Alfa\Component\Alfa\Administrator\Field\ListLimitboxField;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\ItemConfigurationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ListLimitsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueRevision;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemLabels;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\StockVisibilityPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ItemFieldValueProjection;
 use Alfa\Component\Alfa\Administrator\Service\Search\QueryNormalizer;
@@ -43,8 +48,13 @@ use Alfa\Component\Alfa\Administrator\Service\Search\SearchProviderFactory;
 use Alfa\Component\Alfa\Administrator\Service\Search\SearchQuery;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
-use Alfa\Component\Alfa\Site\Helper\SaleTag;
+use Alfa\Component\Alfa\Site\Helper\PageParams;
+use Alfa\Component\Alfa\Site\Helper\PriceSettings;
+use Alfa\Component\Alfa\Site\Helper\ReadOnlyFields;
+use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Helper\VariantHelper;
+use Alfa\Component\Alfa\Site\Service\Catalog\Labels;
+use Alfa\Component\Alfa\Site\Service\Catalog\NewProducts;
 use Alfa\Component\Alfa\Site\Service\Facet\FacetGroupResolver;
 use Alfa\Component\Alfa\Site\Service\FieldState\StateBag;
 use Alfa\Component\Alfa\Site\Service\FieldState\StateBagBuilder;
@@ -55,30 +65,53 @@ use Alfa\Component\Alfa\Site\Service\Pricing\PricingIntent;
 use Alfa\Component\Alfa\Site\Service\ShowOn\InitialState;
 use Alfa\Component\Alfa\Site\Service\ShowOn\RuleEvaluator;
 use Alfa\Component\Alfa\Site\Service\Variant\CombinationResolver;
+use Closure;
+use InvalidArgumentException;
+use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Uri\Uri;
+use Joomla\Database\DatabaseQuery;
 use Joomla\Database\ParameterType;
+use SimpleXMLElement;
 use Throwable;
 
 /**
  * ItemsModel: Site-side catalog list model with price filtering.
  *
  * Price filter
- * The catalog filter reads from #__alfa_items_price_index via a context-aware
- * subquery restricted to the visitor's currency, place, and usergroups.
- * Column names in the index match the com_alfa config fields exactly.
+ * The catalog filter reads #__alfa_items_price_index by key: the row of the
+ * visitor's pricing context whose price each product's card shows
+ * ({@see self::applyPriceIndexJoin()}). Column names in the index match the
+ * com_alfa config fields exactly.
+ *
+ * Products without a price
+ * Every product is listed, one with no price for the visitor with no price
+ * and no add to cart. A read that filters by a price (a price floor, ceiling
+ * or range, the sale or a saving filter) lists only the products the index has
+ * a figure of for the visitor ({@see self::applyPriceIndexJoin()}), and so do
+ * the facet counts beside it, which copy the filters. A sort by price or by
+ * saving, in either direction, lists every product, those without a figure
+ * last.
  *
  * Available filter states
  *   filter.price_min           float   Minimum final_price (range slider left)
  *   filter.price_max           float   Maximum final_price (range slider right)
  *   filter.on_sale             bool    Only items with discount_amount > 0
- *   filter.discount_amount_min float   Save at least €X  (e.g. >= 10)
+ *   filter.new                 bool    Only the products that count as new (NewProducts: each product's own
+ *                                      choice, else its own date, else the days of the Options, from their
+ *                                      counted-from setting)
+ *   filter.featured            bool    Only the featured products (the star of the Items list)
+ *   filter.discount_amount_min float   Save at least €X  (e.g. >= 10), the saving on the basis the
+ *                                      visitor's card shows it ({@see self::savingExpression()})
  *   filter.discount_percent_min float  Save at least X%  (e.g. >= 20)
  *   filter.category            int[]   Category ids
  *   filter.manufacturer        int[]   Manufacturer ids
+ *   filter.label               int[]   Label ids: products that show any of them, given one by one or by its categories
+ *   filter.discount            int[]   Discount rule ids: the products whose price for the visitor comes from any of
+ *                                      them now, as the price index recorded it (PriceIndexSyncService::discountedSql())
  *   filter.search              string  Search string
  *
  * NOTE: has_discount column was removed. discount_amount > 0 is identical
@@ -114,6 +147,58 @@ class ItemsModel extends UrlListModel
      * @since  2.0.0
      */
     private const TYPEAHEAD_CANDIDATE_LIMIT = 200;
+
+    /**
+     * Candidate cap for a search LISTING: a work bound of one request, the candidate window the provider reads, never a
+     * silent total. When more products match, the listing lists the provider's first ones (its best matches, when it
+     * ranks them) and says so ({@see self::getSearchLimit()}): the visitor reads that more matched and narrows the search.
+     *
+     * @var int
+     * @since  3.0.0
+     */
+    public const SEARCH_CANDIDATE_LIMIT = 1000;
+
+    /**
+     * The candidate cap the search of the current read reached (more products matched than it reads), or null when it
+     * found them all or no search ran. Set by the search branch of getListQuery(), read by the view.
+     *
+     * @since  3.0.0
+     */
+    protected ?int $searchLimitReached = null;
+
+    /**
+     * The states a facet of the current result is read under: every filter the listing applies, which a facet
+     * sub-model copies ({@see self::createFilterSubModel()}) and a stored facet is keyed by ({@see self::getFacetKey()}).
+     *
+     * THE INTENT TRAVELS WITH THE SEARCH, and it is not optional here: a facet sub-model runs the SAME search the
+     * listing ran, and the intent selects retrieval WIDTH and the candidate cap, not merely whether analytics record it.
+     * Left unset, the sub-model declares nothing, the fail-closed default reads TYPEAHEAD, and the facets are then
+     * computed from a prefix-widened, tightly capped candidate set while the listing beside them used another: filter
+     * options that do not match the products shown.
+     *
+     * @var string[]
+     * @since  3.0.0
+     */
+    public const FACET_STATES = [
+        'filter.id',
+        'filter.search',
+        'search.intent',
+        'filter.category_id',
+        'filter.category',
+        'filter.manufacturer',
+        'filter.label',
+        'filter.discount',
+        'filter.fields',
+        'filter.groups',
+        'filter.price_min',
+        'filter.price_max',
+        'filter.on_sale',
+        'filter.new',
+        'filter.featured',
+        'filter.discount_amount_min',
+        'filter.discount_percent_min',
+        'filter.stock',
+    ];
 
     /**
      * Headroom added to the PROVEN pass bound in {@see self::resolveFacetShowon()}.
@@ -185,7 +270,7 @@ class ItemsModel extends UrlListModel
     protected array $relevanceIds = [];
 
     /**
-     * What the rendered result set of the current read carries (2.2.0): the provider's handle (opaque, or null), the
+     * What the rendered result set of the current read carries: the provider's handle (opaque, or null), the
      * shown order, whether the handle belongs to this response alone, the configured engine. Null for a read that backs
      * no rendered result set (a facet re-read, a programmatic read without a context). Carried, never interpreted.
      *
@@ -203,12 +288,22 @@ class ItemsModel extends UrlListModel
     protected ?ResultSetContext $resultSetContext = null;
 
     /**
-     * True while this read counts its own result set to clamp the start (renderedOffset()): that count is a read no
-     * one sees, so it carries no context.
+     * True while this read counts its own result set to clamp the start (renderedOffset()): that count reads the
+     * result set at the start asked for, and carries no attribution of its own.
      *
      * @since  2.2.0
      */
     private bool $countingForStart = false;
+
+    /**
+     * The counts of the list made in this request, by the count statement and its bound values
+     * ({@see self::_getListCount()}).
+     *
+     * @var array<string, int>
+     *
+     * @since  3.0.0
+     */
+    private static array $listCounts = [];
 
     /**
      * The attribution of the current result set: what the view renders and the lifecycle event carries.
@@ -225,7 +320,20 @@ class ItemsModel extends UrlListModel
     }
 
     /**
-     * The shown order's key for each column the listing sorts by (2.2.0): a closed map, so a raw ordering string (an
+     * The candidate cap the search of the current read reached: more products matched than one search reads, and the
+     * listing shows the first of them. Null when the search found every match, or no search ran.
+     *
+     * Only meaningful after {@see self::getItems()} has run.
+     *
+     * @since  3.0.0
+     */
+    public function getSearchLimit(): ?int
+    {
+        return $this->searchLimitReached;
+    }
+
+    /**
+     * The shown order's key for each column the listing sorts by: a closed map, so a raw ordering string (an
      * SQL alias) is never published.
      *
      * @var array<string, string>
@@ -234,17 +342,18 @@ class ItemsModel extends UrlListModel
      */
     private const ORDER_KEYS = [
         'a.ordering' => 'ordering', 'ordering' => 'ordering', 'name' => 'name', 'a.id' => 'id', 'id' => 'id',
-        'a.sku' => 'sku', 'sku' => 'sku', 'a.stock' => 'stock', 'stock' => 'stock', 'created' => 'created',
-        'a.created' => 'created', 'pf.final_price' => 'price', 'price' => 'price', 'pf.price' => 'price',
+        'a.sku' => 'sku', 'sku' => 'sku', 'a.stock' => 'stock', 'stock' => 'stock',
+        'a.featured' => 'featured', 'featured' => 'featured',
+        'pf.final_price' => 'price', 'price' => 'price', 'pf.price' => 'price',
         'pf.discount_amount' => 'discount_amount', 'pf.discount_percent' => 'discount_percent',
     ];
 
     /**
-     * The order a result set of this read is shown in (2.2.0): `relevance` when nothing else was asked for (the test
+     * The order a result set of this read is shown in: `relevance` when nothing else was asked for (the test
      * the ordering block applies to an engine's ids), else `sort:<key>:<direction>` from the closed map. Computed before
      * the provider runs, so it travels on the query; a read whose engine returns no ids renders nothing to attribute.
      *
-     * Public because two readers outside the listing's own query take it (A-C11-1, A-C11-7): CatalogSearchService
+     * Public because two readers outside the listing's own query take it: CatalogSearchService
      * (the search endpoint's item read: its context and the `order` its payload reports) and getListQuery() here, for
      * a request-driven read. What is said is always what is shown.
      *
@@ -258,10 +367,139 @@ class ItemsModel extends UrlListModel
             return ResultSetContext::RELEVANCE;
         }
 
-        $column = (string) $this->state->get('list.ordering', 'id');
-        $direction = strtolower((string) $this->state->get('list.direction', 'DESC')) === 'asc' ? 'asc' : 'desc';
+        [$column, $direction] = $this->effectiveOrdering();
+        $direction = strtolower($direction) === 'asc' ? 'asc' : 'desc';
 
         return 'sort:' . (self::ORDER_KEYS[$column] ?? 'id') . ':' . $direction;
+    }
+
+    /**
+     * The order the listing applies: the state's column and direction (or the ones given), except where the price index
+     * cannot give the visitor's prices (catalogue-only mode, or while the visitor's own prices are not in it yet,
+     * {@see self::pricesReadable()}): there a sort by a figure of the index (the price, the saving) falls back to the
+     * listing's default order, or to the newest first when that default is a price-index sort too.
+     *
+     * @param string|null $column A sort column instead of the state's.
+     * @param string|null $direction Its direction.
+     *
+     * @return array{0: string, 1: string} The column and the direction.
+     *
+     * @since  3.0.0
+     */
+    private function effectiveOrdering(?string $column = null, ?string $direction = null): array
+    {
+        $column ??= (string) $this->state->get('list.ordering', 'id');
+        $direction ??= (string) $this->state->get('list.direction', 'DESC');
+
+        if (!self::readsIndex(column: $column) || (ShopMode::sellsOnline() && $this->pricesReadable())) {
+            return [$column, $direction];
+        }
+
+        [$column, $direction] = $this->parseFullordering((string) ($this->getDefaults()['list']['fullordering'] ?? ''));
+
+        return self::readsIndex(column: (string) $column) ? ['a.id', 'DESC'] : [(string) $column, (string) $direction];
+    }
+
+    /**
+     * Whether a sort column is a figure of the price index (the price, the saving).
+     *
+     * @param string $column The sort column.
+     *
+     * @since  3.0.0
+     */
+    private static function readsIndex(string $column): bool
+    {
+        return $column === 'price' || str_starts_with($column, 'pf.');
+    }
+
+    /**
+     * The ORDER BY of a sort, the one rule every read of the listing sorts by: by a figure of the price index, a product
+     * with none for the visitor's set (no price, or a set not yet prepared) after every product that has one, in either
+     * direction, and those, and equal figures, by id; featured first, the featured products and then the others, each
+     * the newest first, so a page is the same page on every read; by any other column, that column alone.
+     *
+     * @param string $column The sort column, as {@see self::effectiveOrdering()} gives it.
+     * @param string $direction ASC or DESC.
+     * @param Closure(string): string $named How the read names a column of the sort: the listing's query names a.id,
+     *                                       name or pf.final_price as it has them, a read over the listing as its own
+     *                                       columns.
+     *
+     * @return list<array{0: string, 1: string}> The expressions and their directions, in order.
+     *
+     * @since  3.0.0
+     */
+    private function orderTerms(string $column, string $direction, Closure $named): array
+    {
+        $direction = strtoupper($direction) === 'DESC' ? 'DESC' : 'ASC';
+
+        if ($column === 'price' || $column === 'pf.price') {
+            $column = 'pf.final_price';
+        }
+
+        if (str_starts_with($column, 'pf.')) {
+            $figure = $named($column);
+
+            return [[$figure . ' IS NULL', 'ASC'], [$figure, $direction], [$named('a.id'), 'ASC']];
+        }
+
+        if ($column === 'a.featured' || $column === 'featured') {
+            return [[$named($column), $direction], [$named('a.id'), 'DESC']];
+        }
+
+        return [[$named($column), $direction]];
+    }
+
+    /**
+     * Whether a category's products include those of its subcategories (include_subcategories): the active menu
+     * item's choice over the Options' on the site, the Options' where the model is driven headlessly (the REST
+     * catalogue, the search service), which has no menu to merge.
+     *
+     * @since  3.0.0
+     */
+    private function includesSubcategories(): bool
+    {
+        return (bool) PageParams::of(Factory::getApplication())->get('include_subcategories', 1);
+    }
+
+    /**
+     * Whether the price index holds this visitor's own prices now, so the list may narrow and sort by them: the context
+     * they read is their own and live (PriceIndexSyncService::readContext(), ready). A customer group whose context is
+     * new reads another context's prices until its own is prepared in the background; while the index is built after
+     * the update, every visitor reads the previous index, as before. Read once a request.
+     *
+     * @since  3.0.0
+     */
+    public function pricesReadable(): bool
+    {
+        if (PriceIndexSyncService::isBuilding()) {
+            return true;
+        }
+
+        return (bool) (PriceIndexSyncService::readContext(context: PriceContext::fromSession())['ready'] ?? false);
+    }
+
+    /**
+     * Whether the last read of the list asked for a sort or a filter by a price, or by a discount rule, that it could
+     * not apply because the visitor's own prices are not in the price index yet: a filter then listed nothing and a
+     * sort fell back, and the page says so.
+     *
+     * @since  3.0.0
+     */
+    public function pricesPending(): bool
+    {
+        return $this->pricesPending;
+    }
+
+    /**
+     * Whether the last read's search could not search every product: the shop's search index does not hold some of
+     * them yet and more of them were waiting than one search reads directly (SearchResult::$partial). The page, the
+     * type-ahead and the REST catalogue say so.
+     *
+     * @since  3.0.0
+     */
+    public function searchPartial(): bool
+    {
+        return $this->searchPartial;
     }
 
     /**
@@ -273,7 +511,7 @@ class ItemsModel extends UrlListModel
     private function explicitlySorted(): bool
     {
         // A programmatic read (ignore_request: the search endpoint, a module) never takes its sort from the page
-        // request it happens to run in (A-C11-1): its caller sets the state it means.
+        // request it happens to run in: its caller sets the state it means.
         if ($this->ignoreRequest) {
             return false;
         }
@@ -299,10 +537,12 @@ class ItemsModel extends UrlListModel
     }
 
     /**
-     * The offset a rendered read's cards are numbered from (A-C11-2): pagination's own start (getStart()), which clamps
+     * The offset a rendered read's cards are numbered from: pagination's own start (getStart()), which clamps
      * a start past the last page to that page, not the raw list.start. A start above 0 is clamped against the result
      * set's total, which the count of this same read gives (the count pagination runs anyway, cached by the list model
-     * for it): the count is built with no context, so a provider is told the offset only once the cards' is known.
+     * for it). The count reads the result set at the start asked for: on a page of the result that is the cards' own
+     * offset, and a provider answers both with one call; past the last page the cards' read asks it again, with the
+     * offset clamped here.
      *
      * @since  2.2.0
      */
@@ -347,6 +587,21 @@ class ItemsModel extends UrlListModel
     protected array $appliedPresets = [];
 
     /**
+     * Whether the last read of the list asked for a sort or a filter by a price that it could not apply for this visitor,
+     * because their own prices are not in the price index yet ({@see self::pricesReadable()}).
+     *
+     * @since 3.0.0
+     */
+    private bool $pricesPending = false;
+
+    /**
+     * Whether the last read's search could not search every product ({@see self::searchPartial()}).
+     *
+     * @since 3.0.0
+     */
+    private bool $searchPartial = false;
+
+    /**
      * Per-request memo of decoded #__alfa_categories.list_options, by category id.
      *
      * @var array<int, array<string, string>>
@@ -375,7 +630,10 @@ class ItemsModel extends UrlListModel
                 'ordering', 'a.ordering',
                 'sku',      'a.sku',
                 'stock',    'a.stock',
-                'created',  'a.created',
+                // Featured first: the featured products, then the others ({@see self::getListQuery()}).
+                'featured', 'a.featured',
+                // No date column: the items table keeps none, so a request for one reads as the listing's default
+                // order (the newest first, a.id DESC).
                 // Price-index columns: all three must be listed so that
                 // parseFullordering() in UrlListModel accepts them as valid
                 // ordering targets (it does in_array($orderCol, $filter_fields)).
@@ -414,14 +672,9 @@ class ItemsModel extends UrlListModel
         // SEARCH. A programmatic caller (CatalogSearchService) never sees this at all:
         // under `ignore_request` this method does not run, and the caller's own declared
         // intent is the only one the model carries.
-        $this->setState(
-            'search.intent',
-            RequestScalar::int($this->app->getInput(), 'limitstart', 0) > 0
-                ? SearchIntent::CONTINUATION->value
-                : SearchIntent::SEARCH->value,
-        );
+        $this->setState('search.intent', SearchIntent::ofListingPage(offset: RequestScalar::int($this->app->getInput(), 'limitstart', 0))->value);
 
-        // EVERY PAGE OF A REQUEST-DRIVEN LISTING IS A RENDERED RESULT SET (2.2.0): its read
+        // EVERY PAGE OF A REQUEST-DRIVEN LISTING IS A RENDERED RESULT SET: its read
         // carries a ResultSetContext, so a provider may mint a handle for any of its pages.
         // Not copied to a facet sub-model, whose re-read nobody sees.
         $this->setState('search.rendered', true);
@@ -463,21 +716,21 @@ class ItemsModel extends UrlListModel
         }
 
         $category = $this->getCategoryListOptions();
-        $params = $this->app->getParams('com_alfa');
+        $params = PageParams::of($this->app);
 
         // Digits-only per tier: the form rules guard saves, but the DB can be
         // written directly, and a garbage value casting to int 0 would MEAN
         // "show the whole catalogue". A corrupt tier falls through instead.
         $limit = self::firstConfigured(
             self::wholeNumberOrNull($category['items_limit'] ?? null),
-            self::wholeNumberOrNull($params->get('items_limit')),
+            self::wholeNumberOrNull($params->get('items_limit', 25)),
         );
 
         if ($limit !== null) {
             $defaults['limit'] = (string) (int) $limit;
         }
 
-        $ordering = self::firstConfigured($category['items_ordering'] ?? null, $params->get('items_ordering'));
+        $ordering = self::firstConfigured($category['items_ordering'] ?? null, $params->get('items_ordering', 'a.id DESC'));
 
         if ($ordering !== null) {
             $defaults['fullordering'] = (string) $ordering;
@@ -527,15 +780,16 @@ class ItemsModel extends UrlListModel
     /**
      * Enforce the offered page sizes on the REQUEST value.
      *
-     * With sizes configured, the merchant's menu is a contract, not a
-     * suggestion: a URL value outside it is dropped, falling back to the
-     * tier-resolved default. With no sizes configured, any POSITIVE size stays
-     * free (the dropdown grafts it in), but "All" (0, and negatives, which
-     * MySQL treats identically: no LIMIT clause, the entire catalogue with
-     * per-row pricing, media and plugin work off one cheap GET) is requestable
-     * ONLY where a merchant offers it via a 0 entry in the sizes. By default
-     * no shop offers it. A merchant may still set 0 as a tier DEFAULT: that
-     * is config, not a request, and is untouched here.
+     * The request takes only a size the shop offers in its page size
+     * dropdown, anything else is dropped and the tier-resolved default
+     * applies. With sizes configured (browsed category, menu item, Options),
+     * those sizes. With none configured, the stock sizes the dropdown draws
+     * ({@see ListLimitboxField::stockLimits()}), so a URL can never ask one
+     * page for the whole catalogue with per-row pricing, media and plugin
+     * work. "All" (0, and negatives, which MySQL treats identically: no LIMIT
+     * clause) is requestable ONLY where a merchant offers it via a 0 entry in
+     * the sizes. A merchant may still set any size, 0 included, as a tier
+     * DEFAULT: that is config, not a request, and is untouched here.
      *
      * @param array $list List input from URL
      * @param array $defaults Defaults from XML (already chain-resolved)
@@ -546,9 +800,9 @@ class ItemsModel extends UrlListModel
     {
         if (isset($list['limit']) && $list['limit'] !== '') {
             $requested = (int) $list['limit'];
-            $limits = $this->getListLimits();
+            $limits = $this->getListLimits() ?: ListLimitboxField::stockLimits();
 
-            $allowed = $limits ? \in_array($requested, $limits, true) : $requested > 0;
+            $allowed = \in_array($requested, $limits, true);
 
             if (!$allowed) {
                 unset($list['limit']);
@@ -566,7 +820,7 @@ class ItemsModel extends UrlListModel
      * getState(), and this runs from inside populateState(), so it would
      * re-enter it endlessly. Access-filtered like every other category read
      * (see CategoryHelper's id-oracle note), and memoised for the request
-     * because the component view and the filters module each build their own
+     * because the component view and a filters module each build their own
      * ItemsModel for the same page.
      *
      * @return array<string, string> Decoded list_options; empty when the
@@ -614,7 +868,7 @@ class ItemsModel extends UrlListModel
 
         $tiers = [
             $this->getCategoryListOptions()['items_limits'] ?? null,
-            $this->app->getParams('com_alfa')->get('items_limits'),
+            PageParams::of($this->app)->get('items_limits'),
         ];
 
         foreach ($tiers as $raw) {
@@ -649,8 +903,9 @@ class ItemsModel extends UrlListModel
      */
     private function applyMenuPresets(): void
     {
-        // The request carries an explicit filter state: it IS the state.
-        if ($this->app->getInput()->get('filter') !== null) {
+        // The address carries an explicit filter state, the request's or one a caller hands (filterAs()): it IS the
+        // state.
+        if ($this->addressFilters !== null || $this->app->getInput()->get('filter') !== null) {
             return;
         }
 
@@ -674,7 +929,7 @@ class ItemsModel extends UrlListModel
      */
     private function getMenuPresets($item = null): array
     {
-        $presets = $item ? $item->getParams()->get('presets') : $this->app->getParams('com_alfa')->get('presets');
+        $presets = $item ? $item->getParams()->get('presets') : PageParams::of($this->app)->get('presets');
 
         if (empty($presets)) {
             return [];
@@ -724,7 +979,14 @@ class ItemsModel extends UrlListModel
             return null;
         }
 
-        $active = $this->app->getMenu()->getActive();
+        // Only the site has menu items to own a listing.
+        $app = $this->app;
+
+        if (!$app instanceof SiteApplication) {
+            return null;
+        }
+
+        $active = $app->getMenu()->getActive();
 
         if (!$active || ($active->query['option'] ?? '') !== 'com_alfa' || ($active->query['view'] ?? '') !== 'items') {
             return null;
@@ -747,7 +1009,7 @@ class ItemsModel extends UrlListModel
         $best = null;
         $bestSize = -1;
 
-        foreach ($this->app->getMenu()->getMenu() as $item) {
+        foreach ($app->getMenu()->getMenu() as $item) {
             if (
                 ($item->query['option'] ?? '') !== 'com_alfa'
                 || ($item->query['view'] ?? '') !== 'items'
@@ -794,7 +1056,7 @@ class ItemsModel extends UrlListModel
     /**
      * Bind the seeded preset defaults into the shared filter form so the panel
      * shows them selected: loadFormData() binds URL filters only. Flows into
-     * every consumer of this form (component panel and mod_alfa_filters alike);
+     * every consumer of this form (component panel and a filters module alike);
      * the fields stay fully interactive, presets are just their initial state.
      *
      * @param array $data Data for the form
@@ -815,18 +1077,14 @@ class ItemsModel extends UrlListModel
         $this->getState();
 
         // The item-field facets are the one filter a merchant may want OUT of the
-        // inline bar while keeping the rest of it: mod_alfa_filters usually shows
+        // inline bar while keeping the rest of it: a filters module usually shows
         // them in a sidebar, and the bar would then repeat them. Removing the FORM
         // field affects only this bar: the module renders its facets from
         // getAvailableItemFieldValues(), never from this form.
         //
-        // getParams() exists only on SiteApplication and this model also runs
-        // headlessly (API catalogue, search service); same fallback the category
-        // filter uses above.
-        $app = \Joomla\CMS\Factory::getApplication();
-        $facetsParams = method_exists($app, 'getParams')
-            ? $app->getParams('com_alfa')
-            : ComponentHelper::getParams('com_alfa');
+        // This model also runs headlessly (API catalogue, search service), where
+        // PageParams answers the component's own options.
+        $facetsParams = PageParams::of(\Joomla\CMS\Factory::getApplication());
 
         if (!$facetsParams->get('show_items_field_facets', 1)) {
             $form->removeField('fields', 'filter');
@@ -834,6 +1092,48 @@ class ItemsModel extends UrlListModel
 
         foreach ($this->appliedPresets as $name) {
             $form->setValue($name, 'filter', $this->getState('filter.' . $name));
+        }
+
+        // The discount rule filter: the bar lists no rules of its own (a menu item's preset or a link narrows the list
+        // to a rule's products). While the listing holds such a filter the bar shows those rules alone, so the visitor
+        // sees what narrows the list and may take it off, and a submit of the bar keeps it. A rule the shop's filters
+        // do not offer (its In the shop's filters switch), or every rule while the Options hide the discount filter, is
+        // not shown: the bar then carries the filter unseen, so a submit still keeps the list the menu item made.
+        $discountIds = array_values(array_filter(array_map('intval', (array) $this->getState('filter.discount', []))));
+
+        if ($discountIds === []) {
+            $form->removeField('discount', 'filter');
+        } elseif (self::discountFilterShown() && $this->offeredDiscounts($discountIds) === $discountIds) {
+            $form->setFieldAttribute('discount', 'only', implode(',', $discountIds), 'filter');
+        } else {
+            foreach (['type' => 'hidden', 'layout' => 'joomla.form.field.hidden', 'multiple' => 'false'] as $attribute => $value) {
+                $form->setFieldAttribute('discount', $attribute, $value, 'filter');
+            }
+
+            $form->setValue('discount', 'filter', implode(',', $discountIds));
+        }
+
+        // The featured filter: the bar offers none of its own (a menu item's preset or a module's View all link narrows
+        // the list to the featured products). While the listing holds it the bar shows it, so the visitor sees what
+        // narrows the list and may take it off, and a submit of the bar keeps it.
+        if (!$this->getState('filter.featured')) {
+            $form->removeField('featured', 'filter');
+        }
+
+        // Catalogue only: no price is read, so the bar offers no price, saving or discount rule filter and no price
+        // or saving sort (the query leaves them out in any case).
+        if (!ShopMode::sellsOnline()) {
+            foreach (['price_min', 'price_max', 'on_sale', 'discount_amount_min', 'discount_percent_min', 'discount'] as $name) {
+                $form->removeField($name, 'filter');
+            }
+
+            $ordering = $form->getFieldXml('fullordering', 'list');
+
+            if ($ordering instanceof SimpleXMLElement) {
+                foreach ($ordering->xpath('option[starts-with(@value, "pf.")]') ?: [] as $option) {
+                    unset($option[0]);
+                }
+            }
         }
 
         // Merchant-configured page sizes -> the dropdown's option list. The
@@ -907,10 +1207,7 @@ class ItemsModel extends UrlListModel
      */
     public function getItemsCategories(): array
     {
-        $component = $this->app->bootComponent('com_alfa');
-        $mvcFactory = $component->getMVCFactory();
-
-        $categoriesModel = $mvcFactory->createModel('Categories', 'Site', ['ignore_request' => true]);
+        $categoriesModel = Models::create(CategoriesModel::class, ['ignore_request' => true]);
         $categoriesModel->getState('list.ordering');
         $categoriesModel->setState('filter.search', '');
         $categoriesModel->setState('list.limit', 0);
@@ -928,7 +1225,12 @@ class ItemsModel extends UrlListModel
     }
 
     /**
-     * Return the current navigation category, or null when browsing all.
+     * The category whose page this is, or null when browsing all. Its page opens by the category model's rule
+     * ({@see CategoryModel::getItem()}): a category that is not published, is under one that is not, is not allowed to
+     * the visitor, or does not exist, is refused with a 404 (\Exception, code 404); whoever may edit categories still
+     * opens an unpublished one. A listing of a category drawn elsewhere (a module's tab) does not ask this: its cards
+     * read the category's layouts alone ({@see self::contextCategoryLayouts()}).
+     *
      * @since  1.0.0
      */
     public function getItemsCategory(): ?object
@@ -937,16 +1239,45 @@ class ItemsModel extends UrlListModel
             return null;
         }
 
-        $component = $this->app->bootComponent('com_alfa');
-        $mvcFactory = $component->getMVCFactory();
-        $model = $mvcFactory->createModel('Category', 'Site', ['ignore_request' => true]);
-        $category = $model->getItem($this->categoryId);
+        $category = Models::create(CategoryModel::class, ['ignore_request' => true])->getItem($this->categoryId);
 
-        if ($category && isset($category->link)) {
+        if (!\is_object($category)) {
+            return null;
+        }
+
+        if (isset($category->link)) {
             $category->link = $this->buildUrlWithListParams($category->link);
         }
 
         return $category;
+    }
+
+    /**
+     * The card layouts the listing's category sets (its layouts), for its rows' cards: decoded, empty with no
+     * category, or for a category the visitor may not see or that does not exist. Read whatever the category's state,
+     * so a module's tab of a category keeps its look; whether the category's own page opens is
+     * {@see self::getItemsCategory()}'s question, not this one. One column by its key, read once per listing.
+     *
+     * @return array<string, mixed>
+     *
+     * @since  3.0.0
+     */
+    private function contextCategoryLayouts(): array
+    {
+        if ($this->categoryId <= 0) {
+            return [];
+        }
+
+        $db = $this->getDatabase();
+        $query = $db->getQuery(true)
+            ->select($db->quoteName('a.layouts'))
+            ->from($db->quoteName('#__alfa_categories', 'a'))
+            ->where($db->quoteName('a.id') . ' = :id')
+            ->bind(':id', $this->categoryId, ParameterType::INTEGER);
+
+        (new CatalogAccessPolicy())->applyToCategories($query, 'a');
+
+        return (array) (json_decode((string) $db->setQuery($query)->loadResult(), true) ?: []);
     }
 
     // Pricing dependency injection
@@ -979,8 +1310,8 @@ class ItemsModel extends UrlListModel
      * Declare the listing context of a programmatic listing (`ignore_request`):
      * the category whose layouts and links every row inherits, and the category
      * axis of the query. The request path derives it from the route; a caller
-     * that scopes a listing to one category (the items module's per-category
-     * tabs) declares it here. Descendants follow the include_subcategories
+     * that scopes a listing to one category (a catalogue module's tab of one
+     * category) declares it here. Descendants follow the include_subcategories
      * setting, exactly as on a category page.
      *
      * @param int $categoryId The category id (0 = no context: a mixed listing).
@@ -994,6 +1325,196 @@ class ItemsModel extends UrlListModel
         $this->setState('filter.category_id', $this->categoryId);
 
         return $this;
+    }
+
+    /**
+     * Draw this read's cards as cards that show no field: no selector, no specification, the buy area the model decides
+     * for a card that offers no choice. A product with choices to make (a variant with two values or more, a required
+     * option) gets Choose options, a link to its page; a product bought as it is gets the card's add to cart; each is
+     * priced, and opens on the variant a related link names ('card.selections'), as any card. The parts of a product an
+     * extension shows in a text (its price and its button) are read so, in a read of their own, never mixed with the
+     * rows of the whole cards, which draw their fields. Only this model's reads change.
+     *
+     * @return $this
+     *
+     * @since  3.0.0
+     */
+    public function drawingNoField(): static
+    {
+        $this->setState('card.fields', false);
+
+        return $this;
+    }
+
+    /**
+     * The fields a card draws: those its product shows on listings ({@see ItemFieldsHelper::listingFieldIds()}), none
+     * for a read drawing no field ({@see self::drawingNoField()}).
+     *
+     * @param object $item The card, its fields loaded.
+     *
+     * @return int[]
+     *
+     * @since  3.0.0
+     */
+    private function cardFieldIds(object $item): array
+    {
+        return $this->getState('card.fields', true) ? ItemFieldsHelper::listingFieldIds($item) : [];
+    }
+
+    /**
+     * The first products of each of these categories, each category in its own order, read together in one statement:
+     * what each category's page lists first to this visitor, read as the listing reads it (published and inside the
+     * publish window, what the visitor may see, the shop's stock rule, a subcategory's products when the shop includes
+     * them). A category lists by the order its listing options set (items_ordering), else the Options' (their default
+     * where the site holds none); a sort by a price falls back as the listing's does where the visitor's prices cannot be read
+     * ({@see self::effectiveOrdering()}).
+     *
+     * The listing's own query of every product the categories list is the base, with the columns its sorts read; each
+     * product is paired with each category asked that holds it, itself or through a subcategory; a window numbers each
+     * category's products in that category's order ({@see self::orderTerms()}), equal ones the newest first, and the
+     * first $count of each are kept. One statement for every category asked, never a read per category.
+     *
+     * Category 0 asked alone is the whole shop: the first products of the shop's listing with no category, in the
+     * Options' order (the listing options given for it, an order= of a text's, first). The filters this model holds
+     * narrow every category's products as they narrow its page: the filters of a page's address handed to the model
+     * ({@see self::filterAs()}) give each category's first products a shopper sees with them ticked.
+     *
+     * This model's state is set for the read: call it on a model kept for it.
+     *
+     * @param array<int, array<string, mixed>> $listOptions Category id => its listing options, decoded (list_options);
+     *                                                      [0 => options] for the whole shop.
+     * @param int $count How many products of each category at most.
+     *
+     * @return array<int, list<int>> Category id => its product ids in its order; a category with none is absent.
+     *
+     * @throws InvalidArgumentException When the whole shop (0) is asked with categories.
+     *
+     * @since  3.0.0
+     */
+    public function firstOfCategories(array $listOptions, int $count): array
+    {
+        $categoryIds = array_values(array_filter(array_map('intval', array_keys($listOptions)), static fn (int $id): bool => $id >= 0));
+        $whole = \in_array(0, $categoryIds, true);
+
+        if ($whole && \count($categoryIds) > 1) {
+            throw new InvalidArgumentException('The whole shop (category 0) is read alone.');
+        }
+
+        if ($categoryIds === [] || $count <= 0) {
+            return [];
+        }
+
+        $db = $this->getDatabase();
+
+        // Each category asked with the categories its page lists products from: itself, and its subcategories when the
+        // shop includes them, as the listing expands its category filter. The whole shop asks every product the base
+        // lists.
+        $pairs = [];
+
+        foreach ($whole ? [] : $categoryIds as $categoryId) {
+            $members = $this->includesSubcategories() ? array_merge([$categoryId], CategoryHelper::getDescendantIds($categoryId)) : [$categoryId];
+
+            foreach (array_unique(array_map('intval', $members)) as $member) {
+                $pairs[] = 'SELECT ' . $categoryId . ' AS ' . $db->quoteName('asked') . ', ' . $member . ' AS ' . $db->quoteName('member');
+            }
+        }
+
+        // The base: the listing's own read of the products the categories list, with the columns the sorts read. The
+        // price figures exist where the listing joins the price index, which it does while the shop sells online.
+        $priced = ShopMode::sellsOnline();
+        $this->setCategoryContext(categoryId: 0);
+        $this->setState('filter.category', $whole ? null : $categoryIds);
+        $this->setState('list.select', implode(', ', array_merge(
+            [$db->quoteName('a.id'), $db->quoteName('a.ordering'), $db->quoteName('a.featured'), $db->quoteName('a.sku'), $db->quoteName('a.stock')],
+            $priced ? [
+                $db->quoteName('pf.final_price', 'price_final'),
+                $this->savingExpression() . ' AS ' . $db->quoteName('price_saving'),
+                $db->quoteName('pf.discount_percent', 'price_percent'),
+            ] : [],
+        )));
+        $base = $this->getListQuery();
+        $base->clear('order');
+
+        // The base's columns, by the sort columns the listing offers (its filter_fields): a column it does not offer is
+        // never asked, since parseFullordering() turns one into the listing's default.
+        $columns = [
+            'id' => 'id', 'a.id' => 'id', 'ordering' => 'ordering', 'a.ordering' => 'ordering',
+            'featured' => 'featured', 'a.featured' => 'featured', 'sku' => 'sku', 'a.sku' => 'sku',
+            'stock' => 'stock', 'a.stock' => 'stock', 'name' => 'name',
+            'pf.final_price' => 'price_final', 'pf.discount_amount' => 'price_saving', 'pf.discount_percent' => 'price_percent',
+        ];
+        $named = static fn (string $column): string => $db->quoteName('b.' . ($columns[$column] ?? 'id'));
+
+        // Each category's order, the categories of one order together: within a category's window only its own terms
+        // are not NULL.
+        $orders = [];
+
+        foreach ($categoryIds as $categoryId) {
+            $asked = self::firstConfigured(((array) $listOptions[$categoryId])['items_ordering'] ?? null, ComponentHelper::getParams('com_alfa')->get('items_ordering', 'a.id DESC'));
+            [$column, $direction] = $this->parseFullordering((string) $asked);
+            [$column, $direction] = $this->effectiveOrdering(column: (string) $column, direction: (string) $direction);
+            $terms = $this->orderTerms(column: $column, direction: $direction, named: $named);
+            $orders[serialize($terms)]['terms'] = $terms;
+            $orders[serialize($terms)]['ids'][] = $categoryId;
+        }
+
+        $window = [];
+
+        foreach ($orders as $order) {
+            foreach ($order['terms'] as [$expression, $direction]) {
+                $window[] = ($whole ? $expression : 'CASE WHEN ' . $db->quoteName('m.asked') . ' IN (' . implode(', ', $order['ids']) . ') THEN ' . $expression . ' END') . ' ' . $direction;
+            }
+        }
+
+        $window[] = $db->quoteName('b.id') . ' DESC';
+
+        if ($whole) {
+            // Every product the base lists, numbered in the shop's order.
+            $ranked = $db->getQuery(true)
+                ->select([
+                    '0 AS ' . $db->quoteName('asked'),
+                    $db->quoteName('b.id'),
+                    'ROW_NUMBER() OVER (ORDER BY ' . implode(', ', $window) . ') AS ' . $db->quoteName('rn'),
+                ])
+                ->from('(' . $base . ') AS ' . $db->quoteName('b'));
+        } else {
+            // Every product of the categories asked, once for each category asked that holds it.
+            $membership = '(SELECT DISTINCT ' . $db->quoteName('pm.asked') . ', ' . $db->quoteName('ic.item_id')
+                . ' FROM ' . $db->quoteName('#__alfa_items_categories', 'ic')
+                . ' INNER JOIN (' . implode(' UNION ALL ', $pairs) . ') AS ' . $db->quoteName('pm')
+                . ' ON ' . $db->quoteName('pm.member') . ' = ' . $db->quoteName('ic.category_id') . ')';
+
+            $ranked = $db->getQuery(true)
+                ->select([
+                    $db->quoteName('m.asked'),
+                    $db->quoteName('b.id'),
+                    'ROW_NUMBER() OVER (PARTITION BY ' . $db->quoteName('m.asked') . ' ORDER BY ' . implode(', ', $window) . ') AS ' . $db->quoteName('rn'),
+                ])
+                ->from('(' . $base . ') AS ' . $db->quoteName('b'))
+                ->join('INNER', $membership . ' AS ' . $db->quoteName('m'), $db->quoteName('m.item_id') . ' = ' . $db->quoteName('b.id'));
+        }
+
+        $query = $db->getQuery(true)
+            ->select([$db->quoteName('r.asked'), $db->quoteName('r.id')])
+            ->from('(' . $ranked . ') AS ' . $db->quoteName('r'))
+            ->where($db->quoteName('r.rn') . ' <= ' . $count)
+            ->order($db->quoteName('r.asked') . ' ASC, ' . $db->quoteName('r.rn') . ' ASC');
+
+        // The base's bound values (its category filter's) go with its text into the statement that runs it.
+        $bounded = &$query->getBounded();
+
+        foreach ($base->getBounded() as $key => $parameter) {
+            $bounded[$key] = $parameter;
+        }
+
+        unset($bounded);
+        $first = [];
+
+        foreach ($db->setQuery($query)->loadObjectList() ?: [] as $row) {
+            $first[(int) $row->asked][] = (int) $row->id;
+        }
+
+        return $first;
     }
 
     /**
@@ -1011,16 +1532,33 @@ class ItemsModel extends UrlListModel
     // Query building
 
     /**
+     * The categories the visitor sees, as a statement of their ids: published and open to the visitor
+     * (CatalogAccessPolicy). The categories a list's row advertises, and those through which a label's categories
+     * reach a product on the storefront, as the product's card and page read them.
+     *
+     *
+     * @since  3.0.0
+     */
+    private function visibleCategories(): \Joomla\Database\QueryInterface
+    {
+        $db = $this->getDatabase();
+        $query = $db->getQuery(true)
+            ->select($db->quoteName('vc.id'))
+            ->from($db->quoteName('#__alfa_categories', 'vc'))
+            ->where($db->quoteName('vc.state') . ' = 1');
+        (new CatalogAccessPolicy())->applyToCategories($query, 'vc');
+
+        return $query;
+    }
+
+    /**
      * Build the main catalog list query with price filter support.
      *
-     * PRICE INDEX SUBQUERY (alias: pf)
-     * Aggregates the index down to one row per item for the current visitor:
-     *   MIN(final_price)              -> best price this visitor can get
-     *   MAX(discount_amount)          -> largest absolute saving available
-     *   MAX(discount_percent)         -> highest % saving available
-     *   MIN(base_price_with_tax)      -> undiscounted "was" price
-     *   MIN(base_price_with_discounts)-> ex-VAT net price
-     *   MIN(tax_amount)               -> tax amount
+     * PRICE INDEX ROW (alias: pf)
+     * One row per product for the current visitor: the index row of their pricing context for the combination the
+     * product's card opens on, in the period that holds this moment (final_price, discount_amount, discount_percent,
+     * base_price_with_tax, base_price_with_discounts, tax_amount; NULL for no valid price). A left join, except for a
+     * read that filters by a price, which lists only the products with a figure ({@see self::applyPriceIndexJoin()}).
      *
      * All supported filter conditions
      *   filter.price_min            -> pf.final_price >= X
@@ -1038,23 +1576,42 @@ class ItemsModel extends UrlListModel
         $query = $db->getQuery(true);
 
         // DERIVED PER BUILD, NEVER ACCUMULATED. One model instance answers several queries in a
-        // request (getItems and getTotal both build one, and the search module reuses the model),
+        // request (getItems and getTotal both build one, and a search module reuses the model),
         // so a relevance order left over from an earlier build would be applied to a later query
         // that has no search at all: ordering rows by ids that are not even in its WHERE.
         $this->relevanceIds = [];
+        $this->searchLimitReached = null;
+        $this->searchPartial = false;
 
         // THE RESULT SET THIS READ BACKS, decided BEFORE the provider runs: what core knows (the
-        // shown order, the offset) travels on the query. Null for a read nobody sees.
-        $context = $this->countingForStart ? null : ($this->resultSetContext ?? ($this->getState('search.rendered')
-            ? new ResultSetContext(order: $this->shownOrder(), offset: $this->renderedOffset())
-            : null));
-        // The configured engine's key from its one reader: '' for the database search (2.2.1).
+        // shown order, the offset) travels on the query. Null for a read nobody sees. The count a later
+        // page makes first to clamp its start (renderedOffset()) reads the same result set at the start
+        // asked for, so a provider answers that count and the cards with one call when the start is on a
+        // page of the result (the memo serves the cards' read); a start past the last page is asked again
+        // for the cards, with the last page's offset.
+        if ($this->countingForStart) {
+            $context = new ResultSetContext(order: $this->shownOrder(), offset: max(0, (int) $this->getState('list.start', 0)));
+        } else {
+            $context = $this->resultSetContext ?? ($this->getState('search.rendered')
+                ? new ResultSetContext(order: $this->shownOrder(), offset: $this->renderedOffset())
+                : null);
+        }
+
+        // The configured engine's key from its one reader: '' for the database search.
         $engine = SearchEngineRegistry::shared()->configuredKey();
-        $this->resultAttribution = $context === null ? null : new ResultAttribution(order: $context->order, engine: $engine);
+        // The count backs no result set of its own: the cards' read after it carries the attribution.
+        $attributed = $context !== null && !$this->countingForStart;
+        $this->resultAttribution = $attributed ? new ResultAttribution(order: $context->order, engine: $engine) : null;
 
         // Make the ShowOn-pruned selection effective before anything reads
-        // filter.fields: a facet hidden by a rule must not filter the results.
-        $this->resolveFacetShowon();
+        // filter.fields: a facet hidden by a rule must not filter the results. With no
+        // field value or group selected a rule has nothing to take out, so the facets
+        // are not read before the listing's own search (a reader of the facets resolves
+        // them itself, after it): their re-read of the search is then served the
+        // listing's answer, and a search engine is asked once for the page.
+        if (!empty($this->getState('filter.fields')) || !empty($this->getState('filter.groups'))) {
+            $this->resolveFacetShowon();
+        }
 
         // Select
         // Lightweight: category_ids / manufacturer_ids via the LEFT JOINs below.
@@ -1074,11 +1631,7 @@ class ItemsModel extends UrlListModel
         // returned verbatim together with the resolved names, so an unfiltered join
         // publishes the id and name of every restricted category a visible product
         // happens to sit under.
-        $visibleCategories = $this->getDatabase()->getQuery(true)
-            ->select($this->getDatabase()->quoteName('vc.id'))
-            ->from($this->getDatabase()->quoteName('#__alfa_categories', 'vc'))
-            ->where($this->getDatabase()->quoteName('vc.state') . ' = 1');
-        (new CatalogAccessPolicy())->applyToCategories($visibleCategories, 'vc');
+        $visibleCategories = $this->visibleCategories();
 
         $query->from('#__alfa_items AS a')
             ->join(
@@ -1088,8 +1641,10 @@ class ItemsModel extends UrlListModel
             )
             ->join('LEFT', '#__alfa_items_manufacturers AS man ON a.id = man.item_id');
 
-        // Architecture B price index subquery JOIN
-        $this->applyPriceIndexJoin($query);
+        // The price index subquery JOIN, added below once the read knows whether it filters by a price.
+        // Catalogue only: no price is read, so the index is not joined, and every price filter and sort below
+        // is left out with it (the sale filter matches nothing).
+        $sellsOnline = ShopMode::sellsOnline();
 
         // MULTILINGUAL: resolve name / alias in the active language
         // 1:1 LEFT JOIN on the PK, so it does not affect the GROUP BY a.id below.
@@ -1141,14 +1696,13 @@ class ItemsModel extends UrlListModel
             (new StockVisibilityPolicy())->applyToItems($query, 'a');
         }
 
-        // Search
         $search = $this->getState('filter.search');
         if (!empty($search)) {
             if (stripos($search, 'id:') === 0) {
                 $query->where('a.id = ' . (int) substr($search, 3));
             } else {
-                // Two-stage: a SearchProviderInterface implementation (indexed
-                // SqlLike, or the name-LIKE fallback while the index is cold)
+                // Two-stage: a SearchProviderInterface implementation (an installed
+                // engine's, or the shop's own word index, WordIndexProvider)
                 // resolves CANDIDATE ids from the search document; the catalog
                 // query then filters them by visibility / price / etc. The factory
                 // hides which provider is in use, so the model never branches on
@@ -1160,6 +1714,7 @@ class ItemsModel extends UrlListModel
                 // blanks the whole catalog for a stray space or one typed letter.
                 if ($keyword !== '') {
                     $intent = SearchIntent::fromDeclared($this->getState('search.intent'));
+                    $candidateLimit = $intent === SearchIntent::TYPEAHEAD ? self::TYPEAHEAD_CANDIDATE_LIMIT : self::SEARCH_CANDIDATE_LIMIT;
 
                     $result = (new SearchProviderFactory())->getCatalogProvider()->search(
                         // Carries the visitor's principals, so an engine that filters
@@ -1169,13 +1724,16 @@ class ItemsModel extends UrlListModel
                         SearchQuery::forCurrentVisitor(
                             $keyword,
                             MultilingualHelper::getCurrentLanguageTag(),
-                            limit:  $intent === SearchIntent::TYPEAHEAD
-                                ? self::TYPEAHEAD_CANDIDATE_LIMIT
-                                : 1000,
+                            limit:  $candidateLimit,
                             intent: $intent,
                             context: $context,
                         ),
                     );
+
+                    // More matched than one search reads: the listing says so, and lists the first.
+                    if ($result->limitApplied) {
+                        $this->searchLimitReached = $candidateLimit;
+                    }
 
                     // The result must answer in the domain it was asked in: this model
                     // declared ITEM (the query default) and hydrates `a.id` with what
@@ -1190,7 +1748,7 @@ class ItemsModel extends UrlListModel
                             Log::ERROR,
                             'com_alfa',
                         );
-                    } elseif ($context !== null) {
+                    } elseif ($attributed) {
                         $this->resultAttribution = new ResultAttribution(
                             handle: $result->eventId,
                             order: $context->order,
@@ -1198,6 +1756,10 @@ class ItemsModel extends UrlListModel
                             engine: $engine,
                         );
                     }
+
+                    // Some products were not searched (the shop's search index holds them not yet, and more wait than
+                    // one search reads directly): the page says so beside the results.
+                    $this->searchPartial = $result->partial;
 
                     if (empty($ids)) {
                         $query->where('0 = 1');
@@ -1231,14 +1793,7 @@ class ItemsModel extends UrlListModel
         // Category filter
         $categoryId = $this->getState('filter.category_id');
         $filterCategories = $this->getState('filter.category', []);
-        // Menu item can override the global default (merged params include the active menu override).
-        // getParams() exists only on SiteApplication, and this model is also driven
-        // headlessly (API catalogue, search service) where there is no menu to merge
-        // - fall back to the component params so those callers do not fatal.
-        $app = \Joomla\CMS\Factory::getApplication();
-        $includeSubcategories = method_exists($app, 'getParams')
-            ? $app->getParams('com_alfa')->get('include_subcategories', 1)
-            : ComponentHelper::getParams('com_alfa')->get('include_subcategories', 1);
+        $includeSubcategories = $this->includesSubcategories();
 
         if (!empty($filterCategories)) {
             $categoryIds = array_map('intval', (array) $filterCategories);
@@ -1266,6 +1821,22 @@ class ItemsModel extends UrlListModel
         $filterManufacturers = $this->getState('filter.manufacturer', []);
         if (!empty($filterManufacturers)) {
             $query->whereIn('man.manufacturer_id', array_map('intval', (array) $filterManufacturers));
+        }
+
+        // Label filter: the products that show any of the labels (OR within the facet), as their cards do: given one
+        // by one, or reached by the categories of one, among the categories the visitor sees them in, that they do not
+        // turn off (ItemLabels::carriesSql()). Conditions over the product's id alone, so a product with several labels
+        // stays one row.
+        $filterLabels = array_values(array_filter(array_map('intval', (array) $this->getState('filter.label', []))));
+
+        if ($filterLabels !== []) {
+            $query->where(ItemLabels::carriesSql(
+                db:       $db,
+                labelIds: $filterLabels,
+                scopes:   Labels::scopes(),
+                itemId:   $db->quoteName('a.id'),
+                within:   (string) $this->visibleCategories(),
+            ));
         }
 
         // Item-field value filter (Size, Color, ...)
@@ -1311,29 +1882,67 @@ class ItemsModel extends UrlListModel
             );
         }
 
-        // Price range filter
-        $priceMin = $this->getState('filter.price_min');
-        $priceMax = $this->getState('filter.price_max');
-        $hasMin = is_numeric($priceMin) && $priceMin !== '' && $priceMin !== null;
-        $hasMax = is_numeric($priceMax) && $priceMax !== '' && $priceMax !== null;
+        // The visitor's own prices in the price index. Until a customer group's new context is prepared in the
+        // background, the index holds another context's prices for that visitor: the list then neither narrows nor
+        // sorts by a price (a filter by a price lists nothing, a sort by one falls back), and says so
+        // (pricesPending()). The cards are priced live, as always.
+        $priceRead = $sellsOnline && $this->pricesReadable();
+        $this->pricesPending = false;
 
-        if ($hasMin && $hasMax) {
-            // Strict inclusive range; unpriced items (NULL) naturally excluded
+        // Price range filter
+        $priceMin = $sellsOnline ? $this->getState('filter.price_min') : null;
+        $priceMax = $sellsOnline ? $this->getState('filter.price_max') : null;
+        $hasMin = is_numeric($priceMin);
+        $hasMax = is_numeric($priceMax);
+
+        if (($hasMin || $hasMax) && !$priceRead) {
+            $query->where('0 = 1');
+            $this->pricesPending = true;
+        } elseif ($hasMin && $hasMax) {
+            // Strict inclusive range.
             $query->where('pf.final_price >= ' . (float) $priceMin);
             $query->where('pf.final_price <= ' . (float) $priceMax);
         } elseif ($hasMin) {
             $query->where('pf.final_price >= ' . (float) $priceMin);
         } elseif ($hasMax) {
-            // A ceiling alone, as a floor or a range: only products with a figure
-            // for the visitor's set. One without (no price, or a set not yet
-            // prepared) has nothing to compare and is not listed.
             $query->where('pf.final_price <= ' . (float) $priceMax);
         }
 
         // On sale filter
         // discount_amount > 0 is the canonical test; no separate has_discount column needed.
-        if ($this->getState('filter.on_sale')) {
-            $query->where('pf.discount_amount > 0');
+        // A sale nobody sees is no sale: in catalogue-only mode the filter matches nothing.
+        $onSale = (bool) $this->getState('filter.on_sale');
+
+        if ($onSale) {
+            $query->where($priceRead ? 'pf.discount_amount > 0' : '0 = 1');
+            $this->pricesPending = $this->pricesPending || ($sellsOnline && !$priceRead);
+        }
+
+        // Discount filter: the products whose price for the visitor comes from one of the rules now, as the price index
+        // recorded it beside the visitor's row: not a product whose own sale stands in for the rules, nor one a rule
+        // reaches by its scope alone. A read of a price (the visitor's row), so it lists priced products only; with no
+        // price read (catalogue only), while the index is built after the update or while the visitor's own prices are
+        // not in it yet, it matches nothing.
+        $filterDiscounts = array_values(array_filter(array_map('intval', (array) $this->getState('filter.discount', []))));
+        $discountAsked = $filterDiscounts !== [];
+
+        if ($discountAsked) {
+            $rulesRead = $priceRead && !PriceIndexSyncService::isBuilding();
+            $query->where($rulesRead ? PriceIndexSyncService::discountedSql(alias: 'pf', discountIds: $filterDiscounts) : '0 = 1');
+            $this->pricesPending = $this->pricesPending || ($sellsOnline && !$rulesRead);
+        }
+
+        // New arrivals filter: the products that count as new at this moment, the one answer NewProducts gives
+        // everywhere: as each chose, always or never, else until its own date, else for the shop's days, from the
+        // shop's counted-from setting. Columns of the row: no query of its own.
+        if ((bool) $this->getState('filter.new')) {
+            $query->where(NewProducts::shopNewSql(itemAlias: 'a', momentSql: $db->quote(ActiveDateCondition::now())));
+        }
+
+        // Featured: only the featured products (a menu item's preset, a module's tab, a View all link), read on
+        // idx_featured_state with the published state above.
+        if ((bool) $this->getState('filter.featured')) {
+            $query->where($db->quoteName('a.featured') . ' = 1');
         }
 
         // Availability
@@ -1349,21 +1958,31 @@ class ItemsModel extends UrlListModel
 
         // Minimum discount amount filter
         // "Show items where the visitor saves at least €X."
-        $discountAmountMin = $this->getState('filter.discount_amount_min');
-        if (is_numeric($discountAmountMin) && (float) $discountAmountMin > 0) {
-            $query->where('pf.discount_amount >= ' . (float) $discountAmountMin);
-        }
+        $discountAmountMin = $sellsOnline ? $this->getState('filter.discount_amount_min') : null;
+        $amountAsked = is_numeric($discountAmountMin) && (float) $discountAmountMin > 0;
 
         // Minimum discount percentage filter
         // "Show items discounted by at least X%."
-        $discountPercentMin = $this->getState('filter.discount_percent_min');
-        if (is_numeric($discountPercentMin) && (float) $discountPercentMin > 0) {
-            $query->where('pf.discount_percent >= ' . (float) $discountPercentMin);
+        $discountPercentMin = $sellsOnline ? $this->getState('filter.discount_percent_min') : null;
+        $percentAsked = is_numeric($discountPercentMin) && (float) $discountPercentMin > 0;
+        $savingAsked = $amountAsked || $percentAsked;
+
+        if ($savingAsked && !$priceRead) {
+            $query->where('0 = 1');
+            $this->pricesPending = true;
+        } else {
+            if ($amountAsked) {
+                $query->where($this->savingExpression() . ' >= ' . (float) $discountAmountMin);
+            }
+
+            if ($percentAsked) {
+                $query->where('pf.discount_percent >= ' . (float) $discountPercentMin);
+            }
         }
 
-        // Ordering
-        $orderCol = $this->state->get('list.ordering', 'id');
-        $orderDirn = $this->state->get('list.direction', 'DESC');
+        // Ordering (a price-index sort falls back where the index cannot give the visitor's prices, and says so)
+        $this->pricesPending = $this->pricesPending || ($sellsOnline && !$priceRead && self::readsIndex(column: (string) $this->state->get('list.ordering', 'id')));
+        [$orderCol, $orderDirn] = $this->effectiveOrdering();
 
         // RELEVANCE WINS ONLY WHERE NOTHING ELSE WAS ASKED FOR. A search is active and the
         // visitor has not chosen a sort, so the best answer to "show me these" is the engine's
@@ -1396,20 +2015,19 @@ class ItemsModel extends UrlListModel
             // the list is bounded by the engine's own candidate limit.
             $query->order('FIELD(' . $db->quoteName('a.id') . ',' . implode(',', $this->relevanceIds) . ')');
         } elseif ($orderCol && $orderDirn) {
-            if ($orderCol === 'price' || $orderCol === 'pf.price') {
-                $orderCol = 'pf.final_price';
-            }
+            // The listing names the columns as its query has them: the saving by its expression, any other by its name.
+            $named = fn (string $column): string => $column === 'pf.discount_amount' ? $this->savingExpression() : $db->quoteName($column);
 
-            // By a figure of the price index: a product with none for the visitor's
-            // set (no price, or a set not yet prepared) comes after every product
-            // that has one, in either direction; those, and equal figures, by id.
-            if (str_starts_with($orderCol, 'pf.')) {
-                $query->order($db->quoteName($orderCol) . ' IS NULL ASC');
-                $query->order($db->quoteName($orderCol) . ' ' . (strtoupper((string) $orderDirn) === 'DESC' ? 'DESC' : 'ASC'));
-                $query->order($db->quoteName('a.id') . ' ASC');
-            } else {
-                $query->order($db->quoteName($orderCol) . ' ' . (strtoupper((string) $orderDirn) === 'DESC' ? 'DESC' : 'ASC'));
+            foreach ($this->orderTerms(column: (string) $orderCol, direction: (string) $orderDirn, named: $named) as [$expression, $direction]) {
+                $query->order($expression . ' ' . $direction);
             }
+        }
+
+        // The visitor's price from the index: a read that filters by a price (a price floor, ceiling or range, the
+        // sale, a saving or a discount rule filter) lists only the products with a figure for the visitor; every other
+        // read, a sort by price or by saving included, lists every product, one with no price shown with no price.
+        if ($sellsOnline) {
+            $this->applyPriceIndexJoin(query: $query, pricedOnly: $hasMin || $hasMax || $onSale || $savingAsked || $discountAsked);
         }
 
         $query->group('a.id');
@@ -1418,56 +2036,153 @@ class ItemsModel extends UrlListModel
     }
 
     /**
-     * Append the Architecture-B price index subquery JOIN to the main query.
+     * How many products the list holds, counted by the database.
      *
-     * The subquery (alias pf) reduces the index to one row per item for the
-     * current visitor's currency, place, and usergroups.
+     * The list groups by a.id, and Joomla's own count does not count a grouped query: it runs the whole select and
+     * counts the rows it fetched. This is the same statement, its joins and conditions, without the selected columns,
+     * the ordering and the grouping: COUNT(DISTINCT a.id), one for each row the list returns, so the pagination, the
+     * results counter and the list agree.
+     *
+     * Kept for the request by the statement and its bound values: a filters module reads the total of the same
+     * listing through a model of its own and is answered with the count the view's model already made.
+     *
+     * @param \Joomla\Database\QueryInterface|string $query The list query.
+     *
+     * @return int
+     *
+     * @since  3.0.0
+     */
+    protected function _getListCount($query)
+    {
+        if (!$query instanceof DatabaseQuery || $query->type !== 'select' || $query->having !== null
+            || $query->merge !== null || $query->querySet !== null) {
+            return parent::_getListCount($query);
+        }
+
+        $db = $this->getDatabase();
+        $count = clone $query;
+        $count->clear('select')
+            ->clear('order')
+            ->clear('group')
+            ->clear('limit')
+            ->clear('offset')
+            ->select('COUNT(DISTINCT ' . $db->quoteName('a.id') . ')');
+
+        $key = self::statementKey(query: $count);
+
+        return self::$listCounts[$key] ??= (int) $db->setQuery($count)->loadResult();
+    }
+
+    /**
+     * Join the price index to the main query: the one place a read of the catalogue takes the visitor's price figures,
+     * and the rule on products without one, from.
+     *
+     * The index holds a row per pricing context, product, combination and period (PriceIndexSyncService); the read
+     * takes, by key, the row of the visitor's context ({@see PriceIndexSyncService::readContext()}) whose price the
+     * product's card shows (#__alfa_items.price_combination_id: the combination the card opens on when it is priced
+     * apart from the product, else 0, the product's own row), in the period that holds this moment: one row a product,
+     * alias pf, with the columns of the index. A customer with prices of
+     * their own reads their context's row where it has one and the set's otherwise. A product with no valid price for
+     * the visitor has a row whose figures are NULL. A left join, so every product is listed and a sort by a figure
+     * places one with none last; with $pricedOnly, the read that filters by a price, an inner join, and the filters'
+     * own comparisons leave the NULL rows out. With no context prepared for the visitor nothing is priced.
+     *
+     * While the new index is built after the update, the previous one is read instead
+     * ({@see self::applyPreviousPriceIndexJoin()}).
      *
      * @param \Joomla\Database\QueryInterface $query Mutated in place
+     * @param bool $pricedOnly Whether the read lists only the products with a figure for the visitor.
      * @since  1.0.0
      */
-    protected function applyPriceIndexJoin($query): void
+    protected function applyPriceIndexJoin($query, bool $pricedOnly = false): void
     {
-        // Same UTC clock as the publish window in getListQuery(): the index's
-        // valid_from / valid_until are written by PriceIndexSyncService with
-        // Factory::getDate()->toSql(), so a promo segment must open on that
-        // clock, not on the DB's local-time NOW().
-        $now = Factory::getContainer()->get('DatabaseDriver')->quote(ActiveDateCondition::now());
+        if (PriceIndexSyncService::isBuilding()) {
+            $this->applyPreviousPriceIndexJoin(query: $query, pricedOnly: $pricedOnly);
 
+            return;
+        }
+
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $index = $db->quoteName(PriceIndexSyncService::INDEX_TABLE);
+        // The UTC clock the writer writes the periods on (Factory::getDate()->toSql()), never the database's NOW().
+        $now = $db->quote(ActiveDateCondition::now());
+        $read = PriceIndexSyncService::readContext(context: PriceContext::fromSession());
+
+        if ($read === null) {
+            $query->join('LEFT', $index . ' AS pf ON 1 = 0');
+
+            if ($pricedOnly) {
+                $query->where('0 = 1');
+            }
+
+            return;
+        }
+
+        $period = static fn (string $alias): string => $alias . '.valid_from <= ' . $now . ' AND (' . $alias . '.valid_until IS NULL OR ' . $alias . '.valid_until > ' . $now . ')';
+        $unit = static fn (string $alias): string => $alias . '.item_id = a.id AND ' . $alias . '.combination_id = a.price_combination_id';
+        $context = (int) $read['context'];
+        $customer = (int) $read['customer'];
+        $on = $unit('pf') . ' AND ' . $period('pf');
+
+        // The customer's own row first, the set's where they have none.
+        $on .= $customer > 0
+            ? ' AND pf.context_id IN (' . $customer . ', ' . $context . ') AND (pf.context_id = ' . $customer
+                . ' OR NOT EXISTS (SELECT 1 FROM ' . $index . ' AS pu WHERE pu.context_id = ' . $customer . ' AND ' . $unit('pu') . ' AND ' . $period('pu') . '))'
+            : ' AND pf.context_id = ' . $context;
+
+        $query->join($pricedOnly ? 'INNER' : 'LEFT', $index . ' AS pf ON ' . $on);
+    }
+
+    /**
+     * The saving the catalogue's saving filter and sort compare: on the basis the visitor's price block shows it first
+     * ({@see PriceSettings::netSaving()}), the net saving (the base less the subtotal, as the block prints it) or the
+     * tax-included saving the index stores (discount_amount). NULL for a product with no valid price, so the filter
+     * leaves it out and the sort places it last. The sale filter needs no basis: a product is on sale when either
+     * saving is above zero, and the stored one is.
+     *
+     * @since  3.0.0
+     */
+    private function savingExpression(): string
+    {
+        $db = $this->getDatabase();
+
+        // Quoted by name, as every column a list sorts or filters by.
+        return PriceSettings::netSaving(settings: PriceSettings::get())
+            ? 'GREATEST(' . $db->quoteName('pf.base_price') . ' - ' . $db->quoteName('pf.base_price_with_discounts') . ', 0)'
+            : $db->quoteName('pf.discount_amount');
+    }
+
+    /**
+     * The read of the previous price index, while the new one is built after the update: the
+     * previous index under the name the update gave it, read as before, so a visitor meets the previous prices
+     * until the new ones are complete. The subquery (alias pf) reduces it to one row per product for the visitor's
+     * currency, place chain and set of pricing groups (one the previous index prepared), at this moment.
+     *
+     * @param \Joomla\Database\QueryInterface $query Mutated in place
+     * @param bool $pricedOnly Whether the read lists only the products with a figure for the visitor.
+     * @since  3.0.0
+     */
+    private function applyPreviousPriceIndexJoin($query, bool $pricedOnly): void
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $now = $db->quote(ActiveDateCondition::now());
         $context = PriceContext::fromSession();
-
-        // Currency: match this currency OR the universal sentinel (0)
         $currencyId = $context->getCurrencyId();
-        $currencyCond = $currencyId > 0
-            ? "pi.currency_id IN ({$currencyId}, 0)"
-            : 'pi.currency_id = 0';
-
-        // Place: the visitor's place, the places above it whose rules it has (2.2.1), OR the universal sentinel (0)
+        $currencyCond = $currencyId > 0 ? "pi.currency_id IN ({$currencyId}, 0)" : 'pi.currency_id = 0';
         $places = PriceIndexSyncService::slotPlaces(context: $context);
         $placeCond = 'pi.place_id IN (' . implode(', ', array_merge($places, [0])) . ')';
-
-        // Groups: the slots of the visitor's own set of pricing groups, priced
-        // with exactly the groups of theirs that change a price; a set whose
-        // preparation has not finished is not read at all.
-        $setJoin = PriceIndexSyncService::slotSetJoin(context: $context, alias: 'pi');
-
-        // Subquery: all column aliases match index column names.
-        //
-        // Per (item x combination) the visitor may match SEVERAL context
-        // slots (his place, a place above it AND any place, his currency AND any). The displayed
-        // card price comes from the live engine with his FULL context, which
-        // corresponds to the slot of his own set of pricing groups and of his
-        // own currency and place. The index says how its slots are ranked:
-        // taking the ranking from there keeps the filter and the card telling
-        // the same number. Across combinations the outer MIN() stands: an item
-        // matches the slider when ANY variant does.
+        $setKey = PriceIndexSyncService::readableSetKey(context: $context);
+        $pricedOnly = $pricedOnly && $setKey !== null;
+        $setJoin = PriceIndexSyncService::slotSetJoin(setKey: $setKey ?? '', alias: 'pi');
         $ranking = PriceIndexSyncService::slotRanking(alias: 'pi', places: $places);
+        $previous = $db->quoteName(PriceIndexSyncService::PREVIOUS_TABLE);
 
         $subquery = "
             (
                 SELECT
                     ranked.item_id,
                     MIN(ranked.final_price)                  AS final_price,
+                    MIN(ranked.base_price)                   AS base_price,
                     MAX(ranked.discount_amount)              AS discount_amount,
                     MAX(ranked.discount_percent)             AS discount_percent,
                     MIN(ranked.base_price_with_tax)          AS base_price_with_tax,
@@ -1475,14 +2190,14 @@ class ItemsModel extends UrlListModel
                     MIN(ranked.tax_amount)                   AS tax_amount
                 FROM (
                     SELECT
-                        pi.item_id, pi.final_price, pi.discount_amount,
+                        pi.item_id, pi.final_price, pi.base_price, pi.discount_amount,
                         pi.discount_percent, pi.base_price_with_tax,
                         pi.base_price_with_discounts, pi.tax_amount,
                         ROW_NUMBER() OVER (
                             PARTITION BY pi.item_id, pi.combination_id
                             ORDER BY {$ranking}
                         ) AS context_rank
-                    FROM #__alfa_items_price_index pi
+                    FROM {$previous} pi
                     {$setJoin}
                     WHERE {$currencyCond}
                       AND {$placeCond}
@@ -1493,7 +2208,7 @@ class ItemsModel extends UrlListModel
                 GROUP BY ranked.item_id
             ) AS pf";
 
-        $query->join('LEFT', $subquery . ' ON a.id = pf.item_id');
+        $query->join($pricedOnly ? 'INNER' : 'LEFT', $subquery . ' ON a.id = pf.item_id');
     }
 
     /**
@@ -1553,8 +2268,8 @@ class ItemsModel extends UrlListModel
             $allManufacturerIds = array_merge($allManufacturerIds, $this->extractIds($item->manufacturer_ids));
         }
 
-        $categoriesMapping = $this->getRecordsByIds($allCategoryIds, '#__alfa_categories', ['name'], mainFields: ['layouts']);
-        $manufacturersMapping = $this->getRecordsByIds($allManufacturerIds, '#__alfa_manufacturers', ['name']);
+        $categoriesMapping = $this->getRecordsByIds(array_map('intval', $allCategoryIds), '#__alfa_categories', ['name'], mainFields: ['layouts']);
+        $manufacturersMapping = $this->getRecordsByIds(array_map('intval', $allManufacturerIds), '#__alfa_manufacturers', ['name']);
 
         // Decode each category's layout overrides once; rows only reference them.
         foreach ($categoriesMapping as &$categoryRecord) {
@@ -1567,7 +2282,7 @@ class ItemsModel extends UrlListModel
         //   category page  -> the VIEWED category decides for every row;
         //   mixed listing  -> each row's own DEFAULT category decides;
         //   an item's own value always wins; '' falls to menu/global in the view.
-        $viewedCategoryLayouts = $this->categoryId ? ($this->getItemsCategory()->layouts ?? []) : [];
+        $viewedCategoryLayouts = $this->contextCategoryLayouts();
 
         // Batch live-price calculation
         $settings = ComponentHelper::getParams('com_alfa');
@@ -1597,6 +2312,15 @@ class ItemsModel extends UrlListModel
         //    then assign + decorate in the enrich loop below.
         $fieldData = ItemFieldsHelper::getDataForItems($productIds);
 
+        // The shipping and payment lists of the page's products and their combinations, read once a kind
+        // (ItemMethods): the cart reads its products through this model, and each line's offered methods follow its
+        // unit's lists.
+        $methodScopes = [];
+
+        foreach (MethodKind::cases() as $kind) {
+            $methodScopes[$kind->value] = ItemMethods::forItems($this->getDatabase(), $kind, $productIds);
+        }
+
         // Pass 1 asks every card with fields which of them are required, and the
         // item-level overrides that decide it were read one card at a time.
         ItemConfigurationHelper::warmRequiredOverrides(array_keys(array_filter(
@@ -1609,7 +2333,16 @@ class ItemsModel extends UrlListModel
         //    so the whole page can be priced in ONE batched pass afterwards
         $selections = [];
 
+        // Catalogue only: every card says whether the shop sells online, for its template and for the per-card
+        // collector, which then lists the fields read-only and leaves no add to cart; no card is priced.
+        $sellsOnline = ShopMode::sellsOnline();
+
+        // What a related product's card opens on, by product: the dimensions and options its link chose
+        // (RelatedProducts::visible()). Every other card opens on its default.
+        $preselections = (array) $this->getState('card.selections', []);
+
         foreach ($items as &$item) {
+            $item->sellsOnline = $sellsOnline;
             $item->categories = $this->mapIdsToNames($item->category_ids, $categoriesMapping);
             $item->manufacturers = $this->mapIdsToNames($item->manufacturer_ids, $manufacturersMapping);
 
@@ -1622,26 +2355,25 @@ class ItemsModel extends UrlListModel
                     ? ($viewedCategoryLayouts['card'] ?? '')
                     : (($categoriesMapping[$item->id_category_default ?? 0]['layouts'] ?? [])['card'] ?? ''));
 
-            // Its card's images and its slider's count, from the same levels (2.2.1); '' leaves them to the view.
+            // Its card's images and its slider's count, from the same levels; '' leaves them to the view.
             $this->stampCardImages(
                 item: $item,
                 categoryLayouts: $this->categoryId ? $viewedCategoryLayouts : ($categoriesMapping[$item->id_category_default ?? 0]['layouts'] ?? []),
             );
 
             if ($item->stock_action == -1) {
-                $item->stock_action = $settings->get('stock_action');
-                $item->stock_low_message = $settings->get('stock_low_message');
-                $item->stock_zero_message = $settings->get('stock_zero_message');
+                $item->stock_action = $settings->get('stock_action', 0);
             }
+
+            // The product's own stock messages, else the shop's, whatever its stock action.
             $item->stock_low_message = $item->stock_low_message ?: $settings->get('stock_low_message');
             $item->stock_zero_message = $item->stock_zero_message ?: $settings->get('stock_zero_message');
 
             $item->medias = $mediaByItem[$item->id] ?? [];
 
-            $urlCategoryId = $this->categoryId ?: ($item->id_category_default ?? 0);
             $item->link = $this->buildRoute(
                 'index.php?option=com_alfa&view=item&id=' . (int) $item->id
-                . '&category_id=' . (int) $urlCategoryId,
+                . '&category_id=' . $this->linkCategoryOf(item: $item),
             );
 
             // Item-fields data for this card (from the cached helper).
@@ -1651,19 +2383,33 @@ class ItemsModel extends UrlListModel
             $item->combinations = $data->combinations ?? [];
             $item->informational = $data->informational ?? [];
 
+            foreach (MethodKind::cases() as $kind) {
+                $item->{$kind->scopeProperty()} = $methodScopes[$kind->value][(int) $item->id] ?? null;
+            }
+
             // The fields this card draws, decided BEFORE the variant resolves: a
             // dimension the card hides must not constrain the ones it shows.
             // Data-only consumers draw nothing and resolve every dimension.
             $shownFieldIds = null;
 
             if ($this->getState('plugin.layouts', true)) {
-                $item->listingFieldIds = ItemFieldsHelper::listingFieldIds($item);
+                $item->listingFieldIds = $this->cardFieldIds(item: $item);
                 $shownFieldIds = $item->listingFieldIds;
             }
 
-            // Resolve the default combination (sets $item->variant); its selection
+            // A card a related link preselects: its dimensions constrain the card whether it draws them or not, and
+            // its options are chosen.
+            $preset = $preselections[(int) $item->id] ?? null;
+            $picked = (array) ($preset['selection'] ?? []);
+            $chosen = (array) ($preset['optionValueIds'] ?? []);
+            $item->preselected = $preset === null ? null : ['selection' => $picked, 'optionValueIds' => $chosen];
+            $constrained = static fn (?array $shown): ?array => $shown === null || $picked === []
+                ? $shown
+                : array_values(array_unique(array_merge($shown, array_map('intval', array_keys($picked)))));
+
+            // Resolve the default combination, or the one the link preselects (sets $item->variant); its selection
             // feeds the batched price pass below.
-            $selection = VariantHelper::resolve($item, [], shownFieldIds: $shownFieldIds);
+            $selection = VariantHelper::resolve($item, $picked, $chosen, shownFieldIds: $constrained($shownFieldIds));
 
             // Card chrome: buy URLs (the cart endpoint always, the reload URL only when
             // there are variants or option extras to re-render), default cart region, and
@@ -1681,11 +2427,16 @@ class ItemsModel extends UrlListModel
                 // the card resolves again with it hidden and draws again.
                 if ($readOnly !== []) {
                     $item->listingFieldIds = ItemFieldsHelper::listingFieldIds($item, $readOnly);
-                    $selection = VariantHelper::resolve($item, [], shownFieldIds: array_values(array_diff($item->listingFieldIds, $readOnly)));
+                    $selection = VariantHelper::resolve($item, $picked, $chosen, shownFieldIds: $constrained(array_values(array_diff($item->listingFieldIds, $readOnly))));
                     $drawn = $this->drawCard($item, []);
                 }
 
                 $this->chooseOptionsCart($item, $drawn);
+            }
+
+            // The card's own link opens the product page on what the card shows, as its Choose options link does.
+            if ($preset !== null) {
+                $item->link = $this->preselectedAddress(item: $item, link: (string) $item->link);
             }
 
             if ($selection !== null) {
@@ -1699,7 +2450,9 @@ class ItemsModel extends UrlListModel
         //    reloads). Plain items get their base; variant items their default.
         //    Opt-out via setState('list.price', false): per-user pricing is the
         //    expensive pass, and a price-less dropdown must not run it per keystroke.
-        $prices = $this->getState('list.price', true)
+        //    In catalogue-only mode it never runs, whatever a caller set.
+        $priced = $sellsOnline && (bool) $this->getState('list.price', true);
+        $prices = $priced
             ? $this->getPriceCalculator()->calculateBatch($productIds, $quantities, $context, $selections)
             : [];
 
@@ -1721,20 +2474,35 @@ class ItemsModel extends UrlListModel
             VariantHelper::warmOverlay($activeCombinationIds);
         }
 
+        // The page's label rows, one query for every card (Labels::carried() below then reads them without one).
+        Labels::warm(itemIds: $productIds);
+
         // Pass 2: assign each price, then overlay the active combination's data
         //    (sku/stock/name/media) onto the variant cards.
         foreach ($items as &$item) {
-            $item->price = $prices[$item->id] ?? null;
+            // A card with no price applying gets a null price and, when the pass ran, no add to cart.
+            if ($priced) {
+                VariantHelper::priceOnto(item: $item, result: $prices[$item->id] ?? null);
+                $this->withdrawCartWithoutPrice(item: $item);
+            } else {
+                VariantHelper::priceOnto(item: $item, result: null);
+            }
 
             if (!empty($item->combinations)) {
                 VariantHelper::overlay($item, $item->variant->activeCombination ?? null);
             }
 
-            // Sale-tag badges onto the card slots: this is the only point where BOTH
+            // The labels the product carries (Labels::carried()), read for every consumer: one Not shown
+            // automatically on cards is among them, drawn nowhere by itself, for an override of the card to print from
+            // $this->item->labels (the shop's listings) or $item->labels (a card another extension draws from these
+            // items); the REST list states the ones the card shows.
+            $item->labels = Labels::carried(item: $item);
+
+            // The labels and the sale tags onto the card slots: this is the only point where BOTH
             // the price/discounts and the harvested surfaces exist. Guarded like the
             // surface harvest above, so data-only listings (search) stay untouched.
             if ($this->getState('plugin.layouts', true)) {
-                SaleTag::contribute($item, true);
+                Labels::contribute(item: $item, isListing: true);
             }
         }
         unset($item);
@@ -1743,11 +2511,18 @@ class ItemsModel extends UrlListModel
         // let them adjust across the fully-built page (cross-item pass).
         $this->dispatchItemsListPrepare($items);
 
+        // Catalogue only: core's last word on each card's buy area, after the whole-page pass.
+        if ($this->getState('plugin.layouts', true)) {
+            foreach ($items as $item) {
+                $this->catalogueOnlyBuyArea(item: $item);
+            }
+        }
+
         return $items;
     }
 
     /**
-     * Stamp ONE row's choice of its card's images (2.2.1), from the entity levels the card's own choice comes from: the
+     * Stamp ONE row's choice of its card's images, from the entity levels the card's own choice comes from: the
      * item's own Layouts, else the category's (the viewed category on a category page, the row's default category
      * elsewhere). cardImagesLayout is the "card_images" slot's sub-template and cardImagesCount how many images its
      * slider shows ('0' every one); '' for either leaves it to the menu item and the Options, which the view applies.
@@ -1790,15 +2565,22 @@ class ItemsModel extends UrlListModel
      */
     protected function finishItemCard(object $item, PriceContext $context, array $selection, array $optionValueIds = [], array $payloads = []): void
     {
+        // Catalogue only: the card is resolved and drawn, never priced.
+        $item->sellsOnline = ShopMode::sellsOnline();
         $shownFieldIds = null;
 
         if ($this->getState('plugin.layouts', true)) {
-            $item->listingFieldIds = ItemFieldsHelper::listingFieldIds($item);
+            $item->listingFieldIds = $this->cardFieldIds(item: $item);
             $shownFieldIds = $item->listingFieldIds;
         }
 
-        if (!empty($item->combinations) || $optionValueIds !== [] || $payloads !== []) {
-            VariantHelper::resolveAndPrice($item, $selection, $context, $this->getPriceCalculator(), 1, $optionValueIds, $payloads, shownFieldIds: $shownFieldIds);
+        // At the quantity the card opens with: the product's minimum, as the listing prices it.
+        $opening = PricingIntent::catalog()->getQuantityForItem($item);
+
+        if (!$item->sellsOnline) {
+            VariantHelper::resolveWithoutPrice($item, $selection, $optionValueIds, $payloads, $context, $shownFieldIds);
+        } elseif (!empty($item->combinations) || $optionValueIds !== [] || $payloads !== []) {
+            VariantHelper::resolveAndPrice($item, $selection, $context, $this->getPriceCalculator(), $opening, $optionValueIds, $payloads, shownFieldIds: $shownFieldIds);
         } else {
             // Priced by the caller; resolved here only so the card carries its cart
             // state, exactly as the list loop's cards do.
@@ -1815,15 +2597,28 @@ class ItemsModel extends UrlListModel
             // to the resolver, and the card is drawn again.
             if ($readOnly !== []) {
                 $item->listingFieldIds = ItemFieldsHelper::listingFieldIds($item, $readOnly);
-                VariantHelper::resolveAndPrice($item, $selection, $context, $this->getPriceCalculator(), 1, $optionValueIds, $payloads, shownFieldIds: array_values(array_diff($item->listingFieldIds, $readOnly)));
+                $shown = array_values(array_diff($item->listingFieldIds, $readOnly));
+
+                if ($item->sellsOnline) {
+                    VariantHelper::resolveAndPrice($item, $selection, $context, $this->getPriceCalculator(), $opening, $optionValueIds, $payloads, shownFieldIds: $shown);
+                } else {
+                    VariantHelper::resolveWithoutPrice($item, $selection, $optionValueIds, $payloads, $context, $shown);
+                }
+
                 $drawn = $this->drawCard($item, $selection);
             }
 
             $this->chooseOptionsCart($item, $drawn);
+            $this->withdrawCartWithoutPrice(item: $item);
+        }
 
-            // Sale-tag badges for the single-card reload path (the list loop uses a
-            // different path, so no double badge).
-            SaleTag::contribute($item, true);
+        // The card's labels, and with the sale tags onto its slots when it is drawn: the single-card reload path (the
+        // list loop uses a different path, so no double badge). As in the list loop, one Not shown automatically on
+        // cards stays in $item->labels for an override.
+        $item->labels = Labels::carried(item: $item);
+
+        if ($this->getState('plugin.layouts', true)) {
+            Labels::contribute(item: $item, isListing: true);
         }
     }
 
@@ -1838,18 +2633,19 @@ class ItemsModel extends UrlListModel
      * anyway, so it degrades to an empty string instead of fataling.
      *
      * @param string $url Internal non-SEF URL.
-     * @param bool $xhtml Escape ampersands (Route::_'s second argument).
      *
+     * @return string The address itself, its ampersands plain: a template escapes it where it prints it, and a script
+     *                or a JSON answer reads it as it is.
      *
      * @since  2.0.0
      */
-    protected function buildRoute(string $url, bool $xhtml = true): string
+    protected function buildRoute(string $url): string
     {
         if (Factory::getApplication()->isClient('api')) {
             return '';
         }
 
-        return Route::_($url, $xhtml);
+        return Route::_($url, false);
     }
 
     /**
@@ -1879,10 +2675,14 @@ class ItemsModel extends UrlListModel
 
         $urlCategoryId = $this->categoryId ?: ($item->id_category_default ?? 0);
 
+        // A card drawn outside a listing (a related product's on a product page, a product's a text names) is drawn
+        // again from the levels it was drawn from: its own, its default category's, the Options
+        // (Items\HtmlView::cardsFor()).
+        $context = $this->getState('card.context') === 'related' ? '&context=related' : '';
+
         $item->reloadUrl = $this->buildRoute(
             'index.php?option=com_alfa&view=items&layout=item&tmpl=component&id=' . (int) $item->id
-            . '&category_id=' . (int) $urlCategoryId,
-            false,
+            . '&category_id=' . (int) $urlCategoryId . $context,
         );
     }
 
@@ -1907,6 +2707,27 @@ class ItemsModel extends UrlListModel
 
         $item->cartChildren = [];
         $item->surfaces = new SurfaceMap();
+    }
+
+    /**
+     * A card with no price applying offers no add to cart: core's own main slot (the add to cart or the Choose
+     * options link) is set to no layout, which the wrapper renders as nothing. A card priced from a larger quantity than
+     * it opens with keeps it, and the cart says from which quantity. A slot a field plugin set is the plugin's to decide;
+     * the cart refuses the add in any case. The child slot (a wish list and the like) stays.
+     *
+     * @param object $item The card, priced.
+     *
+     * @since  3.0.0
+     */
+    protected function withdrawCartWithoutPrice(object $item): void
+    {
+        // Priced from a larger quantity: the card keeps its add to cart, and the cart says from which quantity.
+        if (($item->price ?? null) !== null || ($item->pricedFrom ?? null) !== null || !\is_array($item->cart ?? null) || ($item->cart['layoutPluginName'] ?? '') !== '') {
+            return;
+        }
+
+        $item->cart['layout'] = '';
+        $item->cart['layoutData'] = [];
     }
 
     /**
@@ -1944,7 +2765,7 @@ class ItemsModel extends UrlListModel
      */
     protected function readOnlyDimensions(object $item, array $drawnFieldIds): array
     {
-        $dimensions = array_flip($item->variant?->variantFieldIds ?? []);
+        $dimensions = array_flip($item->variant->variantFieldIds ?? []);
         $drawn = array_flip($drawnFieldIds);
         $readOnly = [];
 
@@ -1964,8 +2785,7 @@ class ItemsModel extends UrlListModel
      * for every dimension of the combination the card DISPLAYS (the picks plus the
      * hidden dimensions' values the card resolved them to) so the page opens on
      * that same combination, complete and buyable, instead of asking for the rest.
-     * Never opt[] or conf[]. The link is routed with escaped ampersands, so it is
-     * unescaped before the query is set: a plain URL, escaped where it is printed.
+     * Never opt[] or conf[]. A plain URL, escaped where it is printed.
      *
      * @param object $item The resolved card (->link, ->listingFieldIds, ->variant).
      * @param array $selection fieldId => valueId from the request ([] on first paint).
@@ -1982,9 +2802,14 @@ class ItemsModel extends UrlListModel
             return '';
         }
 
-        $uri = new Uri(htmlspecialchars_decode($link, ENT_COMPAT));
+        // A card opened on what a related link names carries it whole.
+        if (!empty($item->preselected)) {
+            return $this->preselectedAddress(item: $item, link: $link);
+        }
+
+        $uri = new Uri($link);
         $shown = array_flip($item->listingFieldIds);
-        $dimensions = $item->variant?->variantFieldIds ?? [];
+        $dimensions = $item->variant->variantFieldIds ?? [];
         $picked = false;
 
         foreach ($selection as $fieldId => $valueId) {
@@ -2015,12 +2840,53 @@ class ItemsModel extends UrlListModel
     }
 
     /**
+     * The address of a product page opened on what a related card shows: the link given with sel[fieldId]=valueId
+     * for every dimension of the combination the card displays (the link's dimensions and the ones the card resolved)
+     * and opt[fieldId]=valueId for each option the link chose, read by the product page as any request selection
+     * ({@see VariantHelper::requestSelection()}). A plain URL, escaped where it is printed.
+     *
+     * @param object $item The resolved card (->variant, ->preselected).
+     * @param string $link The product page's address, routed.
+     *
+     * @since  3.0.0
+     */
+    protected function preselectedAddress(object $item, string $link): string
+    {
+        if ($link === '') {
+            return '';
+        }
+
+        $uri = new Uri($link);
+        $query = $uri->getQuery(true);
+
+        foreach ($item->variant->variantFieldIds ?? [] as $fieldId) {
+            $valueId = (int) ($item->variant->selection[$fieldId] ?? 0);
+
+            if ($valueId > 0) {
+                $query['sel'][(int) $fieldId] = $valueId;
+            }
+        }
+
+        foreach ((array) ($item->preselected['optionValueIds'] ?? []) as $fieldId => $valueId) {
+            $query['opt'][(int) $fieldId] = (int) $valueId;
+        }
+
+        $uri->setQuery($query);
+
+        return $uri->toString();
+    }
+
+    /**
      * Turn the card's core add-to-cart into cart.options (a Choose options link
      * to the product page) when the card did not draw a field the buyer must
      * answer: a variant dimension with two or more values, or a required field
      * that is not informational. Drawn means a buy-form selector was declared, so
      * a field shown only as text still counts as not drawn. A fixed dimension
      * (one value) is filled on add and never needed.
+     *
+     * A card a related link preselects turns too when it does not draw an option
+     * the link chose: its price holds that option, so its add to cart would not
+     * match it; the Choose options link carries it to the product page.
      *
      * Left alone: a MAIN a plugin set (never overridden), and a card with nothing
      * to sell (a plain item not salable, a variant item with no combination in
@@ -2061,6 +2927,7 @@ class ItemsModel extends UrlListModel
 
         $drawn = array_flip($drawnFieldIds);
         $dimensions = CombinationResolver::dimensionValues($item->fields, $item->combinations);
+        $preselectedOptions = (array) ($item->preselected['optionValueIds'] ?? []);
 
         foreach ($item->fields as $field) {
             $fieldId = (int) $field->id;
@@ -2071,7 +2938,7 @@ class ItemsModel extends UrlListModel
 
             $needed = isset($dimensions[$fieldId])
                 ? \count($dimensions[$fieldId]) > 1
-                : ItemConfigurationHelper::isFieldRequired(itemId: (int) $item->id, field: $field);
+                : isset($preselectedOptions[$fieldId]) || ItemConfigurationHelper::isFieldRequired(itemId: (int) $item->id, field: $field);
 
             if ($needed) {
                 $item->cart = [
@@ -2118,6 +2985,16 @@ class ItemsModel extends UrlListModel
         // restricted product could be rendered in full simply by guessing an id.
         (new CatalogAccessPolicy())->applyToItems($query, 'a');
 
+        // Its categories as the listing's row carries them, on the same query: those the visitor sees, for the
+        // category its link goes through (linkCategoryOf()) and for the labels its categories give it
+        // (Labels::carried()), so the card redrawn after a variant change shows what the listed card showed.
+        $query->select(
+            '(SELECT GROUP_CONCAT(' . $db->quoteName('lc.category_id') . ' ORDER BY ' . $db->quoteName('lc.category_id') . ' ASC)'
+            . ' FROM ' . $db->quoteName('#__alfa_items_categories', 'lc') . ' WHERE ' . $db->quoteName('lc.item_id') . ' = ' . $db->quoteName('a.id')
+            . ' AND ' . $db->quoteName('lc.category_id') . ' IN (' . $this->visibleCategories() . '))'
+            . ' AS ' . $db->quoteName('category_ids'),
+        );
+
         // The routed category's layout overrides ride the SAME query (the reload
         // URL carries category_id): no second query for the card chain.
         $routedCategoryId = (int) $this->categoryId;
@@ -2161,11 +3038,10 @@ class ItemsModel extends UrlListModel
         $settings = ComponentHelper::getParams('com_alfa');
 
         if ((int) $item->stock_action === -1) {
-            $item->stock_action = $settings->get('stock_action');
-            $item->stock_low_message = $settings->get('stock_low_message');
-            $item->stock_zero_message = $settings->get('stock_zero_message');
+            $item->stock_action = $settings->get('stock_action', 0);
         }
 
+        // The product's own stock messages, else the shop's, whatever its stock action.
         $item->stock_low_message = $item->stock_low_message ?: $settings->get('stock_low_message');
         $item->stock_zero_message = $item->stock_zero_message ?: $settings->get('stock_zero_message');
 
@@ -2185,13 +3061,13 @@ class ItemsModel extends UrlListModel
         $context = PriceContext::fromSession();
 
         // Base price (kept as-is for a plain item; finishItemCard overwrites it
-        // through VariantHelper for a variant item).
-        $item->price = $this->getPriceCalculator()->calculate($id, 1, $context);
+        // through VariantHelper for a variant item), at the quantity the card opens with: the product's minimum, as the
+        // listing prices it. None in catalogue-only mode, and none computed.
+        VariantHelper::priceOnto(item: $item, result: ShopMode::sellsOnline() ? $this->getPriceCalculator()->calculate($id, PricingIntent::catalog()->getQuantityForItem($item), $context) : null);
 
-        $urlCategoryId = $this->categoryId ?: ($item->id_category_default ?? 0);
         $item->link = $this->buildRoute(
             'index.php?option=com_alfa&view=item&id=' . (int) $item->id
-            . '&category_id=' . (int) $urlCategoryId,
+            . '&category_id=' . $this->linkCategoryOf(item: $item),
         );
 
         // Only what the product itself offers is resolved and priced, as the cart stores it.
@@ -2200,6 +3076,11 @@ class ItemsModel extends UrlListModel
 
         // Engage the plugins on the dispatcher once (parity with the list path).
         $this->dispatchItemsListPrepare([$item]);
+
+        // Catalogue only: core's last word on the card's buy area, after the whole-page pass.
+        if ($this->getState('plugin.layouts', true)) {
+            $this->catalogueOnlyBuyArea(item: $item);
+        }
 
         return $item;
     }
@@ -2212,7 +3093,7 @@ class ItemsModel extends UrlListModel
      * item already carries its fields/options/combinations and resolved cart,
      * including the core's Choose options decision, which a plugin here may
      * still overwrite (the whole-page pass has the last word on the cart). The
-     * cards' surfaces are not the pass's to change (2.2.1): each card is handed
+     * cards' surfaces are not the pass's to change: each card is handed
      * its surfaces again after it, as core collected them, so a listener that
      * replaced or removed a card's map changes nothing on the page.
      *
@@ -2230,7 +3111,7 @@ class ItemsModel extends UrlListModel
             $handed[$key] = isset($item->surfaces) ? (array) $item->surfaces : null;
         }
 
-        // Mode A, a display phase, isolated (2.2.0): the item-fields group imported once through
+        // Broadcast, a display phase, isolated: the item-fields group imported once through
         // Joomla's own import (so each plugin is registered once per request), the page raised
         // once on the shared dispatcher; a listener that throws is logged with its name and the
         // listing renders without its contribution.
@@ -2257,10 +3138,15 @@ class ItemsModel extends UrlListModel
      * card, neither selector, nor spec, nor cart. The plugin may set card
      * SURFACES (aggregated onto $item->surfaces, each descriptor naming its
      * field, so the card renders the same buyer-facing selector the product page
-     * does) and/or overwrite the card's CART region. We fill each layout's owner
-     * from the field's type. Plugin failures never take the card down. (The
-     * dispatcher engagement happens once in dispatchItemsListPrepare; a direct
-     * call needs no prior subscription.)
+     * does) and/or replace the card's CART region and add a CART child, only
+     * through the event's setters (setCartLayout..., setCartChildLayout...). We
+     * fill each layout's owner from the field's type. The card's cart and cart
+     * children are kept here and handed to the item after each field: a
+     * write to $item->cart or $item->cartChildren from this event is not kept, and
+     * a plugin that throws loses what it set, the other fields keeping theirs.
+     * Plugin failures never take the card down. (The dispatcher engagement
+     * happens once in dispatchItemsListPrepare; a direct call needs no prior
+     * subscription.)
      *
      * @param object $item The item being decorated.
      *
@@ -2275,9 +3161,14 @@ class ItemsModel extends UrlListModel
         $listed = array_flip($item->listingFieldIds);
 
         // The card's surfaces (emptied by setDefaultCart() for this draw) are collected here and handed to the item as a
-        // read-only map after each contribution (2.2.1): a plugin holding the item reads what the others contributed and
+        // read-only map after each contribution: a plugin holding the item reads what the others contributed and
         // cannot change it.
         $slots = [];
+
+        // The card's cart region and its children (setDefaultCart()'s, for this draw), changed only from the setters of a
+        // field event that succeeded and handed to the item after each field.
+        $cart = $item->cart;
+        $cartChildren = $item->cartChildren;
 
         // Card initial visibility painted server-side (no FOUC), same rule + state as JS.
         $showonBag = StateBagBuilder::fromItem($item);
@@ -2288,7 +3179,7 @@ class ItemsModel extends UrlListModel
             }
 
             try {
-                // The field's own plugin, through the plugin helper (2.2.0, mode B).
+                // The field's own plugin, through the plugin helper (targeted).
                 $plugin = $plugins->bootSingle(PluginId::from('alfa-item-fields', (string) $field->type));
 
                 if (!$plugins->declares($plugin, 'onItemListPrepare')) {
@@ -2305,19 +3196,18 @@ class ItemsModel extends UrlListModel
                 // role (variant->sel[]/item, option->opt[]/price). Loud in dev.
                 Surfaces::assertSelectorRole(
                     $event->getSurfaces(),
-                    \in_array((int) $field->id, $item->variant?->variantFieldIds ?? [], true),
+                    \in_array((int) $field->id, $item->variant->variantFieldIds ?? [], true),
                     (int) $field->id,
                     (string) $field->type,
                 );
 
                 // Aggregate this field's card surfaces onto the page slot map
-                // (insertion order). Legacy setLayout() bridges to BuyForm.
+                // (insertion order).
                 Surfaces::appendTo(
                     $slots,
                     $event,
                     'alfa-item-fields',
                     (string) $field->type,
-                    ItemListSurface::BuyForm->value,
                     Surfaces::showonAttr($field) . InitialState::hiddenAttr($field, $showonBag),
                     field: $field,
                 );
@@ -2333,7 +3223,7 @@ class ItemsModel extends UrlListModel
 
                 // Cart MAIN slot: last field that sets one wins (REPLACE).
                 if ($event->hasCartLayout()) {
-                    $item->cart = [
+                    $cart = [
                         'layout' => $event->getCartLayout(),
                         'layoutData' => $event->getCartLayoutData(),
                         'layoutPluginType' => $event->getCartLayoutPluginType() ?: 'alfa-item-fields',
@@ -2343,7 +3233,7 @@ class ItemsModel extends UrlListModel
 
                 // Cart CHILD slot: same granular contract as MAIN, but APPEND (sibling).
                 if ($event->hasCartChild()) {
-                    $item->cartChildren[] = [
+                    $cartChildren[] = [
                         'layout' => $event->getCartChildLayout(),
                         'layoutData' => $event->getCartChildLayoutData(),
                         'layoutPluginType' => $event->getCartChildLayoutPluginType() ?: 'alfa-item-fields',
@@ -2351,22 +3241,64 @@ class ItemsModel extends UrlListModel
                     ];
                 }
             } catch (Throwable $e) {
-                // Same rule: the card keeps its default cart layout, but the
-                // plugin that failed to supply one is named.
+                // The field draws nothing on the card and the plugin is named; the card keeps the other fields' parts.
                 Log::add(
-                    'onItemListPrepare failed for field type "' . (string) $field->type . '", card kept its default cart layout: '
-                    . $e->getMessage(),
+                    'onItemListPrepare failed for the field #' . (int) $field->id
+                    . ' of the plugin alfa-item-fields.' . (string) $field->type . ', its part of the card left out: '
+                    . ErrorText::of($e),
                     Log::ERROR,
                     'com_alfa',
                 );
             }
+
+            // Handed after each field: what a plugin wrote on the item's cart outside the setters is not kept.
+            $item->cart = $cart;
+            $item->cartChildren = $cartChildren;
         }
 
-        // Handed once more after the last field (2.2.1): a plugin that changed the card's surfaces and then failed has
+        // Handed once more after the last field: a plugin that changed the card's surfaces and then failed has
         // its field caught above, and its change must not outlive it.
         $item->surfaces = new SurfaceMap($slots);
 
+        // Catalogue only: the card's buy area as core draws it in the mode. The fields that drew a selector are
+        // still answered, so the card resolves the variant it shows as when selling. Handed again after the whole-page
+        // pass, which runs after this one.
+        $this->catalogueOnlyBuyArea(item: $item);
+
         return $drawnFieldIds;
+    }
+
+    /**
+     * A card's buy area in catalogue-only mode, core's last word: the buy form's slot holds only plain read-only
+     * lists of the card's own fields (its listing fields, the informational ones left to its specifications), whoever
+     * contributed to it, and the cart main slot is none, whatever a plugin set. Called after the per-card field events
+     * and again after the whole-page pass (onItemsListPrepare), the last two passes that can change it; repeatable. A
+     * card that sells is left as it is.
+     *
+     * @param object $item The drawn card (->sellsOnline, ->fields, ->listingFieldIds, ->surfaces).
+     *
+     * @since  3.0.0
+     */
+    protected function catalogueOnlyBuyArea(object $item): void
+    {
+        if ($item->sellsOnline ?? true) {
+            return;
+        }
+
+        $listed = array_flip(array_map('intval', (array) ($item->listingFieldIds ?? [])));
+        $item->surfaces = new SurfaceMap(ReadOnlyFields::replace(
+            slots: $item->surfaces instanceof SurfaceMap ? $item->surfaces->toArray() : (array) ($item->surfaces ?? []),
+            fields: (array) ($item->fields ?? []),
+            buySlots: [ItemListSurface::BuyForm->value],
+            listed: array_values(array_map(
+                static fn (object $field): int => (int) $field->id,
+                array_filter(
+                    (array) ($item->fields ?? []),
+                    static fn (object $field): bool => isset($listed[(int) $field->id]) && empty($field->informational),
+                ),
+            )),
+        ));
+        $item->cart = ReadOnlyFields::NO_CART;
     }
 
     // Filter option helpers
@@ -2383,10 +3315,17 @@ class ItemsModel extends UrlListModel
      */
     public function getAvailablePriceRange(): array
     {
+        // Catalogue only: no price is read, so there is no range; nor while the visitor's own prices are not in the
+        // index yet (another context's range would not be theirs).
+        if (!ShopMode::sellsOnline() || !$this->pricesReadable()) {
+            return ['min' => null, 'max' => null];
+        }
+
         $model = $this->createFilterSubModel([
             'filter.price_min',
             'filter.price_max',
             'filter.on_sale',
+            'filter.new',
             'filter.discount_amount_min',
             'filter.discount_percent_min',
         ]);
@@ -2399,10 +3338,9 @@ class ItemsModel extends UrlListModel
                 'MIN(pf.final_price) AS price_min',
                 'MAX(pf.final_price) AS price_max',
             ])
-            ->where('pf.final_price IS NOT NULL')
-            ->where('pf.final_price > 0');
+            ->where('pf.final_price IS NOT NULL');
 
-        // The filter module asks for this facet more than once per render; the
+        // A filters module asks for this facet more than once per render; the
         // heavy price-index query is identical for the same filter state, so memo
         // by the built statement and the values bound to it.
         static $cache = [];
@@ -2421,12 +3359,6 @@ class ItemsModel extends UrlListModel
     }
 
     /**
-     * Return available manufacturers for the current non-manufacturer filters.
-     *
-     * @return array Keyed by id: [1 => ['id' => 1, 'name' => 'Nike'], ...]
-     * @since  1.0.0
-     */
-    /**
      * How many of the products under the other active filters are sellable right now,
      * and how many are not: the availability facet's two counts. Asked with the
      * stock filter itself removed, as every facet is, so the counts describe what
@@ -2438,22 +3370,34 @@ class ItemsModel extends UrlListModel
      */
     public function getAvailableStockCounts(): array
     {
-        $model = $this->createFilterSubModel(['filter.stock']);
         $sellable = (new StockVisibilityPolicy())->sellableExpression('a');
-        $out = [];
+        $base = $this->createFilterSubModel(['filter.stock'])->getListQuery();
+        $base->clear('select')
+            ->clear('order')
+            ->clear('group')
+            ->select('COUNT(DISTINCT a.id)');
+        $queries = [];
 
         foreach (['in' => $sellable, 'out' => 'NOT ' . $sellable] as $key => $predicate) {
-            $query = $model->getListQuery();
-            $query->clear('select')
-                ->clear('order')
-                ->clear('group')
-                ->select('COUNT(DISTINCT a.id)')
-                ->where($predicate);
+            $queries[$key] = (clone $base)->where($predicate);
+        }
 
+        // A filters module asks for this facet more than once per render (its asset checks and its layout); the two
+        // counts are identical for the same filter state, so memo by the built statement and the values bound to it.
+        static $cache = [];
+        $memo = self::statementKey(query: $queries['in']);
+
+        if (isset($cache[$memo])) {
+            return $cache[$memo];
+        }
+
+        $out = [];
+
+        foreach ($queries as $key => $query) {
             $out[$key] = (int) $this->getDatabase()->setQuery($query)->loadResult();
         }
 
-        return $out;
+        return $cache[$memo] = $out;
     }
 
     /**
@@ -2473,6 +3417,12 @@ class ItemsModel extends UrlListModel
         return \count($picked) === 1 ? $picked[0] : '';
     }
 
+    /**
+     * Return available manufacturers for the current non-manufacturer filters.
+     *
+     * @return array Keyed by id: [1 => ['id' => 1, 'name' => 'Nike'], ...]
+     * @since  1.0.0
+     */
     public function getAvailableManufacturers(): array
     {
         $model = $this->createFilterSubModel(['filter.manufacturer']);
@@ -2501,6 +3451,340 @@ class ItemsModel extends UrlListModel
     }
 
     /**
+     * The labels the filters offer that reach at least one product of the current result, under every other active
+     * filter (the label facet drops its own selection, as the manufacturers facet does), by id, in the order of the
+     * Labels screen: [id => ['id' => 3, 'name' => 'Black Friday', 'count' => 12]]; the count is read only when asked
+     * for, in the same query. Only labels set as filterable are offered (Labels::filterable()), whatever products show.
+     * A product shows a label as its card does: given it one by one, or reached by its categories and not turned off.
+     *
+     * @param bool $withCounts Whether each label comes with how many products of the result show it.
+     *
+     * @return array<int, array{id: int, name: string, count?: int}>
+     *
+     * @since  3.0.0
+     */
+    public function getAvailableLabels(bool $withCounts = false): array
+    {
+        $offered = Labels::filterable();
+
+        if ($offered === []) {
+            return [];
+        }
+
+        $model = $this->createFilterSubModel(['filter.label']);
+        $db = $this->getDatabase();
+
+        // The pairs of a product and a label it shows, as its card does (ItemLabels::pairsSql()): given one by one, or
+        // reached by the label's categories among those the visitor sees, and not turned off.
+        $pairs = ItemLabels::pairsSql(db: $db, labelIds: array_keys($offered), scopes: Labels::scopes(), within: (string) $this->visibleCategories());
+        $query = $model->getListQuery();
+        $query->clear('select')
+            ->clear('order')
+            ->clear('group')
+            ->join('INNER', '(' . $pairs . ') AS ' . $db->quoteName('lf') . ' ON ' . $db->quoteName('lf.item_id') . ' = ' . $db->quoteName('a.id'))
+            ->select($db->quoteName('lf.label_id') . ', COUNT(DISTINCT ' . $db->quoteName('a.id') . ') AS ' . $db->quoteName('cnt'))
+            ->group($db->quoteName('lf.label_id'));
+
+        // Same facet, asked more than once per render: memo by the built statement and the values bound to it.
+        static $cache = [];
+        $key = self::statementKey(query: $query);
+
+        if (!isset($cache[$key])) {
+            $cache[$key] = $db->setQuery($query)->loadAssocList('label_id') ?: [];
+        }
+
+        $out = [];
+
+        foreach ($offered as $id => $label) {
+            if (!isset($cache[$key][$id])) {
+                continue;
+            }
+
+            $out[$id] = ['id' => $id, 'name' => $label->name] + ($withCounts ? ['count' => (int) $cache[$key][$id]['cnt']] : []);
+        }
+
+        return $out;
+    }
+
+    /**
+     * The discount rules the filters offer: the published rules set to show in the shop's filters (their In the shop's
+     * filters switch) that price at least one product of the current result now, under every other active filter (the
+     * discount facet drops its own selection, as the labels facet does), read as the listing's discount filter reads
+     * them: from the rules the price index recorded beside the visitor's own row
+     * ({@see PriceIndexSyncService::discountedSql()}), so a product whose own sale stands in for the rules counts for
+     * none. By id, in the order of the Discounts screen, each with the name the shopper reads (the customer's name when
+     * the rule has one): [id => ['id' => 14, 'name' => 'Black Friday', 'count' => 12]]; the count only when asked for.
+     * One grouped read over the result, the same index the listing reads, whatever the number of rules. Asked by a
+     * filters module that shows its Discount section (its own Show, or Use Global while the Options show the discount
+     * filter): the module's choice decides, not the Options. None with no price read (catalogue only), while the index
+     * is built after an update or while the visitor's own prices are not in it yet: the listing's discount filter
+     * would match nothing then.
+     *
+     * @param bool $withCounts Whether each rule comes with how many products of the result it prices.
+     *
+     * @return array<int, array{id: int, name: string, count?: int}>
+     *
+     * @since  3.0.0
+     */
+    public function getAvailableDiscounts(bool $withCounts = false): array
+    {
+        if (!ShopMode::sellsOnline() || !$this->pricesReadable() || PriceIndexSyncService::isBuilding()) {
+            return [];
+        }
+
+        $model = $this->createFilterSubModel(['filter.discount']);
+        $db = $this->getDatabase();
+        $row = static fn (string $column): string => $db->quoteName('pd.' . $column) . ' = ' . $db->quoteName('pf.' . $column);
+
+        // The sub-model reads the visitor's index row of every product as pf; the rules it recorded join it.
+        $query = $model->getListQuery();
+        $query->clear('select')
+            ->clear('order')
+            ->clear('group')
+            ->join('INNER', $db->quoteName(PriceIndexSyncService::DISCOUNTS_TABLE, 'pd') . ' ON ' . implode(' AND ', array_map($row, ['context_id', 'item_id', 'combination_id', 'valid_from'])))
+            ->join('INNER', $db->quoteName('#__alfa_discounts', 'dr') . ' ON ' . $db->quoteName('dr.id') . ' = ' . $db->quoteName('pd.discount_id') . ' AND ' . $db->quoteName('dr.state') . ' = 1 AND ' . $db->quoteName('dr.filterable') . ' = 1')
+            ->select($db->quoteName('pd.discount_id') . ', COUNT(DISTINCT ' . $db->quoteName('a.id') . ') AS ' . $db->quoteName('cnt'))
+            ->group($db->quoteName('pd.discount_id'));
+
+        // Same facet, asked more than once per render: memo by the built statement and the values bound to it.
+        static $cache = [];
+        $key = self::statementKey(query: $query);
+
+        if (!isset($cache[$key])) {
+            $cache[$key] = $db->setQuery($query)->loadAssocList('discount_id') ?: [];
+        }
+
+        if ($cache[$key] === []) {
+            return [];
+        }
+
+        // The rules' names in the page's language, the customer's name first (a column a shop that has saved no rule
+        // since the update has not yet reads empty), in the order of the Discounts screen.
+        $names = $db->getQuery(true)
+            ->select($db->quoteName(['d.id', 'd.ordering']))
+            ->from($db->quoteName('#__alfa_discounts', 'd'))
+            ->whereIn($db->quoteName('d.id'), array_map('intval', array_keys($cache[$key])))
+            ->order($db->quoteName('d.ordering') . ' ASC, ' . $db->quoteName('d.id') . ' ASC');
+
+        MultilingualHelper::addMultilingualJoinToQuery(
+            query:             $names,
+            mainAlias:         'd',
+            mainPrimaryColumn: 'id',
+            langTableBase:     '#__alfa_discounts',
+            langPrimaryColumn: 'id_discount',
+            fields:            ['name', 'name_customer'],
+        );
+
+        $out = [];
+
+        foreach ($db->setQuery($names)->loadObjectList() ?: [] as $rule) {
+            $id = (int) $rule->id;
+            $name = trim((string) ($rule->name_customer ?? '')) ?: trim((string) ($rule->name ?? ''));
+
+            $out[$id] = ['id' => $id, 'name' => $name] + ($withCounts ? ['count' => (int) $cache[$key][$id]['cnt']] : []);
+        }
+
+        return $out;
+    }
+
+    /**
+     * Whether the products list's own filters, its bar, show a discount rule that narrows the list (Options > General >
+     * Catalog, Discount filter). Hidden, the bar carries the rules unseen, so a menu item's preset still lists its rules'
+     * products. A filters module set to Use Global follows the same setting through its own helper, and one set to Show
+     * or Hide follows its own choice.
+     *
+     * @since  3.0.0
+     */
+    private static function discountFilterShown(): bool
+    {
+        return (int) ComponentHelper::getParams('com_alfa')->get('discount_filter', 1) === 1;
+    }
+
+    /**
+     * Of these discount rules, the ones the shop's filters offer (their In the shop's filters switch), in the order
+     * given: one read by id.
+     *
+     * @param int[] $ids The rules.
+     *
+     * @return int[]
+     *
+     * @since  3.0.0
+     */
+    private function offeredDiscounts(array $ids): array
+    {
+        $db = $this->getDatabase();
+        $offered = array_map('intval', $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('id'))
+                ->from($db->quoteName('#__alfa_discounts'))
+                ->whereIn($db->quoteName('id'), $ids)
+                ->where($db->quoteName('filterable') . ' = 1'),
+        )->loadColumn() ?: []);
+
+        return array_values(array_intersect($ids, $offered));
+    }
+
+    /**
+     * What the facets of the current result are read from, as one key: every filter state they are read under
+     * ({@see self::FACET_STATES}), and the context that changes their answer: the language, what the visitor may see
+     * (their access profile), the prices the visitor reads (the price index's context, whether their prices are in it,
+     * the index being built after an update), the stock settings, whether the shop sells online, and the shop's Options.
+     * Two requests with the same key are answered the same facets while the stamp ({@see self::getFacetStamp()}) is the
+     * same, so a figure stored from them is stored under this key and that stamp.
+     *
+     * @api READ ONLY: the key of the facets of the current result, for an extension that stores figures of them (the
+     *      filters modules do), served while getFacetStamp() is the one they were stored under.
+     *
+     * @since  3.0.0
+     */
+    public function getFacetKey(): string
+    {
+        $states = [];
+
+        foreach (self::FACET_STATES as $key) {
+            $states[$key] = $this->getState($key);
+        }
+
+        $sellsOnline = ShopMode::sellsOnline();
+        $readable = $sellsOnline && $this->pricesReadable();
+
+        return md5(serialize([
+            $states,
+            MultilingualHelper::getCurrentLanguageTag(),
+            (new CatalogAccessPolicy())->cacheKey(),
+            $sellsOnline,
+            $readable,
+            $readable ? PriceIndexSyncService::readContext(context: PriceContext::fromSession()) : null,
+            PriceIndexSyncService::isBuilding(),
+            (new StockVisibilityPolicy())->cacheKey(),
+            ComponentHelper::getParams('com_alfa')->toString(),
+        ]));
+    }
+
+    /**
+     * The numbers a figure stored from the facets is current under: the catalogue's revision, which moves after every
+     * committed change of the products, their prices, fields, labels, discount rules, categories and manufacturers
+     * ({@see CatalogueRevision}), and the inventory version, which moves after every stock command. A stored figure is
+     * served while both are the ones it was stored under; what moves neither (a publishing window opening as time
+     * passes) is bounded by the store's own age.
+     *
+     * @api READ ONLY: [the catalogue revision, the inventory version], for an extension that stores figures of the facets.
+     *
+     * @return array{0: int, 1: int}
+     *
+     * @since  3.0.0
+     */
+    public function getFacetStamp(): array
+    {
+        $db = $this->getDatabase();
+
+        return [CatalogueRevision::current(db: $db), InventoryAvailabilityService::inventoryVersion(db: $db)];
+    }
+
+    /**
+     * The best sellers of the current result: the ids of the products the listing shows under the active filters
+     * (category, manufacturers, labels and the rest), most units sold first, never more than asked for. The filters
+     * and the listing's visibility apply BEFORE the ranking: the listing's own query is joined to the units sold per
+     * product, in one statement, so the answer holds the asked number of best sellers whenever that many of the
+     * result's products have sold. A product with no sale in the period is not a best seller and is absent.
+     *
+     * A cancelled sale is not a sale, and trashed orders never count. The period is on the order's creation moment,
+     * in UTC like the stored value.
+     *
+     * @param int $days The period in days; 0 = all time.
+     * @param int $limit The most ids to return, at least 1.
+     *
+     * @return int[] Product ids, most sold first.
+     *
+     * @since  3.0.0
+     */
+    public function getBestSellingIds(int $days, int $limit): array
+    {
+        $db = $this->getDatabase();
+
+        // The units sold per product. No bound value in it: it is written into the listing's query, whose own
+        // bound values keep their names.
+        $sales = $db->getQuery(true)
+            ->select($db->quoteName('oi.id_item') . ', SUM(' . $db->quoteName('oi.quantity') . ') AS ' . $db->quoteName('sold'))
+            ->from($db->quoteName('#__alfa_order_items', 'oi'))
+            ->join('INNER', $db->quoteName('#__alfa_orders', 'o') . ' ON ' . $db->quoteName('o.id') . ' = ' . $db->quoteName('oi.id_order'))
+            ->where($db->quoteName('o.state') . ' <> -2')
+            ->group($db->quoteName('oi.id_item'));
+
+        $cancelled = array_values(array_filter(array_map('intval', OrderStatusHelper::getCancelledIds())));
+
+        if ($cancelled !== []) {
+            $sales->where($db->quoteName('o.id_order_status') . ' NOT IN (' . implode(',', $cancelled) . ')');
+        }
+
+        if ($days > 0) {
+            $sales->where($db->quoteName('o.created') . ' >= ' . $db->quote(Factory::getDate('-' . $days . ' days')->toSql()));
+        }
+
+        $model = $this->createFilterSubModel([]);
+
+        // The listing joins a product once per category and manufacturer it has: its total is one value on every
+        // such row, so MAX reads it once.
+        $query = $model->getListQuery();
+        $query->clear('select')
+            ->clear('order')
+            ->clear('group')
+            ->join('INNER', '(' . $sales . ') AS ' . $db->quoteName('bs') . ' ON ' . $db->quoteName('bs.id_item') . ' = ' . $db->quoteName('a.id'))
+            ->select($db->quoteName('a.id') . ', MAX(' . $db->quoteName('bs.sold') . ') AS ' . $db->quoteName('sold'))
+            ->group($db->quoteName('a.id'))
+            ->order($db->quoteName('sold') . ' DESC, ' . $db->quoteName('a.id') . ' DESC')
+            ->setLimit(max(1, $limit));
+
+        return array_map('intval', $db->setQuery($query)->loadColumn() ?: []);
+    }
+
+    /**
+     * How many products of the current result each of these manufacturers has, under every other active filter (the
+     * manufacturers' own selection dropped, as their facet does): [manufacturer id => products], all in one grouped
+     * statement of the listing's own query, so a count follows exactly what the listing would show this visitor
+     * (visibility, publishing, the stock policy). A manufacturer with no product in the result is absent.
+     *
+     * @param int[] $manufacturerIds The manufacturers to count for.
+     *
+     * @return array<int, int>
+     *
+     * @since  3.0.0
+     */
+    public function getManufacturerCounts(array $manufacturerIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $manufacturerIds), static fn (int $id): bool => $id > 0)));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $model = $this->createFilterSubModel(['filter.manufacturer']);
+        $db = $this->getDatabase();
+
+        $query = $model->getListQuery();
+        $query->clear('select')
+            ->clear('order')
+            ->clear('group')
+            ->whereIn($db->quoteName('man.manufacturer_id'), $ids)
+            ->select($db->quoteName('man.manufacturer_id') . ', COUNT(DISTINCT ' . $db->quoteName('a.id') . ') AS ' . $db->quoteName('cnt'))
+            ->group($db->quoteName('man.manufacturer_id'));
+
+        // Same counts, asked more than once per render: memo by the built statement and the values bound to it.
+        static $cache = [];
+        $key = self::statementKey(query: $query);
+
+        if (!isset($cache[$key])) {
+            $cache[$key] = [];
+
+            foreach ($db->setQuery($query)->loadAssocList() ?: [] as $row) {
+                $cache[$key][(int) $row['manufacturer_id']] = (int) $row['cnt'];
+            }
+        }
+
+        return $cache[$key];
+    }
+
+    /**
      * Return available categories for the current non-category filters.
      *
      * @return array Keyed by id: [2 => ['id' => 2, 'name' => 'Shoes'], ...]
@@ -2526,7 +3810,7 @@ class ItemsModel extends UrlListModel
 
     /**
      * Return the available item-field values for the current filters, grouped by
-     * field, for the filters module facets.
+     * field, for a filters module's facets.
      *
      * SELF-EXCLUSION IS AXIS-LOCAL. A value facet for field F drops ONLY
      * `filter.fields[F]` (so picking Color=Red still lists every Color) while
@@ -2582,13 +3866,13 @@ class ItemsModel extends UrlListModel
      * because the ShowOn resolver needs to know what WOULD render in order to decide
      * what may be hidden, and calling the public method there would recurse.
      *
-     * @return array<int, array{id: int, name: string, label: string, type: string, render_as: string, showon: array|null, showon_effect: string, values: array<int, array{id: int, name: string, count: int, params: array}>}>
+     * @return array<int, array{id: int, label: string, type: string, render_as: string, showon: array|null, showon_effect: string, values: array<int, array{id: int, name: string, count: int, params: array}>}>
      * @since  2.0.0
      */
     private function buildFacetValues(): array
     {
         // Per-request memo shared across model INSTANCES: the View (inline filter
-        // bar) and the mod_alfa_filters module each boot their own Items model but
+        // bar) and a filters module each boot their own Items model but
         // read the SAME request, so one computation serves both.
         static $resultCache = [];
 
@@ -2611,7 +3895,7 @@ class ItemsModel extends UrlListModel
         // storage engine or an unrelated write. This is the ONE place facet order is
         // produced; every consumer preserves the array order it is handed.
         $fieldsQuery = $db->getQuery(true)
-            ->select($db->quoteName(['id', 'field_name', 'type', 'params', 'ordering']))
+            ->select($db->quoteName(['id', 'type', 'params', 'ordering']))
             ->from($db->quoteName('#__alfa_item_fields'))
             ->where($db->quoteName('filterable') . ' = 1')
             ->where($db->quoteName('state') . ' = 1')
@@ -2855,11 +4139,10 @@ class ItemsModel extends UrlListModel
             $groupsByValue += (array) ($reported['groups'] ?? []);
 
             $result[$fieldId] = [
-                'id' => $fieldId,
-                // The machine name is the ShowOn operand prefix (`size.value`) and the
+                // The field's number is the ShowOn operand prefix (`7.value`) and the
                 // `data-showon-name` the browser engine reads its state from.
-                'name' => (string) $field->field_name,
-                'label' => $fieldLabels[$fieldId]['name'] ?? $field->field_name,
+                'id' => $fieldId,
+                'label' => $fieldLabels[$fieldId]['name'] ?? ('#' . $fieldId),
                 'type' => $field->type,
                 'render_as' => (string) $fieldParams->get('filter_render_as', 'checkboxes'),
                 'showon' => self::decodeShowonRule($fieldParams->get('showon')),
@@ -3016,7 +4299,7 @@ class ItemsModel extends UrlListModel
         }
 
         try {
-            // The field's own plugin, through the plugin helper (2.2.0, mode B).
+            // The field's own plugin, through the plugin helper (targeted).
             $plugins = AlfaPluginHelper::get();
             $plugin = $plugins->bootSingle(PluginId::from('alfa-item-fields', $type));
 
@@ -3047,7 +4330,7 @@ class ItemsModel extends UrlListModel
             ];
         } catch (Throwable $e) {
             Log::add(
-                'onItemFieldValueFacetGroups failed for field type "' . $type . '": ' . $e->getMessage(),
+                'onItemFieldValueFacetGroups failed for field type "' . $type . '": ' . ErrorText::of($e),
                 Log::WARNING,
                 'com_alfa',
             );
@@ -3251,10 +4534,11 @@ class ItemsModel extends UrlListModel
      */
     private function resolveFacetShowon(): array
     {
-        // A facet sub-model is handed the parent's already-effective state; only the
-        // request-driven model resolves, which is also what stops the recursion
-        // (buildFacetValues runs sub-model queries).
-        if ($this->ignoreRequest) {
+        // A facet sub-model is handed the parent's already-effective state; only a model read
+        // from an address resolves, the request's or one a caller hands (filterAs()) read as
+        // the page reads it, which is also what stops the recursion (buildFacetValues runs
+        // sub-model queries, and a sub-model is handed no address).
+        if ($this->ignoreRequest && $this->addressFilters === null) {
             return [];
         }
 
@@ -3387,7 +4671,7 @@ class ItemsModel extends UrlListModel
 
             $selected = array_values(array_unique(array_map('intval', (array) ($active[$fieldId] ?? []))));
 
-            $bag->put((string) $facet['name'], [
+            $bag->put((string) (int) $fieldId, [
                 // Mirror the browser StateReader exactly (none -> null, one -> scalar,
                 // many -> array) so the server prune and the client engine can never
                 // reach different conclusions from the same selection.
@@ -3576,34 +4860,9 @@ class ItemsModel extends UrlListModel
      */
     public function createFilterSubModel(array $excludeKeys): self
     {
-        $component = $this->app->bootComponent('com_alfa');
+        $model = Models::create(self::class, ['ignore_request' => true]);
 
-        /** @var self $model */
-        $model = $component->getMVCFactory()->createModel('Items', 'Site', ['ignore_request' => true]);
-
-        foreach ([
-            'filter.id',
-            'filter.search',
-            // THE INTENT TRAVELS WITH THE SEARCH, and it is not optional here: a facet
-            // sub-model runs the SAME search the listing ran, and the intent now selects
-            // retrieval WIDTH and the candidate cap, not merely whether analytics record
-            // it. Left unset, this model declares nothing, the fail-closed default reads
-            // TYPEAHEAD, and the facets are then computed from a prefix-widened, tightly
-            // capped candidate set while the listing beside them used another: filter
-            // options that do not match the products shown.
-            'search.intent',
-            'filter.category_id',
-            'filter.category',
-            'filter.manufacturer',
-            'filter.fields',
-            'filter.groups',
-            'filter.price_min',
-            'filter.price_max',
-            'filter.on_sale',
-            'filter.discount_amount_min',
-            'filter.discount_percent_min',
-            'filter.stock',
-        ] as $key) {
+        foreach (self::FACET_STATES as $key) {
             $model->setState($key, $this->getState($key));
         }
 
@@ -3709,6 +4968,25 @@ class ItemsModel extends UrlListModel
             $result[$id] = array_merge(['id' => $id], $mapping[$id] ?? []);
         }
         return $result;
+    }
+
+    /**
+     * The category a product's link goes through ({@see CategoryAncestry::linkCategory()}): the listing's own category
+     * when its page opens, else the product's main category when its page opens, else the first of its categories whose
+     * page opens; 0 when none opens. A product listed under no category, or under none that opens, links by its own
+     * address, never through a category page the visitor is refused.
+     *
+     * @param object $item The product's row, with its categories (category_ids) and its main category.
+     *
+     * @since  3.0.0
+     */
+    private function linkCategoryOf(object $item): int
+    {
+        return CategoryAncestry::linkCategory(
+            default:     (int) ($item->id_category_default ?? 0),
+            categoryIds: array_map('intval', $this->extractIds(isset($item->category_ids) ? (string) $item->category_ids : null)),
+            asked:       (int) $this->categoryId,
+        );
     }
 
     /**

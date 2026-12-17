@@ -8,17 +8,23 @@
  *
  * Get Field Actions Event
  *
- * Asks a field's plugin for the action buttons to show on a backend surface
- * where that field participates: the SAME fluent contract as the payments
- * GetPaymentActionsEvent. The SCOPE says which surface is asking, and the
- * event arrives PRE-BOUND to this row+field (ScopedFieldEvent), so the plugin
- * reads this row's config via $this->getConfig($event), no table knowledge:
+ * Asks a field's plugin for the actions it offers on one row: the SAME fluent
+ * contract as the payments GetPaymentActionsEvent. The SCOPE says which row is
+ * asking, and the event arrives PRE-BOUND to this row+field (ScopedFieldEvent),
+ * so the plugin reads this row's config via $this->getConfig($event), no table
+ * knowledge:
  *
- *   'combination'  a variation row in the Studio
- *   'option'       an option row on the item edit
- *   'item'         the item-level field setup
- *   'order'        an order line on the admin order edit (the customer's saved
- *                  snapshot, order stage, task #7)
+ *   'combination'  a variant of the product: the Studio draws the buttons
+ *   'option'       an option of the product: the Options tab draws the buttons
+ *   'item'         the product itself: no screen draws them, the REST API
+ *                  answers them
+ *   'order'        a line of an order: no screen draws them, the REST API
+ *                  answers them; the config read and saved is the product's,
+ *                  and running one needs Orders: Edit too
+ *
+ * The REST API answers the actions of all four and runs them
+ * (v1/alfa/items/:id/fields/:fieldId/actions), and so does the action page at
+ * an address that names the scope.
  *
  *   public function onGetFieldActions($event) {
  *       if ($event->getScope() === 'combination') {
@@ -43,7 +49,7 @@ class GetFieldActionsEvent extends AbstractImmutableEvent implements ScopedField
     use HasPluginActionsTrait;
 
     /**
-     * The surface asking: 'item' | 'combination' | 'option' | 'order'.
+     * The row asking: 'item' | 'combination' | 'option' | 'order'.
      *
      * @since  2.0.0
      */

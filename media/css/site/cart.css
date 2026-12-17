@@ -1,6 +1,11 @@
+/**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
 
-
-.cart-item-remove{
+:where(.alfa-app) .cart-item-remove{
     background: none;       /* Remove background */
     border: none;           /* Remove border */
     padding: 0;             /* Remove padding */
@@ -8,11 +13,12 @@
     font: inherit;          /* Inherit font properties from parent */
     color: inherit;         /* Inherit text color */
     cursor: pointer;        /* Ensure the cursor is still a pointer on hover */
-    outline: none;          /* Remove focus outline */
 }
 
-.cart-item-remove:focus {
-    outline: none;          /* Remove focus outline when the button is focused */
+/* The keyboard's focus shows, as on the storefront's other controls. */
+:where(.alfa-app) .cart-item-remove:focus-visible {
+    outline: 2px solid var(--alfa-selected);
+    outline-offset: 2px;
 }
 
 
@@ -20,7 +26,7 @@
 /* The quantity cell stays a table cell: its stepper and remove button share an inner
    row, an inline box that follows the cell's alignment, centred on wide screens and at
    the end of the stacked cell on phones, opposite the column's label. */
-.com-alfa.cart-wrapper .quantity-control {
+:where(.alfa-app) .cart-wrapper .quantity-control {
     display: inline-flex;
     /* Remove drops under the spinner instead of overflowing the fixed-width column */
     flex-wrap: wrap;
@@ -31,47 +37,84 @@
     vertical-align: middle;
 }
 
-/* Chosen configuration (variants / options / custom) listed under the line name */
-.cart-item-fields {
-    list-style: none;
-    margin: 6px 0 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-}
-
-.cart-item-fields li {
-    font-size: 0.82rem;
-    line-height: 1.4;
-}
-
-.cart-item-field-label {
-    font-weight: 600;
-    color: var(--alfa-surface-color);
-}
-
-.cart-item-field-value {
-    color: var(--alfa-muted-color);
-}
-
 /* Edit sits under the name + configuration; inline-block .action keeps the mobile
    stacked layout intact. */
-.com-alfa .cart-item-edit {
+:where(.alfa-app) .cart-item-edit {
     margin-top: 6px;
 }
 
 /* Checkout customer / payment-shipment columns: auto-responsive, NO media query
    (collapses to one column on narrow screens), like .item-container. */
-.cart-form-grid {
+:where(.alfa-app) .cart-form-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
     gap: 1.5rem;
 }
 
 /* Payment / shipment method blocks (replaces Bootstrap .mb-3). */
-.cart-methods {
+:where(.alfa-app) .cart-methods {
     margin-bottom: 1rem;
+}
+
+/* One payment or shipping method: its radio in a column of its own, its label (image, title, fee), its description
+   and what its plugin adds all in the second column, so the description starts under the title, never under the
+   radio. The radio sits on the title's first line (baseline), as it did inline; the label stays the radio's click
+   target. */
+:where(.alfa-app) .cart-method {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 0.5em;
+    align-items: baseline;
+}
+
+:where(.alfa-app) .cart-method + .cart-method {
+    margin-top: 0.5rem;
+}
+
+:where(.alfa-app) .cart-method > :not(input[type="radio"]) {
+    grid-column: 2;
+}
+
+:where(.alfa-app) .cart-method > input[type="radio"] {
+    margin: 0;
+}
+
+/* A method's description: a little smaller than its title, as on the product page's methods block
+   (.method-item-description). */
+:where(.alfa-app) .cart-method-desc {
+    margin: 0.25rem 0 0;
+    font-size: 0.875rem;
+}
+
+/* A payment or shipping method's image, before its title: held to the token's height, never wider than a
+   few words, its own proportions kept. */
+:where(.alfa-app) :where(.method-image) {
+    display: inline-block;
+    margin-inline-end: 0.5em;
+    vertical-align: middle;
+}
+
+:where(.alfa-app) :where(.method-image img) {
+    display: block;
+    width: auto;
+    height: auto;
+    max-height: var(--alfa-method-image-height);
+    max-width: 6rem;
+}
+
+/* The fee a payment method adds to the order, after its title. */
+:where(.alfa-app) .cart-method-fee {
+    margin-inline-start: 0.5em;
+    color: var(--alfa-muted-color);
+    font-size: 0.9375rem;
+    white-space: nowrap;
+}
+
+/* A shipping method the cart's goods keep off the list, and the products it does not deliver. */
+:where(.alfa-app) .cart-methods-refused {
+    margin: 0.5rem 0 0;
+    color: var(--alfa-muted-color);
+    font-size: 0.9375rem;
 }
 
 /* Method-list messages: a dropped choice, or nothing offered in this context.
@@ -79,8 +122,8 @@
    info colour rather than sitting in body copy where they read as ordinary prose.
    The rule already carried `currentColor` on its border, so colouring the text
    colours the border with it. */
-.cart-methods-notice,
-.cart-methods-empty {
+:where(.alfa-app) .cart-methods-notice,
+:where(.alfa-app) .cart-methods-empty {
     margin: 0 0 0.75rem;
     padding: 0.5rem 0.75rem;
     border-left: 3px solid currentColor;
@@ -88,23 +131,22 @@
     font-size: 0.9375rem;
 }
 
-/* The empty cart's notice that the cart changed elsewhere. Under Alfa's root, not the
-   cart wrapper: a fresh empty page renders the empty layout alone (its own .com-alfa
-   root), a page emptied in place inside the wrapper, and the notice looks the same on
-   both. */
-.com-alfa .cart-changed-notice {
+/* The empty cart's notice that the cart changed elsewhere. Under the shop's class, not
+   the cart wrapper: a fresh empty page renders the empty layout alone, a page emptied in
+   place keeps it inside the cart wrapper, and the notice looks the same on both. */
+:where(.alfa-app) .cart-changed-notice {
     margin-block-start: 1rem;
     color: var(--alfa-info-color);
 }
 
 /* Cart page heading (replaces Bootstrap .text-center). */
-.cart-heading {
+:where(.alfa-app) .cart-heading {
     text-align: center;
 }
 
 /* Inline control rows (coupon, saved-info picker): structure only. */
-.cart-coupon-form,
-.cart-user-info {
+:where(.alfa-app) .cart-coupon-form,
+:where(.alfa-app) .cart-user-info {
     display: flex;
     align-items: center;
     gap: 0.5rem;
@@ -112,51 +154,53 @@
 }
 
 /* The coupon belongs to the totals block; align it under the Total. */
-.cart-coupon-form {
+:where(.alfa-app) .cart-coupon-form {
     justify-content: flex-end;
 }
 
-.cart-coupon-form .form-control,
-.cart-user-info .form-select {
+:where(.alfa-app) .cart-coupon-form .form-control,
+:where(.alfa-app) .cart-user-info .form-select {
     max-width: 280px;
 }
 
-/* Phones: the coupon's label above a full-width field, Apply beside it (2.2.0, UX-78). */
+/* Phones: the coupon's label above a full-width field, Apply beside it. */
 @media screen and (max-width: 600px) {
-    .cart-coupon-form {
+    :where(.alfa-app) .cart-coupon-form {
         flex-wrap: wrap;
     }
 
-    .cart-coupon-form label {
+    :where(.alfa-app) .cart-coupon-form label {
         flex-basis: 100%;
     }
 
-    .cart-coupon-form .form-control {
+    :where(.alfa-app) .cart-coupon-form .form-control {
         flex: 1;
         max-width: none;
     }
 }
 
-.cart-invoice-toggle {
+:where(.alfa-app) .cart-invoice-toggle {
     margin: 0.75rem 0;
 }
 
-.cart-invoice-toggle label {
+:where(.alfa-app) .cart-invoice-toggle label {
     display: flex;
     align-items: center;
     gap: 0.5rem;
 }
 
-.cart-user-info {
-    scroll-margin-top: 1rem;
+/* The picker's box after its redirect: brought under the page's sticky header, whose height a template sets as
+   --alfa-scroll-offset (Alfa.headerOffset measures the header when it is not set), with a little room. */
+:where(.alfa-app) .cart-user-info {
+    scroll-margin-top: calc(var(--alfa-scroll-offset, 0px) + 1rem);
 }
 
 /* Coupon remove: a token-protected POST rendered as a plain x affordance. */
-.cart-rule-remove-form {
+:where(.alfa-app) .cart-rule-remove-form {
     display: inline;
 }
 
-.cart-rule-remove {
+:where(.alfa-app) .cart-rule-remove {
     padding: 0;
     border: 0;
     background: none;
@@ -167,11 +211,11 @@
     opacity: 0.6;
 }
 
-.cart-rule-remove:hover {
+:where(.alfa-app) .cart-rule-remove:hover {
     opacity: 1;
 }
 
-/* THE LINES AND THEIR TOTALS, on the cart page and on the order completed page (both .cart-lines; the owner's s117).
+/* THE LINES AND THEIR TOTALS, on the cart page and on the order completed page (both .cart-lines).
    The lines table (general.css) shares its width equally among its columns, --cart-lines-columns of them; the summary
    under it (layouts/cart/summary.php) is as wide as the table, its labels start where the table starts and its amounts
    end on the edge the table's last (Total) column ends on, with the table's hairlines, cell padding and text size; only
@@ -182,11 +226,11 @@
    row's amount column towards the start, its end edge unmoved. The heading row holds the Items label (one size on both
    pages, .cart-lines-title) and, on the cart, Clear cart at the end edge.
    Logical properties only, so a right-to-left page mirrors. */
-.com-alfa.cart-wrapper .cart-lines {
+:where(.alfa-app) .cart-wrapper .cart-lines {
     --cart-lines-columns: 6;
 }
 
-.com-alfa.cart-wrapper .cart-lines-heading {
+:where(.alfa-app) .cart-wrapper .cart-lines-heading {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
@@ -194,52 +238,57 @@
     gap: 0.5rem 1rem;
 }
 
-.com-alfa.cart-wrapper .cart-lines-title {
+:where(.alfa-app) .cart-wrapper .cart-lines-title {
     font-size: 1.5em;
 }
 
-.com-alfa.cart-wrapper .summary-rows {
+/* A product name of one word longer than its column is wide wraps rather than widen the table past the page. */
+:where(.alfa-app) .cart-wrapper .cart-item-col-name {
+    overflow-wrap: anywhere;
+}
+
+:where(.alfa-app) .cart-wrapper .summary-rows {
     margin: 0;
     border: 1px solid var(--alfa-hairline);
 }
 
-.com-alfa.cart-wrapper .summary-row {
+:where(.alfa-app) .cart-wrapper .summary-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: baseline;
 }
 
-.com-alfa.cart-wrapper .summary-row + .summary-row {
+:where(.alfa-app) .cart-wrapper .summary-row + .summary-row {
     border-block-start: 1px solid var(--alfa-hairline);
 }
 
 /* A long or translated label wraps; an amount never does (below). */
-.com-alfa.cart-wrapper .summary-label,
-.com-alfa.cart-wrapper .summary-value {
+:where(.alfa-app) .cart-wrapper .summary-label,
+:where(.alfa-app) .cart-wrapper .summary-value {
     margin: 0;
     padding: 0.625em;
     font-weight: inherit;
     overflow-wrap: anywhere;
 }
 
-.com-alfa.cart-wrapper .summary-value {
+:where(.alfa-app) .cart-wrapper .summary-value {
     text-align: end;
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
     unicode-bidi: isolate;
 }
 
-.com-alfa.cart-wrapper .summary-was {
+:where(.alfa-app) .cart-wrapper .summary-was {
     display: block;
 }
 
-.com-alfa.cart-wrapper .summary-total {
+:where(.alfa-app) .cart-wrapper .summary-total {
     font-weight: 700;
 }
 
 /* Phones: the stacked cells' text size (general.css), so the lines and their totals read as one piece. */
 @media screen and (max-width: 600px) {
-    .com-alfa.cart-wrapper .cart-lines .cart-summary {
+    :where(.alfa-app) .cart-wrapper .cart-lines .cart-summary {
         font-size: 0.8em;
     }
 }
@@ -247,15 +296,68 @@
 /* Wide screens and the printed order: the summary continues the table, under its last row's line, its amounts in the
    Total column. */
 @media (min-width: 601px) {
-    .com-alfa.cart-wrapper .cart-lines .cart-money {
+    :where(.alfa-app) .cart-wrapper .cart-lines .cart-money {
         text-align: end;
     }
 
-    .com-alfa.cart-wrapper .cart-lines .summary-rows {
+    :where(.alfa-app) .cart-wrapper .cart-lines .summary-rows {
         border-block-start: 0;
     }
 
-    .com-alfa.cart-wrapper .cart-lines .summary-row {
+    :where(.alfa-app) .cart-wrapper .cart-lines .summary-row {
         grid-template-columns: minmax(0, 1fr) minmax(calc(100% / var(--cart-lines-columns)), max-content);
     }
+}
+
+/* The cart rules' goals (cart.rules_progress), from the shop's palette, light and dark: a dashed line round each
+   goal, the amount's bar in the lines' colour filled with the success colour, the figures muted, a goal met in the
+   success colour. */
+:where(.alfa-app) .cart-rule-goal {
+    margin: 0.8em 0;
+    padding: 0.7em 0.9em;
+    border: 1px dashed var(--alfa-hairline);
+    border-radius: 8px;
+}
+
+:where(.alfa-app) .cart-rule-goal-title {
+    font-weight: 600;
+    margin-bottom: 0.35em;
+}
+
+:where(.alfa-app) .cart-rule-goal-remaining {
+    font-size: 0.85em;
+    margin-bottom: 0.25em;
+}
+
+:where(.alfa-app) .cart-rule-goal-bar {
+    height: 8px;
+    border-radius: 999px;
+    background: var(--alfa-hairline);
+    overflow: hidden;
+}
+
+:where(.alfa-app) .cart-rule-goal-bar-fill {
+    height: 100%;
+    background: var(--alfa-success-color);
+}
+
+:where(.alfa-app) .cart-rule-goal-figures {
+    font-size: 0.75em;
+    color: var(--alfa-muted-color);
+    margin-top: 0.2em;
+}
+
+:where(.alfa-app) .cart-rule-goal-checklist {
+    list-style: none;
+    margin: 0.3em 0 0;
+    padding: 0;
+    font-size: 0.85em;
+}
+
+:where(.alfa-app) .cart-rule-goal-checklist > li {
+    margin: 0.15em 0;
+}
+
+:where(.alfa-app) .cart-rule-goal-checklist > li[data-done] {
+    color: var(--alfa-success-color);
 }

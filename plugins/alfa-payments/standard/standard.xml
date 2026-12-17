@@ -6,10 +6,10 @@
 	<author>Agamemnon Fakas</author>
 	<creationDate>2025-03-04</creationDate>
 	<authorEmail>info@easylogic.gr</authorEmail>
-	<authorUrl>http://easylogic.gr</authorUrl>
-	<version>2.2.1</version>
-	<!-- The Alfa Commerce lines this build is made for (2.2.1): it ships with Alfa Commerce 2.2. -->
-	<alfacore min="2.2" max="2.2"/>
+	<authorUrl>https://easylogic.gr</authorUrl>
+	<version>3.0.0</version>
+	<!-- The Alfa Commerce lines this build is made for: the line it ships with. -->
+	<alfacore min="3.0" max="3.0"/>
 	<description>PLG_ALFA_PAYMENTS_STANDARD_XML_DESCRIPTION</description>
 	<namespace path="src">Alfa\Plugin\AlfaPayments\Standard</namespace>
 	<files>

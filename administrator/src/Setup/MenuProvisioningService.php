@@ -12,14 +12,18 @@ namespace Alfa\Component\Alfa\Administrator\Setup;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\InstalledLanguage;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
-use Joomla\CMS\Component\ComponentHelper;
+use Alfa\Component\Alfa\Administrator\Helper\SignUpHelper;
+use Alfa\Component\Alfa\Administrator\Service\FailedException;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\LanguageFactoryInterface;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Table\Table;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -56,9 +60,9 @@ final class MenuProvisioningService
      *
      * Two tiers, and the difference is only what the setup check DEMANDS: shop and
      * cart are what "reachable" means (cart hosts checkout as layouts, so one item
-     * covers both), while account and registration are the customer-facing pages a
-     * merchant most often forgets: provisioned all the same, so forgetting costs
-     * nothing, but never gating the checklist.
+     * covers both), while account, orders and registration are the customer-facing
+     * pages a merchant most often forgets: provisioned all the same, so forgetting
+     * costs nothing, but never gating the checklist.
      *
      * @var array<string, array{title: string, alias: string}>
      * @since  2.0.0
@@ -67,6 +71,7 @@ final class MenuProvisioningService
         'items' => ['title' => 'COM_ALFA_SETUP_MENU_TITLE_SHOP',     'alias' => 'shop'],
         'cart' => ['title' => 'COM_ALFA_SETUP_MENU_TITLE_CART',     'alias' => 'cart'],
         'userinfo' => ['title' => 'COM_ALFA_SETUP_MENU_TITLE_ACCOUNT',  'alias' => 'my-account'],
+        'orders' => ['title' => 'COM_ALFA_SETUP_MENU_TITLE_ORDERS',   'alias' => 'my-orders'],
         'registration' => ['title' => 'COM_ALFA_SETUP_MENU_TITLE_REGISTER', 'alias' => 'register'],
     ];
 
@@ -104,9 +109,9 @@ final class MenuProvisioningService
      *
      * @return array<int, array{id: int, view: string, title: string}> What was created.
      *
-     * @throws RuntimeException When the site has no menu to create items in, or a row
-     *                          refuses to store: surfaced, never swallowed: a half
-     *                          provisioned storefront must be visible.
+     * @throws FailedException When the site has no menu to create items in, or a row
+     *                         refuses to store: surfaced, never swallowed: a half
+     *                         provisioned storefront must be visible.
      *
      * @since  2.0.0
      */
@@ -139,7 +144,7 @@ final class MenuProvisioningService
             // A sign-up page on a site that refuses sign-ups is a dead end: the form
             // renders and the controller then refuses the submit. Skip it entirely
             // rather than hand the merchant a page that cannot work.
-            if ($view === 'registration' && !ComponentHelper::getParams('com_users')->get('allowUserRegistration', 1)) {
+            if ($view === 'registration' && !self::signUpsOpen()) {
                 continue;
             }
 
@@ -151,7 +156,10 @@ final class MenuProvisioningService
                 // Lazily, so a run with nothing missing leaves no empty menu behind.
                 $menutype ??= self::ensureOwnMenu($db);
 
-                $title = Text::_($item['title']);
+                // Shoppers read the title: it is written in the item's own language, and an
+                // all-languages item in the site's default one, never the language of whoever
+                // pressed the button.
+                $title = self::title(key: $item['title'], language: $language === '*' ? MultilingualHelper::getDefaultLanguageCode() : $language);
                 $alias = self::uniqueAlias($db, $item['alias'] . ($sef !== '' ? '-' . $sef : ''));
 
                 /** @var \Joomla\CMS\Table\Menu $table */
@@ -183,7 +191,7 @@ final class MenuProvisioningService
                 ];
 
                 if (!$table->bind($data) || !$table->check() || !$table->store()) {
-                    throw new RuntimeException('Could not create the "' . $title . '" menu item: ' . $table->getError());
+                    throw self::failed('Could not create the "' . $title . '" menu item: ' . $table->getError());
                 }
 
                 $table->rebuildPath((int) $table->id);
@@ -204,17 +212,50 @@ final class MenuProvisioningService
     }
 
     /**
-     * The site's menus, menutype => title, for the "where should these go?" question.
-     * The empty key offers our own menu, created on demand.
+     * Whether Joomla accepts sign-ups, as the one reader answers it (SignUpHelper::open()).
      *
-     * @return array<string, string>
+     *
+     * @since  3.0.0
+     */
+    private static function signUpsOpen(): bool
+    {
+        return SignUpHelper::open();
+    }
+
+    /**
+     * A storefront menu item's title in the given language. Joomla's load reads the
+     * en-GB strings first and then the language's own, so a key the language has not
+     * translated reads in English, and so does every key of a language that is not an
+     * installed administrator language ({@see InstalledLanguage::tag()}), never loaded.
+     *
+     * @param string $key The title's language key.
+     * @param string $language The language tag the item is written in.
+     *
+     *
+     * @since  3.0.0
+     */
+    private static function title(string $key, string $language): string
+    {
+        $language = InstalledLanguage::tag(tag: $language) ?? 'en-GB';
+        $strings = Factory::getContainer()->get(LanguageFactoryInterface::class)->createLanguage($language);
+        $strings->load('com_alfa', JPATH_ADMINISTRATOR, $language);
+
+        return $strings->_($key);
+    }
+
+    /**
+     * The site's menus, menutype => title, for the "where should these go?" question.
+     * The empty key offers our own menu, created on demand, named by a parameter of a core text: the setup checklist's
+     * job keeps the options, and the card says it in its reader's language.
+     *
+     * @return array<string, string|array>
      *
      * @since  2.0.0
      */
     public static function menuOptions(): array
     {
         $db = Factory::getContainer()->get(DatabaseInterface::class);
-        $options = ['' => Text::_('COM_ALFA_SETUP_MENU_TARGET_OWN')];
+        $options = ['' => NotificationText::key('COM_ALFA_SETUP_MENU_TARGET_OWN')];
 
         try {
             foreach ((array) $db->setQuery(
@@ -294,7 +335,7 @@ final class MenuProvisioningService
      *
      * @return string The {@see self::MENUTYPE} value.
      *
-     * @throws RuntimeException When the menu type cannot be stored.
+     * @throws FailedException When the menu type cannot be stored.
      *
      * @since  2.0.0
      */
@@ -322,10 +363,23 @@ final class MenuProvisioningService
         ];
 
         if (!$table->bind($data) || !$table->check() || !$table->store()) {
-            throw new RuntimeException('Could not create the Alfa Commerce menu: ' . $table->getError());
+            throw self::failed('Could not create the Alfa Commerce menu: ' . $table->getError());
         }
 
         return self::MENUTYPE;
+    }
+
+    /**
+     * A menu or a menu item Joomla did not store: the card prints the reason, which may be the database's, and the REST
+     * API says that the fix did not finish. {@see SetupHelper::provision()} logs the reason.
+     *
+     * @param string $reason The reason, in words.
+     *
+     * @since  3.0.0
+     */
+    private static function failed(string $reason): FailedException
+    {
+        return new FailedException(sentence: Text::_('COM_ALFA_API_NOT_FINISHED'), markup: $reason);
     }
 
     /**
@@ -401,7 +455,7 @@ final class MenuProvisioningService
         $missing = [];
 
         foreach ($views ?? array_keys(self::STOREFRONT) as $view) {
-            if ($view === 'registration' && !ComponentHelper::getParams('com_users')->get('allowUserRegistration', 1)) {
+            if ($view === 'registration' && !self::signUpsOpen()) {
                 continue;
             }
 

@@ -99,17 +99,35 @@ final class ExactMoneyRefusal extends InvalidArgumentException
      */
     public function words(string $field): string
     {
-        return Text::sprintf(
-            match ($this->reason) {
-                ExactMoney::FINER => 'COM_ALFA_MONEY_INPUT_TOO_FINE',
-                ExactMoney::GROUPED => 'COM_ALFA_MONEY_INPUT_GROUPED',
-                ExactMoney::LARGER => 'COM_ALFA_MONEY_INPUT_TOO_LARGE',
-                default => 'COM_ALFA_MONEY_INPUT_NOT_A_NUMBER',
-            },
-            $field,
-            $this->typed,
-            $this->currency->getCode(),
-            $this->currency->getDecimalPlaces(),
-        );
+        return Text::sprintf($this->key(), ...$this->values(field: $field));
+    }
+
+    /**
+     * The language key of that sentence, for a refusal that carries it to be read later.
+     *
+     * @since  3.0.0
+     */
+    public function key(): string
+    {
+        return match ($this->reason) {
+            ExactMoney::FINER => 'COM_ALFA_MONEY_INPUT_TOO_FINE',
+            ExactMoney::GROUPED => 'COM_ALFA_MONEY_INPUT_GROUPED',
+            ExactMoney::LARGER => 'COM_ALFA_MONEY_INPUT_TOO_LARGE',
+            default => 'COM_ALFA_MONEY_INPUT_NOT_A_NUMBER',
+        };
+    }
+
+    /**
+     * Its values, in the order the sentence takes them.
+     *
+     * @param string $field The field's label, translated.
+     *
+     * @return array{string, string, string, int}
+     *
+     * @since  3.0.0
+     */
+    public function values(string $field): array
+    {
+        return [$field, $this->typed, $this->currency->getCode(), $this->currency->getDecimalPlaces()];
     }
 }

@@ -1,5 +1,6 @@
 /**
  * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
  * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
  * @license    GNU General Public License version 3 or later; see LICENSE
  *
@@ -11,7 +12,7 @@
  * so the charting library is replaceable by rewriting exactly this file. ECharts is
  * vendored in com_alfa's own media (Apache-2.0); nothing loads from a CDN, ever.
  *
- * One container per chart: `<div data-alfa-chart="<key>">`. A DTO without a container,
+ * One container per chart: `<div data-chart-key="<key>">`. A DTO without a container,
  * or a container without a DTO, is silently skipped: charts are additive presentation
  * and must never break the screen that hosts them.
  *
@@ -568,7 +569,7 @@
 
         Object.keys(declared).forEach(function (key) {
             var chart = declared[key];
-            var host = document.querySelector('[data-alfa-chart="' + (chart.key || key) + '"]');
+            var host = document.querySelector('[data-chart-key="' + (chart.key || key) + '"]');
 
             if (!host) {
                 return;                                 // no container: nothing to draw into
@@ -607,6 +608,9 @@
 
     document.addEventListener('joomla:color-scheme-change', repaint);
 
+    // The Dashboard drew its cards again in place (dashboard-follow.js) with their charts' data: drawn again from it.
+    document.addEventListener('alfa:charts-changed', repaint);
+
     /**
      * A chart that arrives after the page (a panel fetched into a tab) is handed
      * over as `alfa:charts` with its DTOs; it is drawn like any declared at load,
@@ -620,7 +624,7 @@
                 return;
             }
 
-            var host = document.querySelector('[data-alfa-chart="' + chart.key + '"]');
+            var host = document.querySelector('[data-chart-key="' + chart.key + '"]');
 
             if (!host) {
                 return;

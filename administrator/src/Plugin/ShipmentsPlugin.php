@@ -54,8 +54,9 @@
  *    $cart->delivery()  invoice()    AddressView
  *
  *  THE ADDRESS: read any field the merchant pointed you at with a
- *  `checkoutfield` param. The core holds no postcode role and hardcodes no
- *  column; a postcode is your concern.
+ *  `checkoutfield` param. The core hardcodes no column: a postcode setting
+ *  starts on the shop's postcode field (the postcode role, RoleRegistry), and
+ *  the merchant may point it at another.
  *
  *    $cart->delivery()->field($id)->value()          string|null
  *    $cart->delivery()->field($id)->int()            int|null
@@ -108,10 +109,34 @@
  *  READ / DELETE / ITEMS (no builder needed):
  *    $shipment  = $this->getShipment($id);
  *    $shipments = $this->getShipmentsByOrder($orderId);
+ *    $parcel    = $this->shipmentByReference($trackingNumber);   // YOUR shipment holding it, or null
  *    $this->deleteShipment($id, $orderId);
  *    $this->assignShipmentItems($shipmentId, $orderId, [101, 102]);
  *
- *  THE ORDER'S MONEY AND THE AUDIT LOG (since 2.2.1):
+ *  A CARRIER'S MESSAGE (a webhook, a status you poll) names its parcel by the
+ *  number your booking stored with ->trackingNumber(). shipmentByReference()
+ *  answers your own shipment holding that number, matched whole and byte for
+ *  byte (the newest when several of yours hold it), as the canonical reader;
+ *  never another carrier's parcel that uses the same number. Move it with
+ *  shipmentUpdate() and settleAttempt(), so a message delivered twice moves
+ *  it once. The shipment tables are core's: read them through these calls.
+ *
+ *    $parcel = $this->shipmentByReference($parcelId);
+ *    if ($parcel === null) { ... a parcel this shop never booked: log it, act on nothing ... }
+ *    $verdict = $this->settleAttempt($this->shipmentUpdate($parcel->id())->delivered(), $parcel->orderId(), self::STATUS_SHIPPED);
+ *
+ *  ONE BOOKING AT A TIME: run the whole booking of a shipment (is it booked
+ *  yet, ask the carrier, record the parcel) inside the shipment's booking
+ *  lock, so a second tab or a second admin cannot book a second parcel while
+ *  the carrier is still answering the first:
+ *
+ *    $ran = ShipmentBookingLock::run($shipmentId, function () use (...) { ... });
+ *
+ *  false means another request is booking it right now and your work did not
+ *  run: tell the person who clicked, and book nothing. The class is
+ *  Alfa\Component\Alfa\Administrator\Service\Order\ShipmentBookingLock.
+ *
+ *  THE ORDER'S MONEY AND THE AUDIT LOG:
  *    $collect = $this->amountToCollect($order);                  // Money: what cash on delivery collects, never negative
  *    $this->recordActionLog('PLG_ALFA_SHIPMENTS_<YOU>_LOG_BOOKED', ['title' => '#12'], $orderId); // Joomla's User Actions Log
  *
@@ -162,6 +187,7 @@ use Alfa\Component\Alfa\Administrator\Plugin\Traits\HasTransportUrlsTrait;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Site\Service\Cart\CartLine;
+use Alfa\Component\Alfa\Site\Service\Order\Shipment;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\RulePrecedence;
 use Joomla\CMS\Log\Log;
@@ -169,7 +195,7 @@ use RuntimeException;
 
 defined('_JEXEC') or die;
 
-abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterface
+abstract class ShipmentsPlugin extends Plugin
 {
     use HasActionLogTrait;
     use HasOrderContextTrait;
@@ -192,13 +218,21 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
     public const WRITE_FAILED = ShipmentLedger::WRITE_FAILED;
 
     /**
-     * @var string The plugin_data key of a parcel core recorded itself at placement because the order's carrier
-     *             recorded none in onOrderAfterPlace (true on that parcel). A carrier that looks for its own parcel
-     *             afterwards recognises core's by it: $shipment->pluginData()->getBool(key: self::CORE_MADE).
+     * @var string The refusal costFromZones() records when the delivery country is not given yet and no zone covers an
+     *             unknown destination: core's own reason, worded in core's language file, since the destination field
+     *             is core's. The checkout keeps such a carrier off its list and names the country instead.
      *
-     * @since  2.2.1
+     * @since  3.0.0
      */
-    public const CORE_MADE = ShipmentLedger::CORE_MADE;
+    public const REFUSAL_NEEDS_PLACE = 'COM_ALFA_SHIPMENT_NEEDS_PLACE';
+
+    /**
+     * @var string The refusal costFromZones() records when the carrier's postcode field is unanswered and a row with a
+     *             postcode band would fit: core's own reason, as {@see self::REFUSAL_NEEDS_PLACE}.
+     *
+     * @since  3.0.0
+     */
+    public const REFUSAL_NEEDS_POSTCODE = 'COM_ALFA_SHIPMENT_NEEDS_POSTCODE';
 
     /**
      * This family answers on the shipment.* controller.
@@ -211,59 +245,15 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
     }
 
     /**
-     * The events Alfa addresses to one plugin of this family alone (2.2.0, design 2.15.2): mode B only, never on the
-     * shared dispatcher, never in getSubscribedEvents().
-     *
-     * @since  2.2.0
-     */
-    public const TARGETED_EVENTS = [
-        'onItemView',
-        'onCartView',
-        'onCartViewAssets',
-        'onCalculateShippingCost',
-        'onOrderBeforePlace',
-        'onOrderAfterPlace',
-        'onShipmentResponse',
-        'onShipmentWebhook',
-        'onGetActions',
-        'onExecuteAction',
-        'onAdminOrderDelete',
-        // A carrier's own data (2.1.0's Clear Data), addressed to it alone (2.2.0, part C14b).
-        'onClearData',
-    ];
-
-    /**
      * Events this plugin subscribes to.
      *
      * @since  1.0.0
      */
     public static function getSubscribedEvents(): array
     {
-        // 2.2.0: every Alfa event a carrier handles is addressed to it alone (TARGETED_EVENTS); a carrier that needs
-        // an ambient Joomla event merges its own map.
+        // Every Alfa event a carrier handles is addressed to it alone, on its method of the event's name; a
+        // carrier that needs an ambient Joomla event merges its own map.
         return [];
-    }
-
-    /**
-     * Alfa's targeted-handler declaration (2.2.0, design 2.15.2): each event of TARGETED_EVENTS this plugin
-     * handles, by the method of the same name. The helper's targeted mode reads it; nothing here is registered on the
-     * shared dispatcher.
-     *
-     * @return array<string, string>
-     *
-     * @since  2.2.0
-     */
-    public function getTargetedHandlers(): array
-    {
-        $handlers = [];
-
-        foreach (static::TARGETED_EVENTS as $event) {
-            if (\is_callable([$this, $event])) {
-                $handlers[$event] = $event;
-            }
-        }
-
-        return $handlers;
     }
 
     /**
@@ -290,12 +280,17 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
 
     //  Shipment fluent builder wrappers
     //
-    //  These return an ShipmentLedger builder instance.
+    //  These return a ShipmentLedger builder instance.
     //  The builder validates, auto-fills, and delegates to
     //  static CRUD methods internally.
     //
-    //  For direct CRUD access (batch ops, admin form saves),
-    //  use ShipmentLedger::create/update/delete() directly.
+    //  A carrier writes its parcels through these wrappers only, with
+    //  deleteShipment() and assignShipmentItems() below: each names this
+    //  plugin as the writer, so a parcel is written only on a method of
+    //  this plugin and another plugin's parcel is refused. A direct
+    //  ShipmentLedger::create(), update(), delete() or assignItems() names
+    //  no writer and skips that check; it is core's own path, not a
+    //  plugin's.
 
     /**
      * Create a new shipment (returns fluent builder in CREATE mode).
@@ -308,7 +303,10 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
      *   $id = $this->shipment($order)->delivered()->withAllItems()->cost(0)->save();
      *   $id = $this->shipment($order)->pending()->withItems([101])->cost(8)->save();
      *
-     * @param object $order Full order object (->id, ->items, ->id_shipment_method)
+     * @api ANSWERS: the ledger in builder mode with this plugin as the writer; its save() writes only on this plugin's
+     *      own methods.
+     *
+     * @param object $order The order: the reader the plugin was handed, or a loaded row (read through Order::of())
      *
      * @return ShipmentLedger Builder: chain setters, finish with ->save()
      *
@@ -339,7 +337,10 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
      *
      * The builder names this plugin as its writer, so save(), saveVerdict() and settleAttempt() alike write only a
      * parcel recorded as this plugin's, move it only to another method of this plugin, and never name another plugin
-     * for it; anything else is refused and nothing is written (2.2.0).
+     * for it; anything else is refused and nothing is written.
+     *
+     * @api ANSWERS: the ledger in builder mode for one parcel, naming this plugin as the writer, so its save() refuses
+     *      another plugin's parcel; throws when the shipment is not found.
      *
      * @param int $shipmentId Existing shipment row PK
      *
@@ -356,7 +357,7 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
 
     /**
      * The amount still to collect on this order, as Money: what a cash-on-delivery carrier asks the courier to
-     * collect (2.2.1).
+     * collect.
      *
      * The order's grand total less what the shop still holds of its payments, in the order's currency at the scale the
      * order froze, never negative: the same figure the gateways' amountToCollect() answers as a float, read from the
@@ -366,6 +367,9 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
      * Usage:
      *   $collect = $this->amountToCollect($order);
      *   if ($collect->isPositive()) { $request->cashOnDelivery($collect); }
+     *
+     * @api READ ONLY: the amount still to collect on the order, as Money and never negative: what a cash-on-delivery
+     *      carrier asks the courier to collect.
      *
      * @param object $order The order: the reader a hook was handed, or a loaded row.
      *
@@ -384,7 +388,7 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
      * Delete an order shipment record.
      *
      * Automatically clears item assignments before deletion. Only a parcel recorded as this plugin's: another plugin's
-     * parcel, or one that records no plugin, is refused and nothing is deleted (2.2.0).
+     * parcel, or one that records no plugin, is refused and nothing is deleted.
      *
      * @param int $id Shipment row PK
      * @param int $orderId Order PK (for activity log)
@@ -401,6 +405,12 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
     /**
      * Load a single shipment with method params attached.
      *
+     * Not scoped to this plugin: it answers any carrier's shipment, as
+     * PaymentsPlugin::getPayment() answers any gateway's payment, so check the
+     * row's carrier before acting on it.
+     *
+     * @api READ ONLY: one shipment by id with its method's record, any carrier's.
+     *
      * @param int $id Shipment row PK
      *
      * @return object|null Shipment record with ->params, or null
@@ -415,6 +425,12 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
     /**
      * Load all shipments for an order (lightweight, no params).
      *
+     * Every carrier's shipments of the order, as PaymentsPlugin::getPaymentsByOrder()
+     * answers every gateway's payments: read to refuse or explain, never to pick
+     * a parcel to write.
+     *
+     * @api READ ONLY: every shipment of the order, any carrier's.
+     *
      * @param int $orderId Order PK
      *
      * @return array Array of shipment row objects
@@ -427,17 +443,52 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
     }
 
     /**
+     * This carrier's shipment holding a reference in its tracking number: the parcel a carrier's message names by the
+     * number the booking stored (->trackingNumber()).
+     *
+     * Scoped to this plugin: only a shipment recorded as its own (the row's shipment_method_type, which stays when the
+     * method is changed or deleted) answers, never another carrier's that uses the same number. The reference is
+     * matched whole and byte for byte, letter case and trailing spaces included; when several of this plugin's
+     * shipments hold it, the newest answers. One read on the tracking number's key, bounded.
+     *
+     * Usage (a webhook):
+     *   $shipment = $this->shipmentByReference($parcelId);
+     *
+     *   if ($shipment === null) { ... a parcel this shop never booked: log it, act on nothing ... }
+     *
+     * @api READ ONLY: this plugin's shipment holding the reference, matched byte for byte (the newest when several do),
+     *      or null; never another carrier's.
+     *
+     * @param string $reference The reference as the carrier sends it, whole.
+     *
+     * @return Shipment|null The shipment as the canonical reader, its row() loaded as getShipment() loads it (the
+     *                       method's record in ->params); null when none of this plugin's shipments holds it.
+     *
+     * @since  3.0.0
+     */
+    protected function shipmentByReference(string $reference): ?Shipment
+    {
+        $row = ShipmentLedger::byReference(reference: $reference, element: (string) $this->_name);
+
+        return $row === null ? null : Shipment::of($row);
+    }
+
+    /**
      * Assign order items to a shipment.
      *
      * Clears previous assignments for this shipment, then sets new ones.
      * Scoped to order to prevent cross-order item assignment, and to this
-     * plugin's own parcels: another plugin's parcel is refused (2.2.0).
+     * plugin's own parcels: another plugin's parcel is refused. The lines are
+     * judged by the parcel's method as an operator's are: a line in a category
+     * the method does not deliver, or whose product's or variant's own
+     * shipping list leaves the method out, refuses the call, the operator is
+     * told why, and nothing is written.
      *
      * @param int $shipmentId Shipment PK
      * @param int $orderId Order PK (security scope)
      * @param array $itemIds Array of order_items.id values
      *
-     * @return bool True on success
+     * @return bool True on success; false when refused (nothing written) or failed
      *
      * @since  1.0.0
      */
@@ -448,11 +499,6 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
 
     //  FRONTEND HOOKS (abstract: plugin MUST implement)
 
-    /**
-     * Calculate shipping cost for the cart.
-     *
-     * @since  1.0.0
-     */
     /**
      * Move a shipment to a new status EXACTLY ONCE, and say what happened.
      *
@@ -468,11 +514,19 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
      * is a duplicate notification and nothing more; it is logged at INFO, not
      * CRITICAL, and there is no reconciliation to demand.
      *
+     * Payload staged on the builder with ->pluginData() or ->removePluginData()
+     * is written by the same compare-and-set as the status, and not at all when
+     * the verdict is not WRITE_OK; no second save() for it.
+     *
      * Usage:
      *   $write   = $this->shipmentUpdate($id)->delivered();
      *   $verdict = $this->settleAttempt($write, $orderId, self::STATUS_SHIPPED);
      *
      *   if ($verdict === self::WRITE_RACED) { ... already delivered, answer 200 ... }
+     *
+     * @api ANSWERS: WRITE_OK, WRITE_RACED or WRITE_FAILED: the shipment moves to the new status exactly once, and a
+     *      redelivered notification races; the staged plugin data is written by the same compare-and-set as the status,
+     *      or not at all.
      *
      * @param ShipmentLedger $write Builder carrying the new status.
      * @param int $orderId Order PK.
@@ -563,6 +617,8 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
      * worded by whoever is refusing, so a shopper is told which carrier will
      * not take the parcel.
      *
+     * @api READ ONLY: the reason as a key of this carrier's language namespace.
+     *
      * @param string $reason The refusal, unqualified.
      *
      * @return string The language key.
@@ -577,10 +633,19 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
     /**
      * The refusal the last pricing call recorded, for setUnavailable().
      *
-     * Public so a test can assert WHICH way a parcel failed: "too heavy" and
-     * "too large" send a shopper to do different things, and a suite that could
-     * only see `null` would pass while the carrier blamed the wrong dimension.
+     * Supported for carriers: a carrier passes it to setUnavailable() so the
+     * shopper is told WHICH way the parcel failed ("too heavy" and "too large"
+     * send a shopper to do different things). A test reads it the same way: a
+     * suite that could only see `null` would pass while the carrier blamed the
+     * wrong dimension.
      *
+     * A key of this carrier's language namespace ({@see self::refusalKey()}), or one of core's two keys for a fact the
+     * checkout has not given yet: {@see self::REFUSAL_NEEDS_PLACE} and {@see self::REFUSAL_NEEDS_POSTCODE},
+     * worded in core's language file, so a carrier needs no key of its own for them.
+     *
+     * A pricing call that prices the cart records none: the answer is then ''.
+     *
+     * @api READ ONLY: the reason key the last pricing call recorded, for setUnavailable(); '' when it priced the cart.
      *
      * @since  2.0.0
      */
@@ -625,7 +690,7 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
      *
      * An unset, empty or zero ceiling is NO ceiling (the reading
      * {@see Plugin::isWithinLimits()} gives every configured limit), so a
-     * carrier that has not been told its maxima behaves exactly as before.
+     * carrier that has not been told its maxima has no maximum.
      *
      * OVERRIDABLE, because this is the generic answer for a carrier configured
      * by numbers. A carrier that knows its own cabinet (a locker network with
@@ -633,6 +698,11 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
      * to flatten real geometry into four maxima. What it MUST NOT do is skip
      * the question: costFromZones() asks it before every early return, which is
      * the only reason the ceilings hold where no cost row is consulted.
+     *
+     * @api HOOK: whether this carrier can physically take the cart, as a refusal language key or null; costFromZones()
+     *      asks it before any price is read. The default judges the carrier's configured maxima (weight summed, each
+     *      dimension per single unit, an unset maximum is none); an override may call parent::parcelRefusal() first to
+     *      keep the merchant's maxima.
      *
      * @param CartLine[] $lines What there is to carry.
      * @param array $limits ['width' =>, 'height' =>, 'depth' =>, 'weight' =>].
@@ -682,35 +752,46 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
      * Resolves the delivery country, finds the matching cost-per-place
      * zone, then delegates to cheapestMatchingCost() for limit matching.
      *
-     * THE NEAREST ZONE WINS (2.2.1). A zone matches when one of its places is
+     * THE NEAREST ZONE WINS. A zone matches when one of its places is
      * the destination or a place above it. Of the zones that match, the one
      * naming the place nearest the destination prices the cart: a zone of Crete
      * before a zone of Greece for an address in Crete, wherever each sits in the
      * list; between zones at the same distance, the one higher in the list. It
      * is the order the discounts and taxes of a place follow (RulePrecedence),
      * each zone ranked by its position in the list, so a shop whose zones name
-     * countries only prices exactly as before. A zone with no places is the
+     * countries only prices by the first matching zone. A zone with no places is the
      * catch-all, used only when no zone matches.
      *
      * The nearest zone decides alone: a cart none of its rows fit is refused,
-     * never priced by a farther zone or the catch-all (as the first matching
-     * zone decided alone before). The places are read in the order given,
-     * nearest first, as AddressView::places() and PlaceTree::placesFor() give
-     * them; a caller passing them in another order gets another zone. A place
-     * of the chain is matched whether or not it is published, as before: only a
+     * never priced by a farther zone or the catch-all.
+     *
+     * A REFUSAL FOR A FACT NOT YET GIVEN SAYS SO, in core's words: with no destination at all and no zone for
+     * it (no place, no catch-all), the refusal is {@see self::REFUSAL_NEEDS_PLACE}; with the carrier's postcode field
+     * unanswered ('') and a zone whose every row that would fit has a postcode band, it is
+     * {@see self::REFUSAL_NEEDS_POSTCODE}. A carrier that reads no postcode field passes null, and is refused
+     * NO_BAND_FITS: no shopper could give it one. The cart's offer read takes such a carrier off the list
+     * until the checkout has the fact, and names it, instead of offering a carrier that refuses the shopper's first
+     * click. The places are read in the order given, nearest first, as AddressView::places() and PlaceTree::placesFor()
+     * give them; a caller passing them in another order gets another zone. A place
+     * of the chain is matched whether or not it is published: only a
      * stored address can hold an unpublished one (the address and zone pickers
      * offer published places), and the checkout asks for it again.
      *
      * THREE OUTCOMES, NOT TWO. A configured price; carriage at no charge; and
      * a refusal: the merchant drew zones and this cart fits none of their
-     * rows, so they have said by omission that they do not carry it. Before
-     * 1.10 all three were the float 0.00, and the third one shipped free.
+     * rows, so they have said by omission that they do not carry it. A refusal
+     * is never 0.00, so a cart no zone carries never ships free.
+     *
+     * @api READ ONLY: the price, or NULL when this carrier cannot carry the cart (the nearest zone decides alone), its
+     *      reason then read with refusal(): a key of this carrier's language namespace, or core's REFUSAL_NEEDS_PLACE
+     *      or REFUSAL_NEEDS_POSTCODE for a fact not yet given; pass the postcode as '' while the carrier's postcode
+     *      field is unanswered and NULL when it reads none.
      *
      * @param array $zones The method's configured cost-per-place zones.
      * @param CartLine[] $lines What there is to carry.
      * @param int[] $places The destination and the places it belongs to, nearest first.
-     * @param string|null $postcode The delivery postcode, or NULL when the checkout
-     *                              has not supplied one. Never substituted.
+     * @param string|null $postcode The delivery postcode; '' when the carrier's postcode field is
+     *                              unanswered, NULL when the carrier reads no postcode field. Never substituted.
      * @param float $subtotal The settled merchandise total, for the amount band.
      * @param array $limits What this carrier can physically take, as
      *                      ['width' =>, 'height' =>, 'depth' =>, 'weight' =>].
@@ -746,6 +827,8 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
         // In both, a 40 kg parcel was accepted for a locker at no charge. So
         // the envelope is judged first, on its own, and a parcel outside it is
         // refused whatever the zone table says or does not say.
+        // Each pricing call records its own refusal: one that prices the cart leaves none.
+        $this->refusal = '';
         $refusal = $this->parcelRefusal($lines, $limits);
 
         if ($refusal !== null) {
@@ -756,8 +839,8 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
 
         // NO ZONES AT ALL IS A CHOICE, NOT A FAILURE. A merchant who published
         // this method and configured no cost rows is offering carriage at no
-        // charge, and has been since 1.0. That is the one zero here that still
-        // means free, for a parcel the carrier can actually take.
+        // charge. That is the one zero here that still means free, for a
+        // parcel the carrier can actually take.
         if ($zones === []) {
             return 0.0;
         }
@@ -794,7 +877,7 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
         // Not even the catch-all matched, so there is no configured price for
         // where this cart is going. Quoting 0 here shipped it free.
         if (empty($calculationData)) {
-            $this->refusal = $this->refusalKey('NO_ZONE_FOR_DESTINATION');
+            $this->refusal = $places === [] ? self::REFUSAL_NEEDS_PLACE : $this->refusalKey('NO_ZONE_FOR_DESTINATION');
 
             return null;
         }
@@ -810,7 +893,12 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
         // said, by omission, that they do not carry it. Until 1.10 this
         // returned 0 and the order shipped free.
         if ($cost === null) {
-            $this->refusal = $this->refusalKey('NO_BAND_FITS');
+            // The carrier reads a postcode field ('' is that field unanswered; null is no field to read), none is given
+            // yet, and a row with a postcode band would fit the cart once one is: the fact is missing.
+            $unbanded = array_map(static fn (array $row): array => ['zip-start' => null, 'zip-end' => null] + $row, (array) $calculationData['costs']);
+            $postcodeMissing = $postcode !== null && trim($postcode) === ''
+                && $this->cheapestMatchingCost($lines, $unbanded, null, $subtotal) !== null;
+            $this->refusal = $postcodeMissing ? self::REFUSAL_NEEDS_POSTCODE : $this->refusalKey('NO_BAND_FITS');
         }
 
         return $cost;
@@ -893,6 +981,8 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
      * Depth:  max (deepest product determines box depth)
      * Weight: summed (all items x quantity)
      *
+     * @api READ ONLY: the parcel the products make.
+     *
      * @param CartLine[] $products What there is to carry.
      * @return array ['width' => float, 'height' => float, 'depth' => float, 'weight' => float]
      * @since  2.0.0
@@ -926,6 +1016,17 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
         ];
     }
 
+    /**
+     * Calculate shipping cost for the cart.
+     *
+     * @api HOOK: asked for every method the checkout would list, many times a page (every listing, every change of a
+     *      delivery field) and at placement, and when the cart's totals are worked out with the method chosen;
+     *      $event->getMethod()->isSelected() is true only for the chosen one. Answer with setShippingCost(),
+     *      setShippingAmounts() or setUnavailable($reasonKey); free of side effects (no booking, no provider write, no
+     *      row written), quick and repeatable. Abstract: no default.
+     *
+     * @since  1.0.0
+     */
     abstract public function onCalculateShippingCost(CalculateShippingCostEvent $event): void;
 
     //  ADMIN ACTION HOOKS (empty: plugin overrides as needed)
@@ -940,6 +1041,8 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
      *       ->confirm('Ship this?');
      *
      * Default: no actions.
+     *
+     * @api HOOK: the order screen's action buttons; none by default.
      *
      * @param object $event GetShipmentActionsEvent
      * @since  1.0.0
@@ -962,6 +1065,8 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
      *
      * Default: sets error "Unknown action".
      *
+     * @api HOOK: a click on one of this plugin's buttons; "Unknown action" by default.
+     *
      * @param object $event ExecuteShipmentActionEvent
      * @since  1.0.0
      */
@@ -973,9 +1078,15 @@ abstract class ShipmentsPlugin extends Plugin implements TargetedHandlersInterfa
     /**
      * Veto hook fired before an order is deleted in the admin.
      *
-     * The default allows deletion. Override to block it via
-     * $event->setResult(false), or to run carrier-side cleanup before the order
-     * and its related rows are removed.
+     * Core refuses an order with a parcel that left, a payment that was completed
+     * or is authorized, a refund, a dispute or a document before any
+     * plugin is asked (OrderEvidence). For the others the default allows the
+     * deletion. Override to block it with $event->setError(), whose reason staff
+     * read, or with $event->setResult(false), which gives none, or to run
+     * carrier-side cleanup before the order and its related rows are removed.
+     *
+     * @api HOOK: before an order is deleted in the admin; vetoes with $event->setError() or $event->setResult(false);
+     *      allows by default.
      *
      * @param object $event AdminOrderDeleteEvent
      *

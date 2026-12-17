@@ -9,6 +9,7 @@
 
 namespace Alfa\Component\Alfa\Administrator\Plugin;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Closure;
@@ -76,6 +77,8 @@ final class PluginLogTable
 
     /**
      * The log table of an installed plugin, from its own params/logs.xml.
+     *
+     * @api READ ONLY: this plugin's log table as its logs.xml declares it, or null when it declares none.
      *
      * @param DatabaseDriver $db The connection.
      * @param string $type The plugin family, e.g. 'alfa-shipments'.
@@ -254,6 +257,10 @@ final class PluginLogTable
      * it has asked). Inside an open transaction it refuses, by the table's
      * name and what it lacks, before any statement runs.
      *
+     * @api ANSWERS: creates the table or adds the columns and index it lacks: each failure is told to $report and the
+     *      others go on; false only when the table cannot be created. Run outside any transaction; inside one it
+     *      refuses.
+     *
      * @param Closure $report fn(string $detail): void - told of each failure; a
      *                        failed column or index does not stop the others.
      *
@@ -282,7 +289,7 @@ final class PluginLogTable
 
             return true;
         } catch (Throwable $e) {
-            $report('Log table ' . $this->tableName . ' could not be created (' . $e->getCode() . ') ' . $e->getMessage());
+            $report('Log table ' . $this->tableName . ' could not be created (' . $e->getCode() . ') ' . ErrorText::of($e));
 
             return false;
         }
@@ -455,7 +462,7 @@ final class PluginLogTable
             } catch (Throwable $e) {
                 // One bad field declaration must not stop the others.
                 $report(
-                    'Log column "' . $name . '" could not be added to ' . $this->tableName . ' (' . $e->getCode() . ') ' . $e->getMessage(),
+                    'Log column "' . $name . '" could not be added to ' . $this->tableName . ' (' . $e->getCode() . ') ' . ErrorText::of($e),
                 );
             }
         }
@@ -498,7 +505,7 @@ final class PluginLogTable
         } catch (Throwable $e) {
             // A missing index slows method-level reads; it never stops a write.
             $report(
-                'Log index "' . $index['name'] . '" could not be added to ' . $this->tableName . ' (' . $e->getCode() . ') ' . $e->getMessage(),
+                'Log index "' . $index['name'] . '" could not be added to ' . $this->tableName . ' (' . $e->getCode() . ') ' . ErrorText::of($e),
             );
         }
     }

@@ -1,14 +1,20 @@
 /**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
  * Alfa Commerce - Tools view: AJAX maintenance actions with per-card progress.
  *
- * Every card is registry-contributed (core and plugins alike) and every button
- * (.alfa-tool-btn) drives the progress bar inside its own card:
+ * Every card is registry-contributed (core and plugins alike). Every button that names its progress element
+ * (data-progress-target, an id), on a Tools card or on the Background screen's toolbar and its dropdown, drives that
+ * element:
  *   - data-action="single"   -> one request (task=toolaction.run).
  *   - data-action="backfill" -> chunked plan -> chunk loop (task=toolaction.plan/.chunk).
  *
  * Optional per-button behaviour, all declared as data attributes by the layout:
- *   - data-confirm-message -> native confirm() before anything runs.
- *   - a form with data-alfa-confirm (Tools > Tasks, a new web-cron address) asks it first; declining sends nothing.
+ *   - data-confirm-message -> asked first in the administrator's own popup (Alfa.confirm); the work starts on yes.
+ *   - a form with data-confirm-before (a new web-cron address) asks it first the same way; declining sends nothing.
  *   - data-mutating -> every request is a POST carrying a fresh one-time key
  *     (`once`), which the endpoint demands of a state-changing action; a
  *     read-only action is fetched. The session token rides in the URL either way.
@@ -21,7 +27,7 @@
  *
  * On success the bar turns green and the button stays disabled (reload to re-run);
  * on error the bar turns red, the error is said beside the button in plain words, and the button is re-enabled for a
- * retry. A button never just goes grey (2.2.0, entry 20).
+ * retry. A button never just goes grey.
  *
  * Server replies use Joomla's JsonResponse envelope: { success, message, data }.
  */
@@ -29,16 +35,30 @@
     'use strict';
 
     function init() {
-        document.querySelectorAll('.alfa-tool-btn').forEach(function (btn) {
+        document.querySelectorAll('[data-progress-target]').forEach(function (btn) {
             btn.addEventListener('click', function () { run(btn); });
         });
 
-        // A form whose submission cannot be taken back asks first (the web-cron address that stops the old one, UX-11).
-        document.querySelectorAll('form[data-alfa-confirm]').forEach(function (form) {
+        // A form whose submission cannot be taken back asks first (the web-cron address that stops the old one); on
+        // yes it is submitted again, with the button that submitted it, and goes through.
+        document.querySelectorAll('form[data-confirm-before]').forEach(function (form) {
             form.addEventListener('submit', function (event) {
-                if (!window.confirm(form.getAttribute('data-alfa-confirm'))) {
-                    event.preventDefault();
+                if (form.dataset.confirmed === '1') {
+                    delete form.dataset.confirmed;
+
+                    return;
                 }
+
+                event.preventDefault();
+
+                const submitter = event.submitter || null;
+
+                Alfa.confirm(form.getAttribute('data-confirm-before')).then(function (yes) {
+                    if (yes) {
+                        form.dataset.confirmed = '1';
+                        form.requestSubmit(submitter);
+                    }
+                });
             });
         });
     }
@@ -53,11 +73,27 @@
     function run(btn) {
         const confirmMessage = btn.getAttribute('data-confirm-message');
 
-        if (confirmMessage && !window.confirm(confirmMessage)) {
+        if (confirmMessage) {
+            Alfa.confirm(confirmMessage).then(function (yes) {
+                if (yes) {
+                    start(btn);
+                }
+            });
+
             return;
         }
 
-        const wrap = btn.closest('.card-body').querySelector('.alfa-progress');
+        start(btn);
+    }
+
+    function start(btn) {
+
+        const wrap = document.getElementById(btn.getAttribute('data-progress-target'));
+
+        if (!wrap) {
+            return;
+        }
+
         const ctx = {
             btn: btn,
             track: wrap.querySelector('.progress'),
@@ -208,6 +244,8 @@
         }
 
         return fetch(url, options)
+            // No answer at all (the connection dropped): said in the same plain sentence, never the browser's own words.
+            .catch(function () { throw new Error(Joomla.Text._('COM_ALFA_ANSWER_UNREADABLE')); })
             .then(function (r) {
                 if (!r.ok) {
                     // The answer's own message when it carries one, else a plain sentence with the status.
@@ -221,7 +259,7 @@
             })
             .then(function (json) {
                 if (!json || json.success === false) {
-                    throw new Error((json && json.message) || 'Request failed');
+                    throw new Error((json && json.message) || Joomla.Text._('COM_ALFA_ANSWER_UNREADABLE'));
                 }
                 return json.data || {};
             });

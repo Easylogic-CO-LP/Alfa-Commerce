@@ -10,6 +10,8 @@
 namespace Alfa\Component\Alfa\Administrator\Helper;
 
 use Joomla\Database\DatabaseDriver;
+use Joomla\Database\DatabaseInterface;
+use LogicException;
 use ReflectionProperty;
 use RuntimeException;
 use Throwable;
@@ -44,6 +46,37 @@ defined('_JEXEC') or die;
 final class TransactionState
 {
     /**
+     * The connection as the driver whose transaction levels this class keeps: the one narrowing of a connection to
+     * a DatabaseDriver for TransactionState and PostCommit. The cart, the price index, the item field projection, the
+     * inventory service and Clear Data narrow once in their constructors, the admin models through alfaDriver(), the
+     * notification store, the thumbnail recreation, the inventory audit and its console command where they take
+     * their connection; each closes the levels it opens through commitLevel() or rollBackLevel() on what this
+     * returns. Every connection Joomla's container hands out is a driver.
+     *
+     * @api ANSWERS: the same connection as the driver whose levels this class keeps; a connection that is not one is
+     *      refused with a LogicException.
+     *
+     * @param DatabaseInterface $db The connection.
+     *
+     * @return DatabaseDriver The same connection.
+     *
+     * @throws LogicException When the connection is not a database driver.
+     *
+     * @since  3.0.0
+     */
+    public static function driver(DatabaseInterface $db): DatabaseDriver
+    {
+        if (!$db instanceof DatabaseDriver) {
+            throw new LogicException(
+                'Alfa Commerce closes its transaction levels through TransactionState, which keeps the levels of a database '
+                . 'driver; ' . get_debug_type($db) . ' is not one.',
+            );
+        }
+
+        return $db;
+    }
+
+    /**
      * How many times each connection rolled a level back.
      *
      * @var WeakMap<DatabaseDriver, int>|null
@@ -67,6 +100,9 @@ final class TransactionState
 
     /**
      * Whether the connection holds an open transaction or savepoint.
+     *
+     * @api READ ONLY: whether the driver counts an open transaction or savepoint; inside core's own transaction the
+     *      open level is core's.
      *
      * @param DatabaseDriver $db The connection.
      *
@@ -104,6 +140,10 @@ final class TransactionState
      * discards that work, and then reaches the caller: no caller is left
      * counting a level the server no longer holds. A caller's own
      * rollBackLevel() then finds no level open, and only drops.
+     *
+     * @api DURABLE: closes the level the caller opened with transactionStart(true): at the outermost level it commits,
+     *      or throws after closing a COMMIT that failed, and the work deferred inside then runs; below it the savepoint
+     *      is released and its work goes to the level around it, which decides. Throws when no level is open.
      *
      * @param DatabaseDriver $db The connection.
      *
@@ -163,6 +203,10 @@ final class TransactionState
      *
      * A level that refuses, with nothing failed, is closed the same way
      * without a failure.
+     *
+     * @api ANSWERS: closes only the caller's own level (the whole transaction when the server ended it or the savepoint
+     *      is gone) and answers true when no transaction is left; called inside core's transaction, true means core's
+     *      work is gone too, and the caller rethrows its failure, never answering a refusal.
      *
      * @param DatabaseDriver $db The connection.
      * @param Throwable|null $failure What failed inside the level; null for a refusal.

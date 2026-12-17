@@ -26,7 +26,10 @@ use Joomla\CMS\MVC\Controller\ApiController;
  */
 class PaymentmethodsController extends ApiController
 {
-    use HasApiGuards;
+    use HasApiGuards, ConfirmsMethodLists {
+        ConfirmsMethodLists::displayItem insteadof HasApiGuards;
+        HasApiGuards::displayItem as private guardedDisplayItem;
+    }
 
     /**
      * The content type of the item.
@@ -70,6 +73,8 @@ class PaymentmethodsController extends ApiController
             'places',
             'users',
             'usergroups',
+            'shipments',
+            'fee_taxes',
         ];
     }
 
@@ -82,6 +87,8 @@ class PaymentmethodsController extends ApiController
      */
     public function displayList()
     {
+        $this->boundListPage();
+
         $apiFilterInfo = $this->input->get('filter', [], 'array');
 
         if (\array_key_exists('search', $apiFilterInfo)) {
@@ -106,7 +113,7 @@ class PaymentmethodsController extends ApiController
     }
 
     /**
-     * A payment method is deleted from the trash only, as the administrator's list of payment methods deletes it (2.2.1).
+     * A payment method is deleted from the trash only, as the administrator's list of payment methods deletes it.
      *
      * @since  2.2.1
      */

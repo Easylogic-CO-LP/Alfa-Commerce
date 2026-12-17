@@ -10,6 +10,8 @@
 namespace Alfa\Component\Alfa\Administrator\Service\Cart;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use InvalidArgumentException;
 use Joomla\CMS\Component\ComponentHelper;
@@ -174,11 +176,11 @@ final class CartTakeover
             // the saved line against tomorrow's catalogue: the exact
             // reconstruction the custom-price contract forbids.
             //
-            // So the control ships drawn-but-unreachable. Pre-v1 has no users
-            // to migrate and no back-compat debt, and the custom-price contract already imposes a
+            // So the control ships drawn-but-unreachable. The custom-price
+            // contract already imposes a
             // staged exposure of its own ("the cart-source and cart-permission
             // work must land before this capability is exposed"), so holding it
-            // one step longer is that ruling's own habit rather than a new
+            // one step longer follows that contract rather than a new
             // policy. Server-side authority is unaffected: every endpoint asks
             // mayPriceCustom() on its own account, whatever this says.
             'canPriceCustom' => false,
@@ -209,7 +211,7 @@ final class CartTakeover
     private static function token(int $cartId): string
     {
         try {
-            $added = (string) ((new CartRepository())->loadCart($cartId)?->added ?? '');
+            $added = (string) ((new CartRepository())->loadCart($cartId)->added ?? '');
         } catch (Throwable) {
             return '';
         }
@@ -233,7 +235,7 @@ final class CartTakeover
             return;
         }
 
-        $session = Factory::getApplication()->getSession();
+        $session = WebApp::of(Factory::getApplication())->getSession();
         $tokens = array_map('strval', (array) $session->get(self::CONFIRMED, []));
         $tokens[] = $token;
 
@@ -256,7 +258,7 @@ final class CartTakeover
             return false;
         }
 
-        $tokens = (array) Factory::getApplication()->getSession()->get(self::CONFIRMED, []);
+        $tokens = (array) WebApp::of(Factory::getApplication())->getSession()->get(self::CONFIRMED, []);
 
         return \in_array($token, array_map('strval', $tokens), true);
     }
@@ -268,7 +270,7 @@ final class CartTakeover
      * The row is inserted directly rather than through
      * {@see \Joomla\Component\Actionlogs\Administrator\Model\ActionlogModel::addLog()},
      * which swallows a failed insert and so cannot tell a caller that the record
-     * the owner requires does not exist. The columns, the JSON shape and the IP
+     * required here does not exist. The columns, the JSON shape and the IP
      * rule are core's own, so the Actions Log screen renders these rows exactly
      * like any other.
      *
@@ -329,6 +331,26 @@ final class CartTakeover
     }
 
     /**
+     * May this operator enter a custom price on this cart, its source read from the cart itself: the one answer the
+     * custom price write (NamedCartEditor::setCustomPrice()), a line with no price and the item window's quote all
+     * take. False for a cart that does not exist.
+     *
+     *   an administrator-created cart, with Carts: Set custom prices   -> true: "Enter a custom price for this line."
+     *   a customer's cart, taken over                                 -> false: the line has no price for this customer
+     *
+     * @param User $actor The operator.
+     * @param int $cartId The cart.
+     *
+     * @since  3.0.0
+     */
+    public static function mayPriceCustomCart(User $actor, int $cartId): bool
+    {
+        $source = self::sourceOf($cartId);
+
+        return $source !== null && self::mayPriceCustom(actor: $actor, cartId: $cartId, source: $source);
+    }
+
+    /**
      * THE RECORD, WHATEVER THE CART'S SOURCE.
      *
      * record() returns TRUE without inserting when the cart is a builder cart,
@@ -374,7 +396,7 @@ final class CartTakeover
 
             // Whose cart, as it stood: the id alone says nothing once the cart
             // has been placed or purged.
-            $facts['customer'] ??= (int) ((new CartRepository())->loadCart($cartId)?->id_customer ?? 0);
+            $facts['customer'] ??= (int) ((new CartRepository())->loadCart($cartId)->id_customer ?? 0);
 
             $message = [
                 'action' => $operation,
@@ -402,7 +424,7 @@ final class CartTakeover
         } catch (Throwable $e) {
             AlfaLog::register();
             Log::add(
-                'Cart #' . $cartId . ': the ' . $operation . ' record was not written: ' . $e::class . ': ' . $e->getMessage(),
+                'Cart #' . $cartId . ': the ' . $operation . ' record was not written: ' . $e::class . ': ' . ErrorText::of($e),
                 Log::ERROR,
                 'com_alfa.orders',
             );
@@ -413,8 +435,8 @@ final class CartTakeover
 
     /**
      * The record, or no act. Used where the record can still be written BEFORE
-     * the thing it describes: taking over a shopper's cart, which the owner
-     * requires to leave a trail.
+     * the thing it describes: taking over a shopper's cart, which must
+     * leave a trail.
      *
      * @param CartSource $source The cart's source.
      * @param int $cartId The cart.

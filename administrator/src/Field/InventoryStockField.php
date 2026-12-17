@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 
 use Alfa\Component\Alfa\Administrator\Field\Traits\HasCaptionLabelTrait;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
 use Joomla\CMS\Factory;
@@ -128,6 +129,8 @@ class InventoryStockField extends FormField
      */
     protected function getInput()
     {
+        $app = WebApp::of(Factory::getApplication());
+
         $itemId = (int) $this->form->getValue('id');
 
         // A product with combinations owns no item-level unit: its figure is
@@ -184,7 +187,7 @@ class InventoryStockField extends FormField
         // addressed through the data attributes below. The component's asset file
         // is registered here because only a routed component request registers it;
         // a render with no document has no page to attach the script to.
-        $document = Factory::getApplication()->getDocument();
+        $document = $app->getDocument();
 
         if ($document !== null) {
             $assets = $document->getWebAssetManager();
@@ -196,7 +199,7 @@ class InventoryStockField extends FormField
 
         $total = 0.0;
         $recorded = 0.0;
-        $html = '<table class="table table-sm mb-1" id="' . $this->id . '_locations" data-alfa-location-total>';
+        $html = '<div class="table-responsive"><table class="table table-sm mb-1" id="' . $this->id . '_locations" data-location-total>';
         $html .= '<thead><tr>'
             . '<th>' . Text::_('COM_ALFA_INVENTORY_HEADING_LOCATION') . '</th>'
             . '<th class="w-25 text-end">' . Text::_('COM_ALFA_FORM_LBL_ITEM_STOCK') . '</th>'
@@ -228,7 +231,7 @@ class InventoryStockField extends FormField
                     : '')
                 . '</td>'
                 . '<td class="text-end"><input type="number" step="any" class="form-control form-control-sm text-end"'
-                . ' data-alfa-location-stock'
+                . ' data-location-stock'
                 . ' name="jform[inventory_stock][' . $locationId . ']"'
                 . ' value="' . self::escape(value: $value) . '"'
                 . ($tracked ? '' : ' placeholder="' . self::escape(value: $ledger) . '"')
@@ -243,9 +246,9 @@ class InventoryStockField extends FormField
 
         $html .= '</tbody><tfoot><tr>'
             . '<td>' . Text::_('COM_ALFA_INVENTORY_STOCK_TOTAL') . '</td>'
-            . '<td class="text-end"><strong data-alfa-location-total-value id="' . $this->id . '_total">'
+            . '<td class="text-end"><strong data-location-total-value id="' . $this->id . '_total">'
             . InventoryAvailabilityService::formatQuantity(value: $total) . '</strong></td>'
-            . '<td></td><td></td></tr></tfoot></table>';
+            . '<td></td><td></td></tr></tfoot></table></div>';
         $html .= '<div class="form-text">' . Text::_('COM_ALFA_INVENTORY_STOCK_BREAKDOWN_HINT') . '</div>';
 
         if (!$tracked) {
@@ -271,7 +274,7 @@ class InventoryStockField extends FormField
      * cannot be sold while combinations exist, so it is named in a notice.
      *
      * @param int $itemId The product.
-     * @param string $id The field's id, given to the read-only figure so the label names it (since 2.1.1).
+     * @param string $id The field's id, given to the read-only figure so the label names it.
      *
      *
      * @since  2.0.0

@@ -37,6 +37,8 @@ use Alfa\Component\Alfa\Site\Service\CartRules\CartRules;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingChargeBasis;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxMode;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxPart;
 use Closure;
 
 // phpcs:disable PSR1.Files.SideEffects
@@ -126,8 +128,8 @@ final class CartTotals
 
     /**
      * What catalogue discounts already took off the lines, tax included: the sum of each line's
-     * PriceResult::getSavingsTotalWithTax(), the saving the cart line prints beside its struck total (2.2.0,
-     * A-C16-11). The cart is tax included, so a discount applied before tax states the tax it took off with it.
+     * PriceResult::getSavingsTotalWithTax(), the saving the cart line prints beside its struck total.
+     * The cart is tax included, so a discount applied before tax states the tax it took off with it.
      *
      * @since  2.0.0
      */
@@ -192,7 +194,8 @@ final class CartTotals
      * placement, all of which read the quote itself.
      *
      * @return array ['tax_incl' => Money, 'tax_excl' => Money, 'tax_rate' => float, 'basis' => ShippingChargeBasis|null,
-     *               'chain' => array<int, array{rate: string, name: string}>]
+     *               'chain' => array<int, array{rate: string, name: string}>, 'mode' => ShippingTaxMode,
+     *               'parts' => ShippingTaxPart[]]
      * @since  2.0.0
      */
     public function shipmentCosts(): array
@@ -206,11 +209,13 @@ final class CartTotals
         $charge = $quote->available ? $quote->charge : null;
 
         return $this->shipmentCosts = [
-            'tax_incl' => $charge?->taxIncl ?? Money::zero($currency),
-            'tax_excl' => $charge?->taxExcl ?? Money::zero($currency),
-            'tax_rate' => $charge?->taxRate ?? 0.0,
+            'tax_incl' => $charge->taxIncl ?? Money::zero($currency),
+            'tax_excl' => $charge->taxExcl ?? Money::zero($currency),
+            'tax_rate' => $charge->taxRate ?? 0.0,
             'basis' => $charge?->basis,
-            'chain' => $charge?->chain ?? [],
+            'chain' => $charge->chain ?? [],
+            'mode' => $charge->mode ?? ShippingTaxMode::Fixed,
+            'parts' => $charge->parts ?? [],
         ];
     }
 
@@ -242,6 +247,26 @@ final class CartTotals
     public function shipmentTaxChain(): array
     {
         return $this->shipmentCosts()['chain'];
+    }
+
+    /**
+     * @return ShippingTaxMode How the carrier's charge was taxed: the method's Shipping tax; fixed when nothing is
+     *                         charged or a carrier stated the charge.
+     * @since  3.0.0
+     */
+    public function shipmentTaxMode(): ShippingTaxMode
+    {
+        return $this->shipmentCosts()['mode'];
+    }
+
+    /**
+     * @return ShippingTaxPart[] The carrier's charge at each rate when it is split over several; empty when it is at one
+     *                           rate or untaxed.
+     * @since  3.0.0
+     */
+    public function shipmentTaxParts(): array
+    {
+        return $this->shipmentCosts()['parts'];
     }
 
     /**

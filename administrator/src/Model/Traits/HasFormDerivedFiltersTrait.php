@@ -1,11 +1,10 @@
 <?php
 
 /**
- * @package     Alfa Commerce
- * @subpackage  com_alfa
- *
- * @copyright   (C) 2026 Easylogic. All rights reserved.
- * @license     GNU General Public License version 2 or later; see LICENSE.txt
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
  */
 
 namespace Alfa\Component\Alfa\Administrator\Model\Traits;

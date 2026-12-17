@@ -14,6 +14,7 @@ use \Joomla\CMS\Factory;
 use \Joomla\CMS\Uri\Uri;
 use \Joomla\CMS\Router\Route;
 use \Joomla\CMS\Language\Text;
+use \Joomla\CMS\Layout\LayoutHelper;
 
 $wa = $this->document->getWebAssetManager();
 $wa->useScript('keepalive')
@@ -40,26 +41,12 @@ $input = Factory::getApplication()->getInput();
 
     <?php echo HTMLHelper::_('uitab.startTabSet', 'myTab', ['active' => 'general', 'recall' => true, 'breakpoint' => 768]); ?>
 
-	<?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'general', Text::_('COM_ALFA_TAB_COUNTRY', true)); ?>
+	<?php // The first tab is named for what is open: a country, a region, or a new place before its parent is chosen. ?>
+	<?php $tabKey = (int) ($this->item->parent_id ?? 0) > 0 ? 'COM_ALFA_TAB_REGION' : ((int) $this->item->id === 0 ? 'COM_ALFA_TAB_PLACE' : 'COM_ALFA_TAB_COUNTRY'); ?>
+	<?php echo HTMLHelper::_('uitab.addTab', 'myTab', 'general', Text::_($tabKey, true)); ?>
 	<div class="row">
 		<div class="col-lg-9">
-            <div>
-                <fieldset class="adminform">
-                        <div class="mb-3">
-                            <?php echo $this->form->getLabel('desc'); ?>
-                        </div>
-                        <?php echo $this->form->getInput('desc'); ?>
-                </fieldset>
-            </div>
-        </div>
-
-
-        <div class="col-lg-3">
             <?php echo $this->form->renderField('parent_id'); ?>
-
-            <?php echo $this->form->renderField('state'); ?>
-
-            <?php echo $this->form->renderField('version_note'); ?>
 
             <?php echo $this->form->renderField('code2'); ?>
 
@@ -70,7 +57,19 @@ $input = Factory::getApplication()->getInput();
             <?php echo $this->form->renderField('below_country_note'); ?>
 
             <?php echo $this->form->renderField('currency_id'); ?>
+        </div>
 
+        <div class="col-lg-3">
+            <?php echo $this->form->renderField('state'); ?>
+
+            <?php // The list's key and the day it dropped the place: a place staff made has neither. ?>
+            <?php if (!empty($this->item->source_key)) : ?>
+                <?php echo $this->form->renderField('source_key'); ?>
+
+                <?php echo $this->form->renderField('source_retired'); ?>
+            <?php endif; ?>
+
+            <?php echo $this->form->renderField('version_note'); ?>
         </div>
     </div>
 
@@ -88,8 +87,6 @@ $input = Factory::getApplication()->getInput();
                     <?php echo $this->form->renderField('created_by'); ?>
 
                     <?php echo $this->form->renderField('modified_by'); ?>
-
-                    <?php echo $this->form->renderField('modified'); ?>
 
                     <?php echo $this->form->renderField('id'); ?>
 
@@ -124,6 +121,7 @@ foreach ($this->form->getFieldsets() as $fieldset) {
     <?php echo HTMLHelper::_('uitab.endTabSet'); ?>
 
 	<?php echo $this->form->renderControlFields(); ?>
+	<?php echo LayoutHelper::render('form.return', [], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 
 </form>
 

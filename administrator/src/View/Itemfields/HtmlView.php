@@ -15,8 +15,12 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\ItemfieldsModel;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\ListActions;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
@@ -47,6 +51,15 @@ class HtmlView extends BaseHtmlView
     public $activeFilters;
 
     /**
+     * Each field's global ShowOn rules in words, by field id, for the list (server-side, no JS).
+     *
+     * @var array<int, string>
+     *
+     * @since  3.0.0
+     */
+    public array $showonSummaries = [];
+
+    /**
      * Display the view
      *
      * @param string $tpl The name of the template file to parse.
@@ -57,7 +70,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), ItemfieldsModel::class);
 
         $this->items = $model->getItems();
 
@@ -93,7 +106,7 @@ class HtmlView extends BaseHtmlView
         $canEdit = AlfaHelper::can(section: 'itemfields', action: 'edit', user: $user);
         $canChange = AlfaHelper::can(section: 'itemfields', action: 'edit.state', user: $user);
         $canDelete = AlfaHelper::can(section: 'itemfields', action: 'delete', user: $user);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_ITEMFIELDS'), 'generic');
 
@@ -118,17 +131,17 @@ class HtmlView extends BaseHtmlView
                 $childBar->archive('itemfields.archive')->listCheck(true);
 
                 if ($this->state->get('filter.state') != AlfaComponent::CONDITION_TRASHED) {
-                    $childBar->trash('itemfields.trash')->listCheck(true);
+                    ListActions::moveToTrash(menu: $childBar, task: 'itemfields.trash');
                 }
             }
 
             if ($canEdit) {
-                $childBar->checkin('itemfields.checkin')->listCheck(true);
+                ListActions::unlock(menu: $childBar, task: 'itemfields.checkin');
             }
         }
 
         if ($this->state->get('filter.state') == AlfaComponent::CONDITION_TRASHED && $canDelete) {
-            ToolbarHelper::deleteList('COM_ALFA_ITEMFIELD_DELETE_CONFIRM', 'itemfields.delete', 'JTOOLBAR_EMPTY_TRASH');
+            DeleteButton::fromTrash(toolbar: $toolbar, task: 'itemfields.delete', asks: 'COM_ALFA_DELETE_ASKS_ITEMFIELDS', says: 'COM_ALFA_ITEMFIELD_DELETE_CONFIRM');
         }
 
         // Options are com_config's screen, which asks core.admin itself.

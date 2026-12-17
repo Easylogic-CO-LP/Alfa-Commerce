@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Catalog;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Event\Catalog\VisibilityChangedEvent;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Joomla\CMS\Log\Log;
 use Throwable;
@@ -72,7 +73,7 @@ use Throwable;
  * already works this way in this very component: one service owns stock mutation,
  * nothing writes the tables directly, and it emits a before/after vocabulary
  * (`onInventoryReserved`, `onInventoryReleased`, `onInventoryCommitted`,
- * `onInventoryTransferred`, `onInventoryAdjusted`, `onInventoryRestored`). The catalogue is simply behind
+ * `onInventoryAdjusted`, `onInventoryRestored`). The catalogue is simply behind
  * it. Follow that shape rather than inventing a second one.
  *
  * @since  2.0.0
@@ -101,12 +102,14 @@ final class VisibilityNotifier
             return;
         }
 
+        CatalogueRevision::moved();
+
         try {
             $plugins = AlfaPluginHelper::get();
 
             // Both groups: search engines live in `alfa-search`, while a feature
             // package (analytics, a vendor portal) may also hold a projection.
-            // An after phase (2.2.0, mode A, isolated).
+            // An after phase (broadcast, isolated).
             $plugins->importGroup('alfa-search');
             $plugins->importGroup('alfa');
 
@@ -121,7 +124,7 @@ final class VisibilityNotifier
             Log::add(
                 entry:    'VisibilityNotifier: listeners failed for '
                           . \count($itemIds) . ' item(s) / ' . \count($categoryIds) . ' category(ies): '
-                          . $e->getMessage(),
+                          . ErrorText::of($e),
                 priority: Log::WARNING,
                 category: 'com_alfa.catalog',
             );

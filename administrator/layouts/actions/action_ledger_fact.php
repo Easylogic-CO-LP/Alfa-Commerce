@@ -9,17 +9,15 @@
  * @license    GNU General Public License version 3 or later; see LICENSE
  *
  * Record a provider fact on a gateway row: the COMPONENT'S own form for
- * Record failed refund, Record won dispute and Record chargeback
- * alike. No plugin owns these actions, so no
- * plugin provides a layout for them.
+ * Record failed refund. No plugin owns this action, so no plugin provides a
+ * layout for it.
  *
- * Rendered by the non-mutating 'ledger_reversal' / 'ledger_chargeback' arms.
+ * Rendered by the non-mutating 'ledger_reversal' arm.
  * The submit button carries data attributes only; ledger-fact-form.js reads
  * the fields and calls AlfaAction.run('<action>_do', ...).
  *
- * Receives: kind ('refund_reversal' | 'dispute_won' | 'chargeback'), payment,
- * order, cap (Money for a reversal: what is left to reverse; null for a
- * chargeback), currency (the order's), submit (the _do action id). The ledger
+ * Receives: kind ('refund_reversal'), payment, order, cap (Money: what is left
+ * to reverse), currency (the order's), submit (the _do action id). The ledger
  * decides; max below is a courtesy to the typist, never the guard.
  *
  * A refused submission comes back here, not as the result notice: typed (the
@@ -41,8 +39,10 @@ if (!isset($kind, $currency, $submit)) {
     return;
 }
 
-Factory::getApplication()->getDocument()->getWebAssetManager()
-    ->useScript('com_alfa.ledger-fact-form');
+// com_alfa's asset registry, read here too: a page of another component, or a raw AJAX render, has not read it.
+$assets = Factory::getApplication()->getDocument()->getWebAssetManager();
+$assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+$assets->useScript('com_alfa.ledger-fact-form');
 
 $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
 $scale  = $currency->getDecimalPlaces();
@@ -53,18 +53,14 @@ $minorUnit = $scale > 0 ? '0.' . str_repeat('0', $scale - 1) . '1' : '1';
 // The machine form of the cap: no thousands separator, the currency's decimals.
 $capAttr = isset($cap) && $cap !== null ? number_format($cap->getAmount(), $scale, '.', '') : '';
 
-$intro = match ($kind) {
-    'refund_reversal' => Text::sprintf('COM_ALFA_LEDGER_REFUND_REVERSAL_INTRO', $escape($cap->format())),
-    'dispute_won'     => Text::sprintf('COM_ALFA_LEDGER_DISPUTE_WON_INTRO', $escape($cap->format())),
-    default           => Text::_('COM_ALFA_LEDGER_CHARGEBACK_INTRO'),
-};
+$intro = Text::sprintf('COM_ALFA_LEDGER_REFUND_REVERSAL_INTRO', $escape($cap->format()));
 
 // What the operator typed, on a refused submission; a fresh form has none.
 $typedOf = static fn (string $name): string => \is_array($typed ?? null) ? (string) ($typed[$name] ?? '') : '';
 $refusal = (string) ($refusal ?? '');
 ?>
 
-<div class="alfa-ledger-fact" data-ledger-fact>
+<div class="ledger-fact" data-ledger-fact>
 
     <p class="mb-3"><?php echo $intro; ?></p>
 
@@ -73,13 +69,13 @@ $refusal = (string) ($refusal ?? '');
     <?php endif; ?>
 
     <div class="mb-3">
-        <label class="form-label" for="alfa-ledger-fact-amount">
+        <label class="form-label" for="ledger-fact-amount">
             <?php echo Text::_('COM_ALFA_LEDGER_AMOUNT'); ?>
         </label>
         <?php // NO default value: the operator states the amount the provider reported; only a refused submission gives back what was typed. ?>
         <input type="number"
                class="form-control"
-               id="alfa-ledger-fact-amount"
+               id="ledger-fact-amount"
                name="amount"
                required
                step="<?php echo $escape($minorUnit); ?>"
@@ -91,30 +87,30 @@ $refusal = (string) ($refusal ?? '');
     </div>
 
     <div class="mb-3">
-        <label class="form-label" for="alfa-ledger-fact-reference">
+        <label class="form-label" for="ledger-fact-reference">
             <?php echo Text::_('COM_ALFA_LEDGER_REFERENCE'); ?>
         </label>
         <?php // No maxlength: the reference is stored whole. ?>
         <input type="text"
                class="form-control"
-               id="alfa-ledger-fact-reference"
+               id="ledger-fact-reference"
                name="reference"
                required
-               aria-describedby="alfa-ledger-fact-reference-desc"
+               aria-describedby="ledger-fact-reference-desc"
                <?php if ($typedOf('reference') !== '') : ?>value="<?php echo $escape($typedOf('reference')); ?>"<?php endif; ?>
                data-ledger-fact-field>
-        <small class="form-text text-muted" id="alfa-ledger-fact-reference-desc">
+        <small class="form-text text-muted" id="ledger-fact-reference-desc">
             <?php echo Text::_('COM_ALFA_LEDGER_REFERENCE_DESC'); ?>
         </small>
     </div>
 
     <div class="mb-3">
-        <label class="form-label" for="alfa-ledger-fact-reason">
+        <label class="form-label" for="ledger-fact-reason">
             <?php echo Text::_('COM_ALFA_LEDGER_REASON'); ?>
         </label>
         <input type="text"
                class="form-control"
-               id="alfa-ledger-fact-reason"
+               id="ledger-fact-reason"
                name="reason"
                maxlength="255"
                <?php if ($typedOf('reason') !== '') : ?>value="<?php echo $escape($typedOf('reason')); ?>"<?php endif; ?>

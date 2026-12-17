@@ -22,7 +22,8 @@
  * 3. #__alfa_order_payments       (payment records)
  * 4. #__alfa_order_shipments      (shipment records)
  * 5. #__alfa_order_activity_log   (unified event log)
- * 7. #__alfa_order_cart_rule      (applied discounts/coupons)
+ * 7. #__alfa_order_cart_rule      (applied discounts/coupons), and each rule's share of each
+ *    line in #__alfa_order_item_cart_rule
  * 8. #__alfa_user_info            (customer address)
  *
  * Usage:
@@ -45,7 +46,9 @@ use Alfa\Component\Alfa\Administrator\Event\Payments\OrderAfterPlaceEvent as Pay
 use Alfa\Component\Alfa\Administrator\Event\Payments\OrderBeforePlaceEvent as PaymentOrderBeforePlaceEvent;
 use Alfa\Component\Alfa\Administrator\Event\Shipments\OrderAfterPlaceEvent as ShipmentOrderAfterPlaceEvent;
 use Alfa\Component\Alfa\Administrator\Event\Shipments\OrderBeforePlaceEvent as ShipmentOrderBeforePlaceEvent;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
@@ -54,6 +57,7 @@ use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
+use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\LoadedPlugin;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
@@ -62,17 +66,19 @@ use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CustomerDetailsValidator;
 use Alfa\Component\Alfa\Administrator\Service\Cart\OperatorPaymentPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Cart\Plugin\PlacementEventContext;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Order\ItemFieldsSnapshot;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderIdentity;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderLineMoney;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderPlacedFollowUp;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderRuleShares;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\StockPolicy;
-use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderEntitlements;
-use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderPlacementEmail;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
+use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Service\Cart\MethodRequirement;
 use Alfa\Component\Alfa\Site\Service\Order\Order;
 use Alfa\Component\Alfa\Site\Service\Pricing\ChargeableQuantity;
@@ -80,8 +86,10 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\PriceResult;
 use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxPart;
 use Exception;
 use InvalidArgumentException;
+use Joomla\CMS\Application\CMSApplicationInterface;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -89,7 +97,6 @@ use Joomla\CMS\Log\Log;
 use Joomla\CMS\User\User;
 use Joomla\Database\DatabaseDriver;
 use Joomla\Event\EventInterface;
-use Joomla\Utilities\IpHelper;
 use RuntimeException;
 use stdClass;
 use Throwable;
@@ -97,7 +104,7 @@ use Throwable;
 class OrderPlacement
 {
     protected DatabaseDriver $db;
-    protected $app;
+    protected CMSApplicationInterface $app;
 
     /**
      * @var \Joomla\CMS\User\User THE CUSTOMER: whose order this is. Everything
@@ -123,7 +130,6 @@ class OrderPlacement
     protected string $order_payments_table = '#__alfa_order_payments';
     protected string $order_shipments_table = '#__alfa_order_shipments';
     protected string $order_activity_log_table = '#__alfa_order_activity_log';
-    protected string $order_cart_rule_table = '#__alfa_order_cart_rule';
     protected string $user_info_table = '#__alfa_user_info';
 
     /** @var object Default order status (loaded from DB, not hardcoded) */
@@ -169,10 +175,10 @@ class OrderPlacement
 
     /**
      * What the purchase came to, read while the cart still held it (captureCompletedTotals()): the carrier's charge
-     * with and without tax, the rate, basis and ordered tax chain it was formed with, and the grand total with and
-     * without tax.
+     * with and without tax, the rate, basis and ordered tax chain it was formed with, how its tax was decided and its
+     * parts at each rate, and the grand total with and without tax.
      *
-     * @var array{shipping_incl: Money, shipping_excl: Money, shipping_rate: float, shipping_basis: string|null, shipping_chain: array<int, array{rate: string, name: string}>, paid_incl: Money, paid_excl: Money}|null
+     * @var array{shipping_incl: Money, shipping_excl: Money, shipping_rate: float, shipping_basis: string|null, shipping_chain: array<int, array{rate: string, name: string}>, shipping_mode: string, shipping_parts: array<int, array{rate: string, name: string, items_net: string, net: string, tax: string}>, paid_incl: Money, paid_excl: Money}|null
      * @since  2.0.0
      */
     private ?array $completedTotals = null;
@@ -250,7 +256,7 @@ class OrderPlacement
                 'com_alfa.orders',
             );
         } catch (Exception $e) {
-            Log::add('OrderPlacement init failed: ' . $e->getMessage(), Log::ERROR, 'com_alfa.orders');
+            Log::add('OrderPlacement init failed: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
             throw new RuntimeException('Failed to initialize OrderPlacement: ' . $e->getMessage(), 0, $e);
         }
     }
@@ -270,7 +276,7 @@ class OrderPlacement
             // silently dropped.
             AlfaLog::register();
         } catch (Exception $e) {
-            error_log('Failed to configure logging: ' . $e->getMessage());
+            error_log('Failed to configure logging: ' . ErrorText::of($e));
         }
     }
 
@@ -287,26 +293,9 @@ class OrderPlacement
     }
 
     /**
-     * Main order placement
-     *
-     * Flow:
-     *   1. Validate prerequisites (cart, payment, shipment methods)
-     *   2. Fire onOrderBeforePlace to payment + shipment plugins
-     *   3. BEGIN TRANSACTION
-     *      a. Save user info
-     *      b. Save order (with dynamic default status)
-     *      c. Save order items
-     *      d. Deduct stock (IF default status requires it)
-     *      e. Log order creation
-     *   4. COMMIT
-     *   5. Load complete order from model
-     *   6. Attach cart for plugins
-     *   7. Fire onOrderAfterPlace -> plugins create payment + shipment records
-     *   8. Clear cart
-     *
-     * Stock deduction respects the default order status's stock_operation:
-     *   stock_operation = 0 -> deduct stock (Confirmed, Shipped, etc.)
-     *   stock_operation = 1 -> keep stock   (rare: default status = Pending)
+     * The storefront's placement: reads what the shopper chose from the request (the payment method, the shipping
+     * method, the use of credit and the total the cart page showed) and places the order through
+     * {@see self::place()}, which does the work and reads no request.
      *
      * @param array $data User form data (address fields), already validated + filtered.
      * @param array $billing The invoice section's validated values; empty = same as delivery.
@@ -319,14 +308,16 @@ class OrderPlacement
         // IS an HTTP POST, so reading the three chosen values here is right;
         // reading them anywhere below is what stopped an order being placed by
         // an administrator, an importer, a scheduled reorder or a test.
+        $input = $this->app->getInput();
+
         return $this->place(new PlacementCommand(
             delivery:         $data,
             billing:          $billing,
-            paymentMethodId:  RequestScalar::int($this->app->input, 'payment_method', 0),
-            shipmentMethodId: RequestScalar::int($this->app->input, 'shipment_method', 0),
-            useCredit:        RequestScalar::int($this->app->input, 'use_credit', 0) === 1,
+            paymentMethodId:  RequestScalar::int($input, 'payment_method', 0),
+            shipmentMethodId: RequestScalar::int($input, 'shipment_method', 0),
+            useCredit:        RequestScalar::int($input, 'use_credit', 0) === 1,
             // The total the cart page showed, when the page sent one (the cart page always does).
-            shownTotal:       RequestScalar::read($this->app->input, 'shown_total', null, 'string'),
+            shownTotal:       RequestScalar::read($input, 'shown_total', null, 'string'),
         ));
     }
 
@@ -350,6 +341,15 @@ class OrderPlacement
         $this->billingData = $command->billing;
         $held = false;
 
+        // CATALOGUE ONLY: the storefront places no order, by whatever path it reaches this class; this is the
+        // authority behind the storefront controller's refusal. An operator's placement (the administrator's operator
+        // checkout) is the shop's own order taking and goes on.
+        if (!ShopMode::sellsOnline() && !$this->subject->isOperatorPlacement()) {
+            $this->fail('COM_ALFA_CATALOGUE_ONLY_NOTICE', [], 'Placement refused: the shop shows its catalogue only');
+
+            return false;
+        }
+
         try {
             Log::add('=== Starting V3 order placement ===', Log::INFO, 'com_alfa.orders');
 
@@ -362,7 +362,7 @@ class OrderPlacement
             }
 
             // The goods and the carriage are now priced at this submission's delivery place, with its methods: an
-            // order whose total is not the one the page showed is not placed (2.2.1).
+            // order whose total is not the one the page showed is not placed.
             if (!$this->totalAsShown()) {
                 return false;
             }
@@ -399,9 +399,8 @@ class OrderPlacement
                 //
                 // The read is a LOCKING read on purpose. Under REPEATABLE READ
                 // the loser's snapshot predates the winner's commit, and taking
-                // a lock does NOT refresh a snapshot: the same trap the
-                // order-row work hit in S7. Only a current read sees that the
-                // cart has just ceased to exist.
+                // a lock does NOT refresh a snapshot. Only a current read sees
+                // that the cart has just ceased to exist.
                 //
                 // This is why the ORDER needs no memory of its cart: the
                 // guarantee lives in the cart's existence, not in a pointer
@@ -490,14 +489,16 @@ class OrderPlacement
                 // placement, so an order can never commit with a money history
                 // that disagrees with what it collects.
                 $this->saveOrderContributions($orderId);
-                $this->saveCartRules($orderId);
+                $this->saveCartRules($orderId, $created->lineIds);
 
-                // What the placement owes after its commit, written with the order (2.1.4): the download access of
+                // What the placement owes after its commit, written with the order: the download access of
                 // its initial status and its confirmation e-mail. They run once the placement's own work after the
                 // commit (the wallet, the gateway hooks) is done, so the e-mail reads the order as the shopper
-                // completed it; a request that dies leaves them to recovery.
-                Tasks::single(handler: OrderEntitlements::NAME, subjectType: 'order', subjectId: (int) $orderId, payload: ['status' => (int) $this->defaultStatus->id]);
-                Tasks::single(handler: OrderPlacementEmail::NAME, subjectType: 'order', subjectId: (int) $orderId, payload: ['status' => (int) $this->defaultStatus->id]);
+                // completed it, the e-mail in the background; a request that dies leaves them to recovery.
+                // For the status the order landed in (OrderCreator's answer): the initial one, the one an operator
+                // named, or the one the Options name for an order with nothing to collect, whose e-mail is that status's
+                // own template.
+                OrderPlacedFollowUp::owe(orderId: (int) $orderId, statusId: (int) $created->statusId);
 
                 // The last step of conversion, not cleanup
                 //
@@ -532,11 +533,18 @@ class OrderPlacement
                 // makes a failed checkout diagnosable. COM_ALFA_ORDER_PLACE_FAILED
                 // interpolates it, so the shopper was shown table and constraint
                 // names at the worst possible moment.
-                Log::add('Error: ' . $e->getMessage(), Log::ERROR, 'com_alfa.orders');
+                Log::add('Error: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
+
+                // A line that reached the order with no price: the shopper reads what an unavailable line says.
+                if ($e instanceof UnpricedLineException) {
+                    $this->refuseUnavailableLine(cartItem: $e->cartLine);
+
+                    return false;
+                }
 
                 // A stock plugin that refused the reservation on purpose (InventoryRefusedException, thrown by a
                 // listener of onInventoryBeforeReserve) wrote its sentence for people to read: the shopper reads it,
-                // as a plugin's refusal at onOrderPlaceValidate is read, its words only (2.2.1). Any other failure
+                // as a plugin's refusal at onOrderPlaceValidate is read, its words only. Any other failure
                 // keeps the fixed sentence.
                 $refused = InventoryRefusedException::in($e);
 
@@ -554,7 +562,7 @@ class OrderPlacement
             // COMMIT, after the try: what follows it is on the far side of the
             // commit, and a failure there is answered by the net below, never
             // by rolling back a transaction that is already closed. What the
-            // commit owes waits for the placement's own work after it (2.1.4).
+            // commit owes waits for the placement's own work after it.
             PostCommit::hold(db: $this->db, name: self::HOLD);
             $held = true;
             TransactionState::commitLevel($this->db);
@@ -589,7 +597,7 @@ class OrderPlacement
                     ],
                 );
             } catch (Exception $notifyError) {
-                Log::add('New-order notification failed: ' . $notifyError->getMessage(), Log::WARNING, 'com_alfa.orders');
+                Log::add('New-order notification failed: ' . ErrorText::of($notifyError), Log::WARNING, 'com_alfa.orders');
             }
 
             // The reload is not the order
@@ -637,6 +645,11 @@ class OrderPlacement
                 // rule's name: the combined rate cannot reproduce a chain's
                 // per-rate rounding, and a document names the rules.
                 $this->order->shipping_tax_chain = $this->completedTotals['shipping_chain'];
+                // And how its tax was decided (the method's Shipping tax), with its
+                // parts at each rate when it was split over several: the parcel
+                // freezes them, and its documents print the shipping per rate.
+                $this->order->shipping_tax_mode = $this->completedTotals['shipping_mode'];
+                $this->order->shipping_tax_parts = $this->completedTotals['shipping_parts'];
                 $this->order->total_paid_tax_incl = $this->completedTotals['paid_incl'];
                 $this->order->total_paid_tax_excl = $this->completedTotals['paid_excl'];
 
@@ -680,15 +693,23 @@ class OrderPlacement
             // the last step of conversion.
 
             // What the placement owes runs now, in one batch, in the order it
-            // was written (2.1.4): the download access of the initial status
+            // was written: the download access of the initial status
             // first, then the confirmation e-mail. A payment the wallet or a
             // gateway hook completed in the hold runs its own work, the order's
-            // move included, just before the confirmation (2.2.0), so the
+            // move included, just before the confirmation, so the
             // e-mail reads the order moved, with the links its new status
             // grants; that status's own e-mail follows the confirmation. Each
             // is recorded as it ends; a failure never blocks the placement.
+            //
+            // THE E-MAILS ARE THE BACKGROUND'S. The customer is waiting for this
+            // request's answer, and a mail server can keep a send waiting for
+            // minutes: the confirmation and any status e-mail are left pending,
+            // due for the runner at once, and its next tick sends them (the
+            // page the customer lands on asks for one). They keep their order,
+            // their recipients recorded as sent and never sent twice, their
+            // retries and their record on the order's history.
             $held = false;
-            PostCommit::resume(db: $this->db, name: self::HOLD);
+            Tasks::mailInBackground(fn () => PostCommit::resume(db: $this->db, name: self::HOLD));
 
             // onAlfaOrderPlaced: the placement broadcast
             // Terminal position on purpose: everything above has persisted, so listeners
@@ -697,8 +718,8 @@ class OrderPlacement
             // SHOPPER'S OWN REQUEST (later transitions run in gateway callbacks or admin
             // sessions), which is why search-conversion attribution listens here and
             // nowhere else. The search group is imported deliberately, it is where the
-            // first consumer lives, and the alfa group with it. An after phase (2.2.0, mode
-            // A, isolated): a listener failure is logged and the next listener runs; the
+            // first consumer lives, and the alfa group with it. An after phase (broadcast,
+            // isolated): a listener failure is logged and the next listener runs; the
             // order is already placed, and no observer may break or appear to break a
             // completed checkout.
             try {
@@ -714,7 +735,7 @@ class OrderPlacement
                 }
             } catch (Throwable $e) {
                 Log::add(
-                    'onAlfaOrderPlaced listener failed for order ' . $orderId . ': ' . $e->getMessage(),
+                    'onAlfaOrderPlaced listener failed for order ' . $orderId . ': ' . ErrorText::of($e),
                     Log::ERROR,
                     'com_alfa.orders',
                 );
@@ -725,15 +746,16 @@ class OrderPlacement
         } catch (Throwable $e) {
             // \Throwable: the last net before the buyer sees a white page.
             Log::add(
-                'CRITICAL ERROR: ' . $e->getMessage() . "\n" . $e->getTraceAsString(),
+                'CRITICAL ERROR: ' . ErrorText::of($e) . "\n" . $e->getTraceAsString(),
                 Log::CRITICAL,
                 'com_alfa.orders',
             );
 
-            // What the commit owes is not left held: it runs now, or reaches recovery.
+            // What the commit owes is not left held: it runs now, or reaches recovery; its e-mails are the
+            // background's, as on the placement's own path.
             if ($held) {
                 $held = false;
-                PostCommit::resume(db: $this->db, name: self::HOLD);
+                Tasks::mailInBackground(fn () => PostCommit::resume(db: $this->db, name: self::HOLD));
             }
 
             // WHICH SIDE OF THE COMMIT DID THIS HAPPEN ON?
@@ -760,14 +782,6 @@ class OrderPlacement
         }
     }
 
-    /**
-     * Validate that the order can be placed: non-empty cart plus valid payment and shipment methods.
-     * Stores the resolved shipment id on the cart on success and enqueues a message on each failure.
-     *
-     * @return bool True when all prerequisites pass, false otherwise.
-     *
-     * @since  1.0.0
-     */
     /**
      * Record why a placement is being refused, and tell the shopper if there is
      * one.
@@ -813,8 +827,29 @@ class OrderPlacement
         }
 
         if (!$this->subject->isOperatorPlacement()) {
-            $this->app->enqueueMessage($message ?? Text::_($code), $type);
+            // The message is plain text (it can name a product or a method), and Joomla shows its messages as markup.
+            $this->app->enqueueMessage($message !== null ? htmlspecialchars($message, ENT_QUOTES, 'UTF-8') : Text::_($code), $type);
         }
+    }
+
+    /**
+     * Refuse the placement for a line that cannot be ordered as it stands, naming its product, as the shopper reads
+     * it: a line the cart marked unavailable, and one that reached the order with no price.
+     *
+     * @param object $cartItem The cart line (CartItem wrapper).
+     *
+     * @since  3.0.0
+     */
+    private function refuseUnavailableLine(object $cartItem): void
+    {
+        $lineName = ($cartItem->data->name ?? '') !== '' ? (string) $cartItem->data->name : ('#' . (int) ($cartItem->id_item ?? 0));
+
+        $this->fail(
+            'COM_ALFA_ORDER_PLACE_LINE_UNAVAILABLE',
+            ['line' => $lineName],
+            '',
+            Text::sprintf('COM_ALFA_ORDER_PLACE_LINE_UNAVAILABLE', $lineName),
+        );
     }
 
     /**
@@ -841,8 +876,9 @@ class OrderPlacement
             // The pre-rendered message is passed in rather than rebuilt from the
             // key, for the same reason fail() takes one: several of these carry
             // interpolated values, and a shopper must keep seeing the exact
-            // sentence they saw before this seam existed.
-            $this->app->enqueueMessage($message ?? Text::_($code), $type);
+            // sentence they saw before this seam existed. It is plain text, and
+            // Joomla shows its messages as markup.
+            $this->app->enqueueMessage($message !== null ? htmlspecialchars($message, ENT_QUOTES, 'UTF-8') : Text::_($code), $type);
         }
     }
 
@@ -916,23 +952,6 @@ class OrderPlacement
     }
 
     /**
-     * May this placement use the payment method it has chosen?
-     *
-     * Only ever asks anything of an operator placement. For a shopper the
-     * answer is yes by definition: they are the person every storefront method
-     * was written for, and nothing about their checkout changes here.
-     *
-     * The check exists twice on purpose. Hiding a method from the offered list
-     * is presentation, and presentation is a thing a crafted request walks past
-     * - the method id arrives as a number in a POST and nothing about it proves
-     * it was ever displayed. So the offered list is filtered for tidiness, and
-     * this is the one that decides, sitting immediately before the plugin can
-     * be booted and called.
-     *
-     *
-     * @since  2.0.0
-     */
-    /**
      * Is the plugin behind a chosen method actually switched on?
      *
      * Independent of the offered list on purpose. Discovery now excludes a
@@ -944,7 +963,7 @@ class OrderPlacement
      * the operator capability, because a withdrawn plugin is withdrawn from
      * everybody.
      *
-     * The plugin helper's bootSingle() is the one authority (2.2.0): it refuses
+     * The plugin helper's bootSingle() is the one authority: it refuses
      * a plugin that is disabled, missing (its files gone) or unloadable (its boot
      * throws), as the webhook endpoints do, so none of them can be handed an
      * order.
@@ -965,14 +984,15 @@ class OrderPlacement
         try {
             return AlfaPluginHelper::get()->bootSingle(PluginId::from($group, $type));
         } catch (PluginUnavailable|InvalidArgumentException $e) {
-            Log::add('Placement: the plugin behind a ' . $group . ' method cannot be used: ' . $e->getMessage(), Log::WARNING, 'com_alfa.orders');
+            Log::add('Placement: the plugin behind a ' . $group . ' method cannot be used: ' . ErrorText::of($e), Log::WARNING, 'com_alfa.orders');
 
             return null;
         }
     }
 
     /**
-     * Run one selected plugin's targeted handler (2.2.0, mode B): the plugin declares it, or it takes no part.
+     * Run one selected plugin's targeted handler, its public method of the event's name: the plugin has it, or it takes
+     * no part.
      *
      * @param LoadedPlugin $plugin The plugin, from methodPlugin().
      * @param EventInterface $event The event.
@@ -989,6 +1009,23 @@ class OrderPlacement
         }
     }
 
+    /**
+     * May this placement use the payment method it has chosen?
+     *
+     * Only ever asks anything of an operator placement. For a shopper the
+     * answer is yes by definition: they are the person every storefront method
+     * was written for, and nothing about their checkout changes here.
+     *
+     * The check exists twice on purpose. Hiding a method from the offered list
+     * is presentation, and presentation is a thing a crafted request walks past
+     * - the method id arrives as a number in a POST and nothing about it proves
+     * it was ever displayed. So the offered list is filtered for tidiness, and
+     * this is the one that decides, sitting immediately before the plugin can
+     * be booted and called.
+     *
+     *
+     * @since  2.0.0
+     */
     protected function paymentMethodPermitted(): bool
     {
         if (!$this->subject->isOperatorPlacement()) {
@@ -1012,6 +1049,14 @@ class OrderPlacement
         return false;
     }
 
+    /**
+     * Validate that the order can be placed: non-empty cart plus valid payment and shipment methods.
+     * Stores the resolved shipment id on the cart on success and enqueues a message on each failure.
+     *
+     * @return bool True when all prerequisites pass, false otherwise.
+     *
+     * @since  1.0.0
+     */
     protected function validateOrderPrerequisites(): bool
     {
         try {
@@ -1178,16 +1223,7 @@ class OrderPlacement
                         continue;
                     }
 
-                    $lineName = ($cartItem->data->name ?? '') !== ''
-                        ? $cartItem->data->name
-                        : ('#' . (int) ($cartItem->id_item ?? 0));
-
-                    $this->fail(
-                        'COM_ALFA_ORDER_PLACE_LINE_UNAVAILABLE',
-                        ['line' => $lineName],
-                        '',
-                        Text::sprintf('COM_ALFA_ORDER_PLACE_LINE_UNAVAILABLE', $lineName),
-                    );
+                    $this->refuseUnavailableLine(cartItem: $cartItem);
                 }
 
                 return false;
@@ -1199,7 +1235,7 @@ class OrderPlacement
 
             // Feature-plugin checkout validation (onOrderPlaceValidate): each
             // `alfa` plugin the customer's view levels admit, in their order,
-            // once, through its own targeted declaration (2.2.0); a
+            // once, through its own onOrderPlaceValidate() method; a
             // plugin may veto the placement with customer-facing messages, and
             // one that throws refuses it. Rejections accumulate on one shared
             // event and abort before anything is written.
@@ -1210,23 +1246,23 @@ class OrderPlacement
 
             // A plugin the customer's view levels admit but Joomla does not load for the user placing the order (staff
             // lacking one of the customer's levels) takes its part when this is an operator placement by staff allowed
-            // to place orders for customers: it is booted for the customer with its own configuration (2.2.1). Anywhere
+            // to place orders for customers: it is booted for the customer with its own configuration. Anywhere
             // else it cannot check this placement, nor add its charges to the totals: the placement is refused naming
-            // it, before anything is written and before any plugin is asked: it fails closed (2.2.0).
+            // it, before anything is written and before any plugin is asked: it fails closed.
             try {
                 $validators = $plugins->participantsFor($this->subject, $plugins->admitted($this->user, 'alfa'), $validateEvent);
             } catch (PluginUnavailable $unavailable) {
-                // The plugin by the name Extensions: Plugins shows (UX-25, UX-40).
+                // The plugin by the name Extensions: Plugins shows.
                 $this->fail(
                     'COM_ALFA_PLUGIN_NOT_LOADED_FOR_OPERATOR',
                     ['plugin' => $unavailable->plugin === null ? '' : $plugins->name($unavailable->plugin)],
-                    'Placement refused: ' . $unavailable->getMessage(),
+                    'Placement refused: ' . ErrorText::of($unavailable),
                 );
 
                 return false;
             }
 
-            // Then the plugins that take part, one at a time, in their order, so a plugin that throws is named (2.2.1):
+            // Then the plugins that take part, one at a time, in their order, so a plugin that throws is named:
             // a throw refuses the placement as the event's contract says. A refusal thrown on purpose
             // (OrderPlaceRefusedException) is read in its own words, as a rejection is; for any other throw the shopper
             // is told that the order could not be checked instead of the bare "Order placement failed", and the
@@ -1251,7 +1287,7 @@ class OrderPlacement
                     $this->fail(
                         'COM_ALFA_ORDER_PLACE_PLUGIN_FAILED',
                         ['plugin' => $plugins->name($validator)],
-                        'Placement refused: ' . $validator . ' threw on onOrderPlaceValidate: ' . $thrown::class . ': ' . $thrown->getMessage(),
+                        'Placement refused: ' . $validator . ' threw on onOrderPlaceValidate: ' . $thrown::class . ': ' . ErrorText::of($thrown),
                         Text::sprintf('COM_ALFA_ORDER_PLACE_PLUGIN_FAILED', $plugins->name($validator)),
                     );
 
@@ -1296,18 +1332,21 @@ class OrderPlacement
                 return false;
             }
 
+            // The order is totalled with the fee of the method it records.
+            $this->cart->assumePayment($paymentMethodId);
+
             return true;
         } catch (Throwable $e) {
             // \Throwable: this runs the payment/shipment method checks, which
             // reach plugin code. An Exception-only net lets a listener's
             // TypeError past and fatals checkout instead of refusing it.
-            Log::add('Validation error: ' . $e->getMessage(), Log::ERROR, 'com_alfa.orders');
+            Log::add('Validation error: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
             return false;
         }
     }
 
     /**
-     * Whether the order's total is the one the checkout page last showed (2.2.1). The order is priced as it is placed
+     * Whether the order's total is the one the checkout page last showed. The order is priced as it is placed
      * (the goods at the delivery place the submission names, its methods, its coupons), so anything that changed
      * after the page last showed its total (an address typed in a second tab, a price or a coupon changed meanwhile)
      * can change the total: the order is then refused, never placed at a total the shopper did not see, and the
@@ -1374,7 +1413,7 @@ class OrderPlacement
     {
         return $this->cart->eventContext(
             customerId: (int) $this->user->id,
-            shipmentMethodId: (int) ($this->command?->shipmentMethodId ?? 0),
+            shipmentMethodId: (int) ($this->command->shipmentMethodId ?? 0),
         );
     }
 
@@ -1433,7 +1472,7 @@ class OrderPlacement
                     // checkout request outright.
                     Log::add(
                         'Payment plugin "' . $this->payment_type . '" failed in onOrderBeforePlace: '
-                        . $e->getMessage() . "\n" . $e->getTraceAsString(),
+                        . ErrorText::of($e) . "\n" . $e->getTraceAsString(),
                         Log::ERROR,
                         'com_alfa.orders',
                     );
@@ -1467,7 +1506,7 @@ class OrderPlacement
                 } catch (Throwable $e) {
                     Log::add(
                         'Shipment plugin "' . $this->shipment_type . '" failed in onOrderBeforePlace: '
-                        . $e->getMessage() . "\n" . $e->getTraceAsString(),
+                        . ErrorText::of($e) . "\n" . $e->getTraceAsString(),
                         Log::ERROR,
                         'com_alfa.orders',
                     );
@@ -1478,7 +1517,7 @@ class OrderPlacement
 
             return true;
         } catch (Throwable $e) {
-            Log::add('Before-place events error: ' . $e->getMessage(), Log::ERROR, 'com_alfa.orders');
+            Log::add('Before-place events error: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
             return false;
         }
     }
@@ -1495,10 +1534,13 @@ class OrderPlacement
      *
      * So the failure is reported rather than swallowed, and the caller is told.
      *
-     * Each hook is dispatched once. After the shipment hook, an order whose
-     * carrier recorded no parcel gets one from core with its shipping charge
-     * ({@see self::recordMissingParcel()}, since 2.2.1); 'shipment' is reported
-     * when the hook failed or core could not record the parcel.
+     * Each hook is dispatched once. Before the shipment hook, Alfa records the
+     * order's parcel with the shipping charge and every item
+     * ({@see self::recordParcel()}) and hands it to the carrier on the event,
+     * which completes it and records no parcel of its own; 'shipment' is
+     * reported when core could not record the parcel (the hook is then not
+     * dispatched: there is nothing to complete), when the carrier cannot be
+     * loaded, or when its hook failed.
      *
      * @return string[] The sides that failed ('payment', 'shipment'); empty on success.
      *
@@ -1547,12 +1589,21 @@ class OrderPlacement
                     Log::add(
                         'Payment plugin "' . $this->payment_type . '" failed in onOrderAfterPlace for order #'
                         . (int) ($this->order->id ?? 0) . ': THE PAYMENT ROW WAS NOT CREATED, so this order'
-                        . ' has no ledger entry to collect against: ' . $e->getMessage()
+                        . ' has no ledger entry to collect against: ' . ErrorText::of($e)
                         . "\n" . $e->getTraceAsString(),
                         Log::CRITICAL,
                         'com_alfa.orders',
                     );
                 }
+            }
+
+            // The order's parcel, recorded by core before the carrier's hook: the shipping charge the customer accepted
+            // and the gateway was asked for, and every item. The carrier completes it; it never records a second one.
+            $parcelId = $carrier !== '' && $this->order ? $this->recordParcel(carrier: $carrier) : 0;
+
+            if ($carrier !== '' && $this->order && $parcelId === 0) {
+                $failed[] = 'shipment';
+                $this->shipment_type = '';
             }
 
             $shipmentPlugin = !empty($this->shipment_type) && $this->order ? $this->methodPlugin('alfa-shipments', $this->shipment_type) : null;
@@ -1573,73 +1624,57 @@ class OrderPlacement
 
             if ($shipmentPlugin !== null && !empty($this->shipment_type) && $this->order) {
                 try {
-                    $this->toMethodPlugin($shipmentPlugin, new ShipmentOrderAfterPlaceEvent('onOrderAfterPlace', ['subject' => $this->order]));
+                    $this->toMethodPlugin($shipmentPlugin, new ShipmentOrderAfterPlaceEvent('onOrderAfterPlace', ['subject' => $this->order, 'shipment' => $parcelId]));
                 } catch (Throwable $e) {
                     $failed[] = 'shipment';
                     Log::add(
                         'Shipment plugin "' . $this->shipment_type . '" failed in onOrderAfterPlace for order #'
-                        . (int) ($this->order->id ?? 0) . ': the shipment row was not created: '
-                        . $e->getMessage() . "\n" . $e->getTraceAsString(),
+                        . (int) ($this->order->id ?? 0) . ': its parcel #' . $parcelId . ' carries the charge and the items,'
+                        . ' without what the carrier adds to it: ' . ErrorText::of($e) . "\n" . $e->getTraceAsString(),
                         Log::CRITICAL,
                         'com_alfa.orders',
                     );
                 }
             }
-
-            // The parcel carries the order's shipping charge: an order whose carrier recorded none (it returned
-            // without one, its write failed, or its plugin could not be loaded) would lack the charge the customer
-            // accepted and the gateway was asked for. Core records it once, after the one dispatch (2.2.1).
-            if ($carrier !== '' && $this->order && !$this->recordMissingParcel(carrier: $carrier) && !\in_array('shipment', $failed, true)) {
-                $failed[] = 'shipment';
-            }
         } catch (Throwable $e) {
             $failed[] = 'unknown';
-            Log::add('After-place events error: ' . $e->getMessage(), Log::CRITICAL, 'com_alfa.orders');
+            Log::add('After-place events error: ' . ErrorText::of($e), Log::CRITICAL, 'com_alfa.orders');
         }
 
         return $failed;
     }
 
     /**
-     * Record the order's parcel when its carrier recorded none in onOrderAfterPlace (2.2.1).
+     * Record the order's parcel before its carrier's onOrderAfterPlace.
      *
-     * The order row stores no totals: its shipping is the sum of its parcels, and the parcel is the carrier's to
-     * write in onOrderAfterPlace, after the commit. A carrier that returns without one, whose write fails, or whose
-     * plugin cannot be loaded leaves an order whose own total lacks the shipping the customer accepted and the
-     * gateway was asked for, so the paid order would read as overpaid by it.
+     * The order row stores no totals: its shipping is the sum of its parcels. Core records the parcel the customer's
+     * charge belongs to, pending, with the charge the order froze at placement (its shipping with and without tax, its
+     * rate, its chain and its basis) and every item, on the order's shipping method, so it is the carrier's parcel
+     * (the ledger records the method's plugin). The carrier is handed it on the event and completes it through
+     * ShipmentsPlugin::shipmentUpdate(); it records no parcel of its own. Asked once per placement, before the one
+     * dispatch of the hook.
      *
-     * Asked once per placement, after the one dispatch of the hook (the hook is never dispatched again for the
-     * order). Any parcel of the order on the order's shipment method, of any status and by any writer, is the
-     * carrier's record, and nothing is added: a carrier's own parcel is never doubled. With none, core records one
-     * pending parcel with the charge the order froze at placement (its shipping with and without tax, its rate, its
-     * chain and its basis, as a carrier records them) and every item, marked core-made in its plugin_data
-     * (ShipmentLedger::CORE_MADE), and tells staff which carrier recorded nothing and that a pickup point or locker the
-     * shopper chose was lost with it. When core cannot record it either, the order stays short by its shipping: that is
-     * logged CRITICAL and staff are told in a notice of its own, naming the carrier and the charge to record by hand.
+     * Under the order's row lock, in one transaction: a parcel already on the order's method (another request that
+     * took the lock first recorded it) is the order's parcel, and nothing is added. When core cannot record it, the
+     * order stays short by its shipping: that is logged CRITICAL and staff are told in a notice naming the carrier and
+     * the charge to record by hand.
      *
      * @param string $carrier The element of the order's shipment plugin.
      *
-     * @return bool True when the order has its parcel (the carrier's, or core's now); false when core could not record
-     *              it (logged CRITICAL, staff told).
+     * @return int The order's parcel; 0 when core could not record it (logged CRITICAL, staff told).
      *
-     * @since  2.2.1
+     * @since  3.0.0
      */
-    private function recordMissingParcel(string $carrier): bool
+    private function recordParcel(string $carrier): int
     {
         $order = Order::of($this->order);
         $orderId = $order->id();
         $methodId = $order->shipmentMethodId();
 
         if ($orderId <= 0 || $methodId <= 0) {
-            return true;
+            return 0;
         }
 
-        // The question and the record under the order's row lock, in one transaction. A second asker, and any writer
-        // that locks the order's row first (a carrier's own find-or-create may), waits and then finds the parcel, so
-        // core records it once. A writer that takes no lock on the order (the bundled Standard carrier, the base
-        // class's shipment(), staff's Add shipment, the REST API) is not held here; a second charging parcel from one
-        // is still written at 0.00 by the ledger's charged-once rule, and withAllItems() leaves it no unit, so the
-        // order's total never counts the shipping twice.
         $db = $this->db;
         $db->transactionStart(true);
 
@@ -1654,142 +1689,82 @@ class OrderPlacement
 
             $recorded = (int) $db->setQuery(
                 $db->getQuery(true)
-                    ->select('COUNT(*)')
+                    ->select('MIN(' . $db->quoteName('id') . ')')
                     ->from($db->quoteName('#__alfa_order_shipments'))
                     ->where($db->quoteName('id_order') . ' = ' . $orderId)
                     ->where($db->quoteName('id_shipment_method') . ' = ' . $methodId),
             )->loadResult();
 
-            $parcelId = $recorded > 0 ? 0 : ShipmentLedger::for($order)
+            $parcelId = $recorded > 0 ? $recorded : (int) ShipmentLedger::for($order)
                 ->pending()
                 ->withAllItems()
                 ->cost($order->shipmentTotal(), $order->shipmentTotalExcl(), $order->shipmentTaxRate())
-                ->pluginData([ShipmentLedger::CORE_MADE => true])
                 ->save();
         } catch (Throwable $e) {
             TransactionState::rollBackLevel($db, $e);
             Log::add(
-                'Order #' . $orderId . ': the carrier "' . $carrier . '" recorded no parcel, and core could not record it: '
-                    . $e::class . ': ' . $e->getMessage(),
+                'Order #' . $orderId . ': core could not record the parcel of the carrier "' . $carrier . '": '
+                    . $e::class . ': ' . ErrorText::of($e),
                 Log::CRITICAL,
                 'com_alfa.orders',
             );
-            $this->noticeParcel(missing: true, order: $order, carrier: $carrier);
+            $this->noticeMissingParcel(order: $order, carrier: $carrier);
 
-            return false;
+            return 0;
         }
 
         // After the try: a commit that fails is not closed a second time.
         TransactionState::commitLevel($db);
 
-        if ($recorded > 0) {
-            return true;
-        }
-
-        if (!$parcelId) {
+        if ($parcelId <= 0) {
             Log::add(
-                'Order #' . $orderId . ': the carrier "' . $carrier . '" recorded no parcel, and the ledger refused core\'s record of it;'
+                'Order #' . $orderId . ': the ledger refused the parcel of the carrier "' . $carrier . '";'
                     . ' the order lacks its shipping charge.',
                 Log::CRITICAL,
                 'com_alfa.orders',
             );
-            $this->noticeParcel(missing: true, order: $order, carrier: $carrier);
+            $this->noticeMissingParcel(order: $order, carrier: $carrier);
 
-            return false;
+            return 0;
         }
 
-        Log::add(
-            'Order #' . $orderId . ': the carrier "' . $carrier . '" recorded no parcel at placement; core recorded parcel #'
-                . (int) $parcelId . ' with the order\'s shipping charge and every item.',
-            Log::WARNING,
-            'com_alfa.orders',
-        );
-        $this->noticeParcel(missing: false, order: $order, carrier: $carrier);
-
-        return true;
+        return $parcelId;
     }
 
     /**
-     * Tell staff what became of an order's parcel its carrier did not record (2.2.1): core recorded it
-     * (orders.parcel.coremade.<order>, a warning), or core could not and the order lacks its shipping charge
-     * (orders.parcel.missing.<order>, critical, naming the charge to record by hand). Both name the carrier: its
-     * method, as the order's language names it, and its plugin. A notice that cannot be written is logged; the order
-     * and its parcel stand either way.
+     * Tell staff that core could not record an order's parcel and the order lacks its shipping charge
+     * (orders.parcel.missing.<order>, critical, naming the charge to record by hand), naming the carrier: its method,
+     * as the order's language names it, and its plugin. A notice that cannot be written is logged; the order stands
+     * either way.
      *
-     * @param bool $missing True when core could not record the parcel.
      * @param Order $order The order.
      * @param string $carrier The element of the order's shipment plugin.
      *
-     * @since  2.2.1
+     * @since  3.0.0
      */
-    private function noticeParcel(bool $missing, Order $order, string $carrier): void
+    private function noticeMissingParcel(Order $order, string $carrier): void
     {
         $orderId = $order->id();
         $method = $this->getShipmentMethodName($order->shipmentMethodId());
 
         try {
             NotificationHelper::push(
-                dedupKey: ($missing ? 'orders.parcel.missing.' : 'orders.parcel.coremade.') . $orderId,
-                title: NotificationText::of($missing ? 'COM_ALFA_NOTIFY_PARCEL_MISSING_TITLE' : 'COM_ALFA_NOTIFY_PARCEL_CORE_MADE_TITLE', $orderId),
+                dedupKey: 'orders.parcel.missing.' . $orderId,
+                title: NotificationText::of('COM_ALFA_NOTIFY_PARCEL_MISSING_TITLE', $orderId),
                 options: [
-                    'severity' => $missing ? 'danger' : 'warning',
+                    'severity' => 'danger',
                     'group' => NotificationHelper::GROUP_SHIPPING,
-                    'message' => $missing
-                        ? NotificationText::of('COM_ALFA_NOTIFY_PARCEL_MISSING_MSG', $method, $carrier, $order->shipmentTotal()->format())
-                        : NotificationText::of('COM_ALFA_NOTIFY_PARCEL_CORE_MADE_MSG', $method, $carrier),
+                    'message' => NotificationText::of('COM_ALFA_NOTIFY_PARCEL_MISSING_MSG', $method, $carrier, $order->shipmentTotal()->format()),
                     'url' => 'index.php?option=com_alfa&task=order.edit&id=' . $orderId,
                     'view' => ['action' => 'alfa.orders.view', 'asset' => 'com_alfa'],
                     'link' => ['action' => 'alfa.orders.edit', 'asset' => 'com_alfa'],
                 ],
             );
         } catch (Throwable $e) {
-            Log::add('Order #' . $orderId . ': the notice of its parcel was not written: ' . $e->getMessage(), Log::ERROR, 'com_alfa.orders');
+            Log::add('Order #' . $orderId . ': the notice of its parcel was not written: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
         }
     }
 
-    /**
-     * Save order
-     *
-     * The order status is read from $this->defaultStatus (loaded from DB)
-     * instead of the old hardcoded constant.
-     *
-     * @return int|false New order ID, or false on failure
-     * @since  1.0.0
-     */
-    /**
-     * Build the OrderCreator draft from the live cart: order-level fields plus
-     * one line per cart item with the FROZEN amounts extracted from its
-     * PriceResult (the mapping documented on freezeLineFromCartItem). This
-     * helper prices; OrderCreator persists, never the other way round.
-     *
-     *
-     * @return array The draft for OrderCreator::create().
-     *
-     * @since  2.0.0
-     */
-    /**
-     * The #__languages.lang_id of the language this order is being placed in.
-     *
-     * The column is read by EmailService::resolveLangTag() and by
-     * HasOrderContextTrait::orderLanguage(), both of which define it as the
-     * order's OWN language: the one the buyer is addressed in later, from a
-     * webhook, a carrier callback or a cron retry, where no customer session
-     * survives to say what it was. It used to be the constant 1, so every
-     * storefront order claimed whichever language happens to hold lang_id 1
-     * and a Greek shopper was written down as English.
-     *
-     * NOT the cart's language: the cart no longer carries one, and it would be
-     * the wrong authority anyway. The request the buyer CONFIRMED in is the
-     * answer: a cart may have been assembled over days and several language
-     * switches, but the order was placed exactly once.
-     *
-     * 0 when the tag cannot be resolved: exactly what both readers document
-     * as "unset" and fall back on. A wrong id would not.
-     *
-     * @return int Joomla language id, 0 when unresolvable.
-     *
-     * @since  2.0.0
-     */
     /**
      * The language this customer is written to in, with no request involved.
      *
@@ -1809,11 +1784,34 @@ class OrderPlacement
         return MultilingualHelper::getDefaultLanguageCode();
     }
 
+    /**
+     * The #__languages.lang_id of the language this order is being placed in.
+     *
+     * The column is read by OrderLanguage::tagOf() and by
+     * HasOrderContextTrait::orderLanguage(), both of which define it as the
+     * order's OWN language: the one the buyer is addressed in later, from a
+     * webhook, a carrier callback or a cron retry, where no customer session
+     * survives to say what it was. It used to be the constant 1, so every
+     * storefront order claimed whichever language happens to hold lang_id 1
+     * and a Greek shopper was written down as English.
+     *
+     * NOT the cart's language: the cart no longer carries one, and it would be
+     * the wrong authority anyway. The request the buyer CONFIRMED in is the
+     * answer: a cart may have been assembled over days and several language
+     * switches, but the order was placed exactly once.
+     *
+     * 0 when the tag cannot be resolved: exactly what both readers document
+     * as "unset" and fall back on. A wrong id would not.
+     *
+     * @return int Joomla language id, 0 when unresolvable.
+     *
+     * @since  2.0.0
+     */
     protected function resolveLanguageId(): int
     {
         // The command's tag when it named one; otherwise the running
         // application's, which is what a shopper's checkout has always used.
-        $tag = (string) ($this->command?->languageTag ?? '');
+        $tag = (string) ($this->command->languageTag ?? '');
 
         // The running application's language is the SHOPPER's language on a
         // storefront checkout, and the OPERATOR's in a back office: the same
@@ -1848,6 +1846,17 @@ class OrderPlacement
         }
     }
 
+    /**
+     * Build the OrderCreator draft from the live cart: order-level fields plus
+     * one line per cart item with the FROZEN amounts extracted from its
+     * PriceResult (the mapping documented on freezeLineFromCartItem). This
+     * helper prices; OrderCreator persists, never the other way round.
+     *
+     *
+     * @return array The draft for OrderCreator::create().
+     *
+     * @since  2.0.0
+     */
     protected function buildOrderDraft(int $paymentMethodId, int $shipmentMethodId): array
     {
         $lines = [];
@@ -1871,14 +1880,14 @@ class OrderPlacement
             'id_address_invoice' => $this->cart->frozenInvoiceAddressId(),
             'id_payment_method' => $paymentMethodId,
             'id_shipment_method' => $shipmentMethodId,
-            // The operator may name the status the order lands in; a shopper
-            // names none and gets the store's is_initial status exactly as
-            // before. OrderCreator validates the chosen id and commits it in the
-            // same transaction (an unknown one lands initial, a requires-paid
-            // one is refused) so nothing here needs to police it.
-            'id_order_status' => ($this->command?->initialStatusId ?? 0) > 0
-                ? (int) $this->command->initialStatusId
-                : (int) $this->defaultStatus->id,
+            // The status the order lands in (placedStatusId()). OrderCreator
+            // validates the chosen id and commits it in the same transaction (an
+            // unknown one lands initial, a requires-paid one is refused) so
+            // nothing here needs to police it.
+            'id_order_status' => $this->placedStatusId(),
+            // A total of zero leaves nothing due: the order is paid, and a status
+            // that requires payment takes it.
+            'nothing_due' => $this->cart->grandTotal()->isZero(),
             'payment_method_name' => $this->getPaymentMethodName($paymentMethodId),
             'shipment_method_name' => $this->getShipmentMethodName($shipmentMethodId),
             // The plugin elements, already resolved by triggerBeforePlaceEvents()
@@ -1891,8 +1900,8 @@ class OrderPlacement
             // THE ORDER'S LANGUAGE, ADDRESS AND PROVENANCE. Each falls back to
             // the running request, which is exactly right for a shopper and
             // exactly wrong for anyone placing an order on their behalf: the
-            // order would be written in the operator's language, stamped with
-            // the operator's IP, and labelled storefront.
+            // order would be written in the operator's language and labelled
+            // storefront. The address is the customer's or none.
             'id_language' => $this->resolveLanguageId(),
             // THE CURRENCY THE CART WAS PRICED IN, PERSISTED.
             //
@@ -1905,18 +1914,43 @@ class OrderPlacement
             // of its life. The cart row is the authority, because it is what the
             // price context was built from.
             'id_currency' => $this->cart->currencyId(),
-            'ip_address' => $this->command?->ipAddress ?? IpHelper::getIp(),
+            'ip_address' => $this->command->customerAddress(),
             // THE ACTOR, not the customer: this column records who performed
             // the placement, and it is the one field on this order that does.
             // Identical to id_user on every storefront checkout, because there
             // the two are the same person.
             'created_by' => $this->subject->actorId(),
             // The vocabulary the column documents: storefront | admin | renewal | api.
-            'source' => $this->command?->source ?? PlacementCommand::SOURCE_STOREFRONT,
+            'source' => $this->command->source ?? PlacementCommand::SOURCE_STOREFRONT,
+            'taken_over' => $this->command->takenOver,
             // The history names the customer, a guest by the name they gave.
             'actor_name' => $customer['customer_name'] !== '' ? $customer['customer_name'] : 'Customer',
             'lines' => $lines,
         ];
+    }
+
+    /**
+     * The status the order is placed in: the one the operator named; else, for an order with nothing to collect (its
+     * total is zero, a quote request in a catalogue priced at zero), the status the Options name for it (Cart,
+     * Checkout, `zero_total_status`); else the store's initial status. An order its customer's credit pays in full is
+     * not such an order: its total is not zero.
+     *
+     *
+     * @since  3.0.0
+     */
+    private function placedStatusId(): int
+    {
+        if (($this->command->initialStatusId ?? 0) > 0) {
+            return (int) $this->command->initialStatusId;
+        }
+
+        $zeroTotalStatus = (int) ComponentHelper::getParams('com_alfa')->get('zero_total_status', 0);
+
+        if ($zeroTotalStatus > 0 && $this->cart->grandTotal()->isZero()) {
+            return $zeroTotalStatus;
+        }
+
+        return (int) $this->defaultStatus->id;
     }
 
     /**
@@ -1943,7 +1977,10 @@ class OrderPlacement
      *
      * @param object $item The cart line (CartItem wrapper).
      *
-     * @return array One OrderCreator draft line.
+     * @return array One OrderCreator draft line, its money an OrderLineMoney under 'money'.
+     *
+     * @throws UnpricedLineException When the line carries no PriceResult: the placement is refused, never ordered at
+     *                               nothing.
      *
      * @since  2.0.0
      */
@@ -1960,57 +1997,51 @@ class OrderPlacement
             'quantity' => (int) $item->quantity,
         ];
 
-        $price = $item->data->price;
+        $price = $item->data->price ?? null;
 
-        if ($price && is_object($price)) {
-            $taxes = $price->getTaxes();
-            $appliedTaxes = $taxes->getApplied();
-
-            // THE WHOLE LINE'S MONEY, READ OFF THE ENGINE AND WRITTEN DOWN.
-            //
-            // RETIRED HERE, and named so it cannot come
-            // back as an unnamed compatibility path:
-            //
-            //   $divisor  = 1 + $taxRate / 100;
-            //   $baseIncl = round($baseExcl * $divisor, 6);
-            //
-            // That reconstructed the undiscounted gross by multiplying a
-            // whole-line net by a BLENDED rate, at six decimals, never
-            // quantised to the currency's scale. Measured: on a two-decimal
-            // currency at 24% it disagreed with the money that was actually
-            // charged on 96% of cent values, bound 0.0048, and it stored
-            // fractions of a cent in a currency that has no such unit. On a
-            // multi-rate chain the blend was a percentage NO RATE EVER CHARGED.
-            //
-            // The gross now comes from TaxChain::chargeForward(), the same
-            // ordered per-rate charge the customer paid, and every figure below
-            // is a whole-line Money the engine already computed.
-            //
-            // THE hasDiscount() GATE IS GONE TOO. It decided whether the three
-            // discount columns were written at all, so an undiscounted line
-            // left them to default, indistinguishable from a line whose
-            // saving was authoritatively zero. The saving is now always
-            // written, because base - final is a fact whether or not it is
-            // positive.
-            $money = OrderLineMoney::fromPriceResult($price);
-
-            foreach ($money->toColumns() as $column => $value) {
-                $line[$column] = $value;
-            }
-
-            $line['tax_rate'] = $taxes->getEffectiveRate();
-            $line['tax_name'] = !empty($appliedTaxes) ? ($appliedTaxes[0]->name ?? '') : '';
-        } else {
-            // No PriceResult: zero everything (same behaviour as before).
-            Log::add('No PriceResult for item ' . ($item->id_item ?? '?'), Log::WARNING, 'com_alfa.orders');
-            $line['unit_price_tax_excl'] = 0;
-            $line['unit_price_tax_incl'] = 0;
-            $line['total_price_tax_excl'] = 0;
-            $line['total_price_tax_incl'] = 0;
-            $line['original_product_price'] = 0;
-            $line['tax_rate'] = 0;
-            $line['tax_name'] = '';
+        // A line is never ordered at nothing: the cart marks a line it cannot price unavailable and
+        // validateOrderPrerequisites() refuses it; one that reaches the freeze all the same refuses the placement, and
+        // the transaction it runs in writes nothing.
+        if (!$price instanceof PriceResult) {
+            throw new UnpricedLineException(cartLine: $item);
         }
+
+        $taxes = $price->getTaxes();
+        $appliedTaxes = $taxes->getApplied();
+
+        // THE WHOLE LINE'S MONEY, READ OFF THE ENGINE AND WRITTEN DOWN.
+        //
+        // RETIRED HERE, and named so it cannot come
+        // back as an unnamed compatibility path:
+        //
+        //   $divisor  = 1 + $taxRate / 100;
+        //   $baseIncl = round($baseExcl * $divisor, 6);
+        //
+        // That reconstructed the undiscounted gross by multiplying a
+        // whole-line net by a BLENDED rate, at six decimals, never
+        // quantised to the currency's scale. Measured: on a two-decimal
+        // currency at 24% it disagreed with the money that was actually
+        // charged on 96% of cent values, bound 0.0048, and it stored
+        // fractions of a cent in a currency that has no such unit. On a
+        // multi-rate chain the blend was a percentage NO RATE EVER CHARGED.
+        //
+        // The gross now comes from TaxChain::chargeForward(), the same
+        // ordered per-rate charge the customer paid, and every figure below
+        // is a whole-line Money the engine already computed.
+        //
+        // THE hasDiscount() GATE IS GONE TOO. It decided whether the three
+        // discount columns were written at all, so an undiscounted line
+        // left them to default, indistinguishable from a line whose
+        // saving was authoritatively zero. The saving is now always
+        // written, because base - final is a fact whether or not it is
+        // positive.
+        //
+        // The line hands OrderCreator the money itself, not its columns: the
+        // writer takes every money column from it, as every writer of an order
+        // line does.
+        $line['money'] = OrderLineMoney::fromPriceResult($price);
+        $line['tax_rate'] = $taxes->getEffectiveRate();
+        $line['tax_name'] = !empty($appliedTaxes) ? ($appliedTaxes[0]->name ?? '') : '';
 
         return $line;
     }
@@ -2050,7 +2081,9 @@ class OrderPlacement
      * Freeze a cart line's item-field selection onto the placed order line.
      *
      * Source-specific half of the freeze: reads the live cart selection
-     * (#__alfa_cart_item_fields), prices it through the SAME engine as the live
+     * (#__alfa_cart_item_fields) as the cart read it when it priced the line
+     * (a field the product's visibility rules now hide is left out, see
+     * PlacementCart::lineRows()), prices it through the SAME engine as the live
      * cart, resolves the order currency, then hands everything to the shared
      * ItemFieldsSnapshot::freezeSelection, the ONE freeze path shared with
      * the admin order-line re-configure. Non-fatal: the order line is already
@@ -2071,30 +2104,12 @@ class OrderPlacement
         }
 
         try {
-            // Authoritative stored selection: the soft foreign keys + opaque
-            // payload, in the canonical field-id-keyed shape the freezer takes.
-            $stored = $this->db->setQuery(
-                $this->db->getQuery(true)
-                    ->select([
-                        $this->db->quoteName('id_item_field'),
-                        $this->db->quoteName('id_item_field_value'),
-                        $this->db->quoteName('payload'),
-                    ])
-                    ->from($this->db->quoteName('#__alfa_cart_item_fields'))
-                    ->where($this->db->quoteName('id_cart_item') . ' = ' . $cartItemId),
-            )->loadObjectList() ?: [];
+            // The line's selection as the cart priced it: the soft foreign keys +
+            // opaque payload, in the canonical field-id-keyed shape the freezer takes.
+            $rows = $this->cart->lineRows($cartItem->data, $cartItemId);
 
-            if (!$stored) {
+            if ($rows === []) {
                 return;
-            }
-
-            $rows = [];
-
-            foreach ($stored as $row) {
-                $rows[(int) $row->id_item_field] = [
-                    'value_id' => $row->id_item_field_value !== null ? (int) $row->id_item_field_value : null,
-                    'payload' => $row->payload,
-                ];
             }
 
             // Analytical price breakdown (same engine as live pricing); pricing
@@ -2130,17 +2145,13 @@ class OrderPlacement
             // order total is already correct in order_items). Logged loudly so it is
             // caught and the line can be backfilled.
             Log::add(
-                'Order item-fields snapshot failed for order item ' . $orderItemId . ': ' . $e->getMessage(),
+                'Order item-fields snapshot failed for order item ' . $orderItemId . ': ' . ErrorText::of($e),
                 Log::ERROR,
                 'com_alfa.orders',
             );
         }
     }
 
-    /**
-     * V3: Save cart rules
-     * @since  1.0.0
-     */
     /**
      * Freeze the cart's plugin contributions to `#__alfa_order_contributions`
      * - every cart-level charge in full accounting form (excl + tax + incl per
@@ -2300,15 +2311,30 @@ class OrderPlacement
      * the placement back rather than committing an order whose discounts are
      * missing from its history.
      *
+     * Each product or order rule's share of each line it took money off is
+     * written against that order line (#__alfa_order_item_cart_rule), as the
+     * engine shared it out; the rule's row is their sum. Documents and credits
+     * read a line's shares, and a quantity change rescales them.
+     *
      * @param int $orderId The created order.
+     * @param int[] $orderLineIds The created order lines, in the cart's line order.
      *
      *
      * @throws RuntimeException When a limit is exhausted or a rule row cannot be written.
      *
      * @since  1.0.0
      */
-    protected function saveCartRules(int $orderId): void
+    protected function saveCartRules(int $orderId, array $orderLineIds): void
     {
+        // The order line of each cart line: the lines were created in the cart's order.
+        $orderLineOf = [];
+
+        foreach (array_values($this->cart->lines()) as $index => $cartLine) {
+            if (isset($orderLineIds[$index])) {
+                $orderLineOf[(int) $cartLine->id] = (int) $orderLineIds[$index];
+            }
+        }
+
         // The engine validated candidates (window, targeting, usage) during
         // this request and assertCartRuleUsageAvailable() re-checked the
         // limits under lock in this transaction, before the order was
@@ -2317,33 +2343,8 @@ class OrderPlacement
         $currency = $this->cart->grandTotal()->getCurrency();
 
         foreach ($this->cart->appliedRules() as $applied) {
-            $cartRule = new stdClass();
-            $cartRule->id_order = $orderId;
-            $cartRule->id_cart_rule = $applied->id;
-            $cartRule->name = $applied->name;
-            // NULL for automatic rules; emails label the row with the
-            // code when the customer typed one, the name otherwise.
-            $cartRule->code = $applied->code;
-            // Each figure is handed to its column as the exact decimal of the
-            // Money the engine computed.
-            $cartRule->value_tax_excl = StoredDecimal::of($applied->discountTaxExcl);
-            // Freeze the discount's OWN money. Re-deriving the inclusive
-            // figure downstream from the items' VAT multiplier gave the
-            // wrong answer for anything whose tax differs from the items'
-            // average: shipping benefits most of all.
-            $cartRule->value_tax_incl = StoredDecimal::of($applied->discountTaxInclMoney($currency));
-            // The tax is the difference of the two frozen figures, in the
-            // cart's minor units.
-            $cartRule->value_tax = StoredDecimal::of($applied->discountTaxInclMoney($currency)->subtract($applied->discountTaxExcl));
-            // Without the class, a frozen shipping benefit is
-            // indistinguishable from an order discount and gets
-            // subtracted a second time.
-            $cartRule->discount_class = $applied->discountClass;
-            $cartRule->free_shipping = $applied->freeShipping ? 1 : 0;
-            $cartRule->deleted = 0;
-
             try {
-                $this->db->insertObject($this->order_cart_rule_table, $cartRule);
+                OrderRuleShares::freeze(db: $this->db, orderId: $orderId, applied: $applied, orderLineOf: $orderLineOf, currency: $currency);
             } catch (Throwable $e) {
                 throw new RuntimeException(
                     'Applied cart rule ' . (int) $applied->id . ' could not be frozen for order ' . $orderId . ': ' . $e->getMessage(),
@@ -2355,9 +2356,33 @@ class OrderPlacement
     }
 
     /**
+     * Refuse a cart that must name a method of a kind and is offered none, with the reason: when its products keep
+     * the methods off, the sentences its empty list shows, naming the products (CartMethods::unavailableReasons());
+     * else the kind's own sentence, for the destination, the customer's groups or the carriers' own conditions.
+     *
+     * @param MethodKind $kind The kind of method.
+     *
+     * @since  3.0.0
+     */
+    private function refuseUnavailable(MethodKind $kind): void
+    {
+        $reasons = implode(' ', $this->cart->unavailableReasons($kind));
+
+        if ($reasons === '') {
+            $this->fail($kind->textKey('COM_ALFA_ORDER_NO_{KIND}_AVAILABLE'), [], '', null, 'error');
+
+            return;
+        }
+
+        $key = $kind->textKey('COM_ALFA_ORDER_NO_{KIND}_FOR_PRODUCTS');
+        $this->fail($key, ['reasons' => $reasons], '', Text::sprintf($key, $reasons), 'error');
+    }
+
+    /**
      * Validate the submitted payment method against those offered to this
-     * submission, reporting the reason on failure. A store that offers this
-     * cart no payment method at all requires none.
+     * submission, reporting the reason on failure. A store that publishes no
+     * payment method at all requires none; one whose methods all leave this
+     * cart out refuses it, with the reason.
      *
      * @param int|null $id The submitted payment method id.
      *
@@ -2385,7 +2410,12 @@ class OrderPlacement
         }
 
         if ($requirement === MethodRequirement::Unavailable) {
-            $this->fail('COM_ALFA_ORDER_NO_PAYMENT_FOR_SHIPMENT', [], '', null, 'error');
+            // The chosen shipping method is the reason only when a payment method would be offered without it.
+            if ($this->cart->paymentMethodsIgnoringShipping() !== []) {
+                $this->fail('COM_ALFA_ORDER_NO_PAYMENT_FOR_SHIPMENT', [], '', null, 'error');
+            } else {
+                $this->refuseUnavailable(MethodKind::Payment);
+            }
 
             return false;
         }
@@ -2453,7 +2483,7 @@ class OrderPlacement
             // Goods that ship, and nothing serves them. Refused whether or not
             // a carrier was named: this is the silence the old guard waved
             // through.
-            $this->fail('COM_ALFA_ORDER_NO_SHIPMENT_AVAILABLE', [], '', null, 'error');
+            $this->refuseUnavailable(MethodKind::Shipment);
 
             return false;
         }
@@ -2489,11 +2519,7 @@ class OrderPlacement
             // too big. Distinguished so the operator reading the failure is
             // sent to the plugin.
             $this->fail(
-                match (true) {
-                    !$quote->answered => 'COM_ALFA_SHIPMENT_NO_ANSWER',
-                    $quote->reasonKey !== '' => $quote->reasonKey,
-                    default => 'COM_ALFA_ORDER_SHIPMENT_CANNOT_CARRY',
-                },
+                $quote->refusalCode(),
                 ['method' => $id],
                 '',
                 null,
@@ -2581,7 +2607,7 @@ class OrderPlacement
 
             return (object) ['id' => $id];
         } catch (Exception $e) {
-            Log::add('User info save error: ' . $e->getMessage(), Log::ERROR, 'com_alfa.orders');
+            Log::add('User info save error: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
             return null;
         }
     }
@@ -2639,7 +2665,7 @@ class OrderPlacement
             $this->db->setQuery($query);
             return $this->db->loadColumn() ?: [];
         } catch (Exception $e) {
-            Log::add('Failed to load unique form fields: ' . $e->getMessage(), Log::WARNING, 'com_alfa.orders');
+            Log::add('Failed to load unique form fields: ' . ErrorText::of($e), Log::WARNING, 'com_alfa.orders');
             return [];
         }
     }
@@ -2657,8 +2683,7 @@ class OrderPlacement
      */
     protected function checkUniqueFieldViolations(array $data, array $uniqueFields): array
     {
-        Log::add('checkUniqueFieldViolations - data values: ' . json_encode($data), Log::DEBUG, 'com_alfa.orders');
-
+        // Nothing of what the customer typed goes to a log: the values are the customer's data.
         if ($this->user->id === 0) {
             return [];
         }
@@ -2666,7 +2691,7 @@ class OrderPlacement
         $fieldsToCheck = array_filter(
             $uniqueFields,
             fn ($field) =>
-            isset($data[$field]) && $data[$field] !== '' && $data[$field] !== null,
+            isset($data[$field]) && $data[$field] !== '',
         );
 
         if (empty($fieldsToCheck)) {
@@ -2688,13 +2713,11 @@ class OrderPlacement
 
         $unionQuery = implode(' UNION ALL ', $selects);
 
-        Log::add('checkUniqueFieldViolations - query: ' . $unionQuery, Log::DEBUG, 'com_alfa.orders');
-
         try {
             $this->db->setQuery($unionQuery);
             $collisions = $this->db->loadColumn();
         } catch (Exception $e) {
-            Log::add('Unique check query failed: ' . $e->getMessage(), Log::WARNING, 'com_alfa.orders');
+            Log::add('Unique check query failed: ' . ErrorText::of($e), Log::WARNING, 'com_alfa.orders');
             return [];
         }
 
@@ -2856,17 +2879,7 @@ class OrderPlacement
     protected function loadOrderModel(int $orderId): ?object
     {
         try {
-            $orderModel = $this->app->bootComponent('com_alfa')
-                ->getMVCFactory()
-                ->createModel('Order', 'Administrator', ['ignore_request' => true]);
-
-            if (!$orderModel) {
-                Log::add('Failed to load Order model', Log::ERROR, 'com_alfa.orders');
-                $this->warn('COM_ALFA_ORDER_MODEL_LOAD_FAILED', [], null, 'error');
-                return null;
-            }
-
-            return $orderModel->getItem($orderId);
+            return Models::create(OrderModel::class, ['ignore_request' => true])->getItem($orderId);
         } catch (Throwable $e) {
             // \Throwable, not Exception: this runs after the commit and its
             // declared answer is "the order, or nothing". A TypeError out of the
@@ -2875,30 +2888,18 @@ class OrderPlacement
             // caller's guard, which handles "nothing" perfectly well, never got
             // the chance to.
             //
-            // Same key the guard above already uses for this failure, without the
-            // interpolated driver text. The LOG line is a plain string: it is
+            // The shopper reads the key, without the interpolated driver text
+            // (a missing model, a failed read alike). The LOG line is a plain string: it is
             // read by an operator chasing a fault, not translated for a shopper,
             // and a key shaped to interpolate an exception is an invitation to
             // wire it back into something a shopper reads.
             $this->warn('COM_ALFA_ORDER_MODEL_LOAD_FAILED', [], null, 'error');
-            Log::add('Could not load the placed order: ' . $e->getMessage(), Log::ERROR, 'com_alfa.orders');
+            Log::add('Could not load the placed order: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
 
             return null;
         }
     }
 
-    /**
-     * Apply the customer's credit balance as a payment, when they opted in.
-     *
-     * Runs POST-COMMIT (the ledger opens its own transaction; inside the
-     * placement transaction MySQL's START TRANSACTION would implicitly
-     * commit the half-built order) and BEFORE the payment plugin's
-     * onOrderAfterPlace, so the gateway sees only the remainder through
-     * PaymentLedger::amountToCollect(). Non-fatal by contract.
-     *
-     *
-     * @since  2.0.0
-     */
     /**
      * Let a failure that has already killed the transaction out of a catch that
      * was written to tolerate a failed ROW.
@@ -2935,7 +2936,7 @@ class OrderPlacement
 
         Log::add(
             'Transaction-fatal database error (' . $this->errorNumber($e) . ') inside a tolerated step: '
-            . $e->getMessage() . '; refusing the placement rather than continuing outside a transaction.',
+            . ErrorText::of($e) . '; refusing the placement rather than continuing outside a transaction.',
             Log::ERROR,
             'com_alfa.orders',
         );
@@ -3051,14 +3052,28 @@ class OrderPlacement
             'shipping_rate' => $this->cart->shipmentTaxRate(),
             'shipping_basis' => $this->cart->shipmentChargeBasis()?->value,
             'shipping_chain' => $this->cart->shipmentTaxChain(),
+            'shipping_mode' => $this->cart->shipmentTaxMode()->value,
+            'shipping_parts' => array_map(static fn (ShippingTaxPart $part): array => $part->toArray(), $this->cart->shipmentTaxParts()),
             'paid_incl' => $this->cart->grandTotal(),
             'paid_excl' => $this->cart->grandTotalExcl(),
         ];
     }
 
+    /**
+     * Apply the customer's credit balance as a payment, when they opted in.
+     *
+     * Runs POST-COMMIT (the ledger opens its own transaction; inside the
+     * placement transaction MySQL's START TRANSACTION would implicitly
+     * commit the half-built order) and BEFORE the payment plugin's
+     * onOrderAfterPlace, so the gateway sees only the remainder through
+     * PaymentLedger::amountToCollect(). Non-fatal by contract.
+     *
+     *
+     * @since  2.0.0
+     */
     private function applyCustomerCredit(): void
     {
-        if (!($this->command?->useCredit ?? false)) {
+        if (!($this->command->useCredit ?? false)) {
             return;
         }
 
@@ -3125,7 +3140,7 @@ class OrderPlacement
             // IN: a silent degrade is indistinguishable from being charged
             // twice, so they must be told before the gateway page.
             Log::add(
-                'Order #' . (int) $this->order->id . ': customer credit not applied: ' . $e->getMessage(),
+                'Order #' . (int) $this->order->id . ': customer credit not applied: ' . ErrorText::of($e),
                 Log::WARNING,
                 'com_alfa.orders',
             );

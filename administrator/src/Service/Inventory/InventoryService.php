@@ -19,20 +19,25 @@ use Alfa\Component\Alfa\Administrator\Event\Inventory\InventoryCommittedEvent;
 use Alfa\Component\Alfa\Administrator\Event\Inventory\InventoryReleasedEvent;
 use Alfa\Component\Alfa\Administrator\Event\Inventory\InventoryReservedEvent;
 use Alfa\Component\Alfa\Administrator\Event\Inventory\InventoryRestoredEvent;
-use Alfa\Component\Alfa\Administrator\Event\Inventory\InventoryTransferredEvent;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CommerceChange;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\OpeningCombination;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Order\ItemFieldsSnapshot;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundFeed;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundTopics;
+use Alfa\Component\Alfa\Administrator\Service\StockAlert\StockAlerts;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Event\AbstractEvent;
 use Joomla\CMS\Factory;
-use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
+use Joomla\Database\DatabaseDriver;
 use RuntimeException;
 use Throwable;
 use WeakMap;
@@ -93,17 +98,19 @@ use WeakMap;
  * savepoint inside its caller's, committed through TransactionState::commitLevel()
  * and closed after a failure through TransactionState::rollBackLevel(), on either
  * MySQL driver. Its AFTER events (onInventoryReserved, onInventoryReleased,
- * onInventoryCommitted, onInventoryRestored, onInventoryAdjusted, onInventoryTransferred) and its
+ * onInventoryCommitted, onInventoryRestored, onInventoryAdjusted) and its
  * success log lines wait for the outermost commit and are delivered once after it,
  * never after a rollback ({@see PostCommit}); with no transaction open they are
  * delivered at once. BEFORE events run before the level opens and veto by throwing.
  *
  * Commands:
- *   reserve() / release() / releaseLine() / expireDueReservations()   claims, no movement
+ *   reserve() / release() / releaseLine()   claims, no movement
  *   prioritiseReservations()   the audited override that serves a source's claims first
  *   commitReservation()   fulfilment: reservations become deductions
  *   restore() / reverseRestores() / scrapRestored()   reversal on the line's acting identity
- *   receive() / adjust() / adjustTo() / transfer()     physical changes of a tracked unit
+ *   adjust() / adjustTo()   physical changes of a tracked unit: adjust() by a signed delta, adjustTo() to an
+ *                           absolute figure; core's own, under InventoryCommands, the one way an extension and
+ *                           the stock editors set or correct stock
  *   changeTracking() / changeCombinationState() / changeLocationState()   structural state
  *   archiveUnits() / reactivateUnits()                 combinations kept for order history
  *   changeItemArchive()   a product leaves current commerce, or is restored to it after checks
@@ -115,7 +122,7 @@ use WeakMap;
  *
  * Reservation floor: the reserved quantity of a stock record is a floor under that
  * record's on-hand for every command that lowers it: adjustments, stock editors,
- * transfers, tracking openings, write-offs, scraps, reversals and the unreserved
+ * tracking openings, write-offs, scraps, reversals and the unreserved
  * remainder of a fulfilment. Converting a line's own reservations is not judged by
  * it: on-hand and reserved fall together on the reservation's record. A fulfilment
  * converts every reservation it consumes first and then draws each line's
@@ -156,7 +163,7 @@ use WeakMap;
  * ({@see self::lockUnitRecords()}), before it reads one of them for a decision,
  * writes one, or takes the unit's combination or item row: a reservation, a
  * fulfilment (before a line's reservations are converted or its remainder is
- * drawn), a transfer, a release, the expiry sweep, the override that serves a
+ * drawn), a release, the override that serves a
  * source first, a restore, the reversal of a source's restores and the write-off
  * of restored stock. So two such commands on one unit queue on its first record:
  * neither holds one of the unit's records while the other holds another. A record created after the command named the
@@ -187,7 +194,7 @@ use WeakMap;
  * item row, so a command that held that row while it still asked for the next
  * variant's records would wait for a command that holds those records and asks
  * for the row. Reservation rows come after the unit's records in every command
- * that locks them (a fulfilment, a release, the expiry sweep, the override that
+ * that locks them (a fulfilment, a release, the override that
  * serves a source first); the commands that judge a unit read them under a shared
  * lock, after the unit's records too, as a fulfilment and that override read the
  * order of claims of a record.
@@ -200,7 +207,7 @@ use WeakMap;
  * reservation's row; and a few records are still created after the command holds
  * records that sort after them: a record a reservation places a line on, or a
  * fulfilment draws from, at a location where a unit that has records has none;
- * a transfer's destination on its own unit; the opening records of a tracking
+ * the opening records of a tracking
  * switch, after the item's records. Such a command and another one that holds
  * what it asks for while asking for what it holds can therefore still wait for
  * each other: the database then ends one, which fails whole and leaves nothing.
@@ -251,12 +258,9 @@ final class InventoryService
     public const SOURCE_RETURN = 'return';
     public const SOURCE_DOCUMENT = 'document';
 
-    public const MOVE_RECEIVE = 'receive';
     public const MOVE_DEDUCT = 'deduct';
     public const MOVE_RESTORE = 'restore';
     public const MOVE_ADJUST = 'adjust';
-    public const MOVE_TRANSFER_OUT = 'transfer_out';
-    public const MOVE_TRANSFER_IN = 'transfer_in';
 
     public const BACKORDER_DENY = 'deny';
     public const BACKORDER_ALLOW = 'allow';
@@ -282,13 +286,17 @@ final class InventoryService
      */
     private static array $missingLedgerLogged = [];
 
-    private \Joomla\Database\DatabaseInterface $db;
+    /**
+     * @var DatabaseDriver The connection, narrowed once to the driver whose transaction levels TransactionState keeps.
+     * @since  2.0.0
+     */
+    private DatabaseDriver $db;
 
     /** @var int|null Cached default location id. */
     private ?int $defaultLocation = null;
 
     /**
-     * The collected allocation provider chain of each connection, for the request (2.2.1): every InventoryService of
+     * The collected allocation provider chain of each connection, for the request: every InventoryService of
      * the request shares it, so onCollectStockAllocationProviders is raised once however many service objects the
      * callers build.
      *
@@ -307,7 +315,7 @@ final class InventoryService
     private array $policyMemo = [];
 
     /**
-     * What a restore() or a reverseRestores() moved, by operation, as appendMovement() writes it (2.2.1): the movements
+     * What a restore() or a reverseRestores() moved, by operation, as appendMovement() writes it: the movements
      * onInventoryRestored carries, net by item, combination and location, with no read of the ledger, which has no
      * index on its operation. Only those two commands collect; announceRestored() takes the operation's and forgets it,
      * and a command that fails forgets it at its rollback.
@@ -317,12 +325,26 @@ final class InventoryService
     private array $restoredMovements = [];
 
     /**
+     * The products this command changed a stock verdict input of: their opening combination
+     * (#__alfa_items.opening_combination_id, the combination a listing card opens on) is decided again once the
+     * command's transaction has committed, from what is committed then ({@see self::refreshOpenings()}). A command
+     * refused before it registers its operation leaves its products here, and the next command decides them too, from
+     * what is committed: no harm.
+     *
+     * @var array<int, true>
+     */
+    private array $openingItems = [];
+
+    /** Whether this command changed every product's stock verdict (a location's state). */
+    private bool $openingAll = false;
+
+    /**
      * Request memo of dedup keys KNOWN to carry no notification row, so a healthy shop
      * pays one indexed point read per unit per request instead of a write per operation.
      * Static because every call site constructs its own service instance. Each key holds
      * the connection's rollback count when it was learnt
      * ({@see TransactionState::rollbacks()}): a rollback since may have undone the clear
-     * it remembers, so the key is read again (2.1.4).
+     * it remembers, so the key is read again.
      *
      * @var array<string, int>
      * @since  2.0.0
@@ -334,7 +356,7 @@ final class InventoryService
      */
     public function __construct()
     {
-        $this->db = Factory::getContainer()->get('DatabaseDriver');
+        $this->db = TransactionState::driver(Factory::getContainer()->get('DatabaseDriver'));
 
         // The audit trail has to have somewhere to land
         // Every com_alfa.inventory line this class writes is dropped in
@@ -433,7 +455,8 @@ final class InventoryService
         $context ??= new InventoryContext();
 
         // BEFORE event: packages may amend the lines or veto by throwing;
-        // pre-transaction, a veto touches nothing.
+        // before this command writes anything, inside the caller's transaction
+        // (and the order's row lock) where the caller holds one.
         $before = new InventoryBeforeReserveEvent('onInventoryBeforeReserve', [
             'lines' => $lines,
             'sourceType' => $sourceType,
@@ -801,127 +824,6 @@ final class InventoryService
     }
 
     /**
-     * Expire every due TTL reservation (the scheduler worker's engine).
-     *
-     * Candidates are picked without locks, then EACH row is settled in
-     * its own transaction: lock the stock records of the reservation's unit,
-     * in location order, and then the reservation (the order in which a
-     * fulfilment and a release take them),
-     * RE-CHECK the state and deadline under the lock (a concurrent
-     * conversion may have won the race; the loser no-ops), release the
-     * remainder, state -> EXPIRED. Core order reservations carry no
-     * expiry (NULL) and are never touched here.
-     *
-     * A reservation that cannot be expired is logged and the sweep goes on to the
-     * next. Run inside a caller's transaction, each row is a savepoint of it, and a
-     * failure that ended that transaction (a deadlock) is logged and thrown:
-     * otherwise the rows after it would be settled, and the caller would carry on,
-     * outside the transaction the caller believes it holds.
-     *
-     * THE CLOCK. The deadline is judged by the process's clock (Factory::getDate(), which keeps the time of its first
-     * call): called late in a long run (a task, a console command, a queue), the sweep leaves the reservations that
-     * fell due since the run began for a later process. Core has no caller of it.
-     *
-     * @param int $limit Batch cap per run.
-     * @param InventoryContext|null $context Audit context.
-     *
-     * @return array{expired: int, released_quantity: float}
-     *
-     * @throws Throwable The failure of a row, when it ended the transaction the sweep was called in.
-     *
-     * @since  2.0.0
-     */
-    public function expireDueReservations(int $limit = 200, ?InventoryContext $context = null): array
-    {
-        $context ??= new InventoryContext();
-        $now = Factory::getDate('now', 'UTC')->toSql();
-
-        $query = $this->db->getQuery(true)
-            ->select(columns: $this->db->quoteName(name: ['id', 'item_id', 'combination_id']))
-            ->from($this->db->quoteName('#__alfa_inventory_reservations'))
-            ->where($this->db->quoteName('state') . ' = ' . $this->db->quote(self::STATE_ACTIVE))
-            ->where($this->db->quoteName('expires_at') . ' IS NOT NULL')
-            ->where($this->db->quoteName('expires_at') . ' <= ' . $this->db->quote($now))
-            ->order($this->db->quoteName('id'));
-        $candidates = $this->db->setQuery(query: $query, offset: 0, limit: $limit)->loadObjectList() ?: [];
-
-        $expired = 0;
-        $totalReleased = 0.0;
-
-        // A row's failure can end only a transaction the sweep was called inside.
-        $nested = TransactionState::isOpen(db: $this->db);
-
-        foreach ($candidates as $candidate) {
-            $id = (int) $candidate->id;
-            $this->db->transactionStart(true);
-
-            try {
-                // Every record the reservation's unit has, in location order, before
-                // the reservation row: the order a fulfilment of its line takes them in.
-                $unit = ['item' => (int) $candidate->item_id, 'combination' => (int) $candidate->combination_id];
-                $this->lockUnitRecords(unit: $unit);
-
-                $query = $this->db->getQuery(true)
-                    ->select('*')
-                    ->from($this->db->quoteName('#__alfa_inventory_reservations'))
-                    ->where($this->db->quoteName('id') . ' = ' . $id)
-                    ->where($this->db->quoteName('state') . ' = ' . $this->db->quote(self::STATE_ACTIVE))
-                    ->where($this->db->quoteName('expires_at') . ' <= ' . $this->db->quote($now));
-                $reservation = $this->db->setQuery((string) $query . ' FOR UPDATE')->loadObject();
-
-                // Race loser: someone converted/released it meanwhile.
-                if ($reservation === null) {
-                    TransactionState::commitLevel(db: $this->db);
-                    continue;
-                }
-
-                $stock = $this->lockExistingStockRow(
-                    itemId: (int) $reservation->item_id,
-                    combinationId: (int) $reservation->combination_id,
-                    locationId: (int) $reservation->location_id,
-                );
-
-                $remainder = $this->remainderOf($reservation);
-                $this->transitionReservation(reservation: $reservation, releasedDelta: $remainder, state: self::STATE_EXPIRED);
-                $this->releaseReservedOn(stock: $stock, reservation: $reservation, quantity: $remainder);
-
-                $this->evaluateUnitNotices(itemId: (int) $reservation->item_id, combinationId: (int) $reservation->combination_id);
-                TransactionState::commitLevel(db: $this->db);
-
-                $expired++;
-                $totalReleased += $remainder;
-            } catch (Throwable $e) {
-                $transactionEnded = $this->rollBackCommand(failure: $e);
-                Log::add(
-                    entry:    "Inventory expiry failed for reservation #{$id}: " . $e->getMessage(),
-                    priority: Log::ERROR,
-                    category: 'com_alfa.inventory',
-                );
-
-                // The row's failure ended the transaction the sweep was called
-                // in: its caller is told, not handed a result.
-                if ($nested && $transactionEnded) {
-                    throw $e;
-                }
-            }
-        }
-
-        $result = ['expired' => $expired, 'released_quantity' => $totalReleased];
-
-        if ($expired > 0) {
-            $this->recordOperation(operationId: $this->newOperationId(), command: 'expire', sourceType: 'system', sourceId: 0, context: $context);
-            $this->announce(label: 'onInventoryReleased', event: new InventoryReleasedEvent('onInventoryReleased', [
-                'sourceType' => '',
-                'sourceId' => 0,
-                'toState' => self::STATE_EXPIRED,
-                'result' => $result,
-            ]));
-        }
-
-        return $result;
-    }
-
-    /**
      * Release up to a quantity from ONE line's active reservations:
      * the reconciliation counterpart of an additive reserve (order line
      * shrank while the order still holds inventory).
@@ -1230,27 +1132,6 @@ final class InventoryService
     }
 
     /**
-     * Read a source's per-line inventory state: the tracked unit, the
-     * active reserved remainder and the net deducted quantity of every
-     * line the source ever touched (reservations OR ledger). The
-     * reconciliation food of order-side callers: nobody sums rows
-     * elsewhere.
-     *
-     * @param string $sourceType Source domain.
-     * @param int $sourceId Source row id.
-     * @param int[] $lineIds Lines the caller knows it owns, for ledger
-     *                       rows another domain wrote against them. A
-     *                       caller that holds its own line list (an
-     *                       order does) should always pass it: without
-     *                       it only lines carrying a reservation are
-     *                       discoverable.
-     *
-     * @return array<int, array{item_id: int, combination_id: int, reserved_remainder: float, deducted_net: float, foreign_deducted_net: float}>
-     *                                                                                                                                           Keyed by line id.
-     *
-     * @since  2.0.0
-     */
-    /**
      * What ANOTHER source physically has out on these lines, per inventory unit.
      *
      * The identity-scoped twin of {@see self::sourceLineState()}'s per-LINE
@@ -1414,7 +1295,8 @@ final class InventoryService
      *                      (a caller about to WRITE a
      *                      convergence must pass true).
      *
-     * @return array<int, array{item_id: int, combination_id: int, reserved_remainder: float, deducted_net: float}>
+     * @return array<int, array{item_id: int, combination_id: int, reserved_remainder: float, deducted_net: float,
+     *     foreign_deducted_net: float}>
      *
      * @since  2.0.0
      */
@@ -1602,11 +1484,13 @@ final class InventoryService
      *
      * Codes:
      *   identity_gone   the line's identity is gone with no recorded resolution
-     *                   while it still has quantity to deduct;
+     *                   while it still has quantity to deduct (`item_id` and
+     *                   `combination_id`: what it was sold as);
      *   over_shipment   the line asks beyond the ordered quantity under the strict
-     *                   over-shipment policy;
+     *                   over-shipment policy (`beyond`: by how much);
      *   physical_floor  the stock present does not cover the line (only while
-     *                   negative physical stock is not permitted);
+     *                   negative physical stock is not permitted; `needed` and
+     *                   `present`: what it needs and what is there);
      *   reserved_floor  the unreserved remainder of a line placed as a stock claim
      *                   would take stock that reservations still standing on a
      *                   record hold. The entry carries, as `refusal`, the
@@ -1634,8 +1518,17 @@ final class InventoryService
      *
      * @param CommitmentRequest $request The fulfilment ask.
      *
-     * @return list<array{line_id: ?int, code: string, text: string, refusal?: InventoryReservedFloorException}>
-     *                                                                                                           Empty = would apply.
+     * @return list<array{
+     *     line_id: ?int,
+     *     code: string,
+     *     text: string,
+     *     refusal?: InventoryReservedFloorException,
+     *     item_id?: int,
+     *     combination_id?: int,
+     *     beyond?: float,
+     *     needed?: float,
+     *     present?: float
+     * }> Empty = would apply.
      *
      * @since  2.0.0
      */
@@ -1687,6 +1580,8 @@ final class InventoryService
                     'line_id' => $lineId,
                     'code' => 'identity_gone',
                     'text' => $this->unresolvedProblem(lineId: $lineId, unit: $identity['frozen']),
+                    'item_id' => $identity['frozen']['item'],
+                    'combination_id' => $identity['frozen']['combination'],
                 ];
                 continue;
             }
@@ -1700,6 +1595,7 @@ final class InventoryService
                         $lineId ?? '-',
                         $plan['beyond'],
                     ),
+                    'beyond' => $plan['beyond'],
                 ];
                 continue;
             }
@@ -1772,8 +1668,8 @@ final class InventoryService
             // reservations, each at its own location, and deducts no remainder:
             // only those conversions answer to the physical floor.
             if (!$tracked) {
-                foreach ($this->reservedFloorProblems(lineId: $lineId, unit: $unit, effective: $needed) as $text) {
-                    $found[$key][] = ['line_id' => $lineId, 'code' => 'physical_floor', 'text' => $text];
+                foreach ($this->reservedFloorProblems(lineId: $lineId, unit: $unit, effective: $needed) as $short) {
+                    $found[$key][] = ['line_id' => $lineId, 'code' => 'physical_floor'] + $short;
                 }
 
                 continue;
@@ -1803,6 +1699,8 @@ final class InventoryService
                         $needed,
                         max(0.0, $physical),
                     ),
+                    'needed' => $needed,
+                    'present' => max(0.0, $physical),
                 ];
             }
         }
@@ -1833,7 +1731,7 @@ final class InventoryService
                 $found[$key][] = [
                     'line_id' => $claimOrder['line_id'],
                     'code' => 'reserved_floor',
-                    'text' => $claimOrder['refusal']->getMessage(),
+                    'text' => ErrorText::of($claimOrder['refusal']),
                     'refusal' => $claimOrder['refusal'],
                 ];
                 break;
@@ -1887,7 +1785,7 @@ final class InventoryService
             $found[$entry['key']][] = [
                 'line_id' => $entry['line_id'],
                 'code' => 'reserved_floor',
-                'text' => $refusal->getMessage(),
+                'text' => ErrorText::of($refusal),
                 'refusal' => $refusal,
             ];
         }
@@ -1905,7 +1803,9 @@ final class InventoryService
      * @param array $unit The line's acting identity: item, combination.
      * @param float $effective The quantity the command would deduct for the line.
      *
-     * @return string[] One problem per location whose record would go below zero.
+     * @return list<array{text: string, needed: float, present: float}> One problem per location whose record would go
+     *                                                                  below zero: its log text, what the line needs
+     *                                                                  there and what is there.
      *
      * @since  2.0.0
      */
@@ -1955,13 +1855,17 @@ final class InventoryService
             )->loadResult();
 
             if ($physical - $take < -self::EPS) {
-                $problems[] = sprintf(
-                    'line #%d needs %.2f reserved at location #%d but %.2f physical is present (negative physical stock is not permitted)',
-                    $lineId,
-                    $take,
-                    $locationId,
-                    max(0.0, $physical),
-                );
+                $problems[] = [
+                    'text' => sprintf(
+                        'line #%d needs %.2f reserved at location #%d but %.2f physical is present (negative physical stock is not permitted)',
+                        $lineId,
+                        $take,
+                        $locationId,
+                        max(0.0, $physical),
+                    ),
+                    'needed' => $take,
+                    'present' => max(0.0, $physical),
+                ];
             }
         }
 
@@ -2052,7 +1956,8 @@ final class InventoryService
         $context ??= new InventoryContext();
 
         // BEFORE event: packages may replace the request or veto by
-        // throwing; pre-transaction, nothing was deducted yet.
+        // throwing; nothing was deducted yet, inside the caller's transaction
+        // (and the order's row lock) where the caller holds one.
         $before = new InventoryBeforeCommitEvent('onInventoryBeforeCommit', ['request' => $request]);
         $this->dispatch($before);
         $request = $before->getRequest();
@@ -2922,7 +2827,7 @@ final class InventoryService
                     $totalRestored += $effective - $remaining;
                     $count++;
                 } catch (InventoryUnitException $e) {
-                    throw $this->lineFailure(command: 'restore', line: $line, quantity: (float) ($requested ?? 0.0), failure: $e);
+                    throw $this->lineFailure(command: 'restore', line: $line, quantity: (float) $requested, failure: $e);
                 }
             }
 
@@ -3020,6 +2925,7 @@ final class InventoryService
      * @throws InventoryLineUnresolvedException When a restored identity is gone with no recorded resolution.
      * @throws InventoryIntegrityException When a unit's figures claim stock its records do not hold.
      * @throws InventoryReservedFloorException When a record would go below its reservations.
+     * @throws InventoryPhysicalFloorException When a record would go below zero and the shop does not allow it.
      *
      * @since  2.0.0
      */
@@ -3200,7 +3106,7 @@ final class InventoryService
     }
 
     /**
-     * Announce stock put back, or taken off again by a reversal (2.2.1): onInventoryRestored after the commit, with
+     * Announce stock put back, or taken off again by a reversal: onInventoryRestored after the commit, with
      * what moved by item, combination and location, as the command wrote it ({@see self::$restoredMovements}: no
      * read of the ledger, which has no index on its operation). Nothing is announced when nothing moved.
      *
@@ -3535,60 +3441,14 @@ final class InventoryService
     }
 
     /**
-     * Receive goods into a location (+physical).
+     * Change a unit's stock at one location by a signed delta. Core's own: an
+     * extension (a return, an import, a receipt of goods) moves stock through
+     * InventoryCommands, which calls it.
      *
-     * Only a tracked stock unit receives. An untracked unit, a combination that
-     * no longer exists for the item, a missing item and the bare item of a
-     * product with combinations are refused and nothing is written: a receipt
-     * either moves what it says or refuses.
-     *
-     * @param int $itemId The product.
-     * @param int|null $combinationId The combination, or null.
-     * @param float $quantity Positive quantity received.
-     * @param int|null $locationId Target; null = default location.
-     * @param string $sourceType Command source domain.
-     * @param int $sourceId Source row id.
-     * @param InventoryContext|null $context Audit context.
-     *
-     * @return array{operation_id: string}
-     *
-     * @throws InventoryUnitException When the unit is not a tracked stock unit.
-     * @throws InventoryIntegrityException When the unit's figures claim stock its records do not hold.
-     * @throws RuntimeException When the location cannot take stock.
-     *
-     * @since  2.0.0
-     */
-    public function receive(
-        int $itemId,
-        ?int $combinationId,
-        float $quantity,
-        ?int $locationId = null,
-        string $sourceType = 'manual',
-        int $sourceId = 0,
-        ?InventoryContext $context = null,
-    ): array {
-        if ($quantity <= self::EPS) {
-            throw new RuntimeException('InventoryService: receive() takes a positive quantity.');
-        }
-
-        return $this->singleDelta(
-            itemId: $itemId,
-            combinationId: $combinationId,
-            quantityDelta: $quantity,
-            movementType: self::MOVE_RECEIVE,
-            locationId: $locationId,
-            sourceType: $sourceType,
-            sourceId: $sourceId,
-            context: $context,
-        );
-    }
-
-    /**
-     * Manual or import correction by a signed delta.
-     *
-     * Only a tracked stock unit is adjusted; every other unit is refused with
-     * nothing written (see receive()). Stock editors that hold an absolute
-     * figure use adjustTo() instead.
+     * Only a tracked stock unit is adjusted. An untracked unit, a combination
+     * that no longer exists for the item, a missing item and the bare item of a
+     * product with combinations are refused and nothing is written. Stock
+     * editors that hold an absolute figure use adjustTo() instead.
      *
      * @param int $itemId The product.
      * @param int|null $combinationId The combination, or null.
@@ -3753,175 +3613,6 @@ final class InventoryService
         return $result;
     }
 
-    /**
-     * Move quantity between locations: one transfer header owning an
-     * out/in movement pair, all in one transaction. Instantaneous in this
-     * phase (state 'completed'); an in-transit state can arrive later
-     * without reshaping the ledger.
-     *
-     * Only a tracked stock unit is transferred; every other unit is refused. The
-     * source record may not go below what active reservations hold on it.
-     *
-     * @param int $itemId The product.
-     * @param int|null $combinationId The combination, or null.
-     * @param float $quantity Positive quantity to move.
-     * @param int $sourceLocationId From.
-     * @param int $destinationLocationId To.
-     * @param InventoryContext|null $context Audit context.
-     *
-     * @return array{transfer_id: int, operation_id: string}
-     *
-     * @throws InventoryUnitException When the unit is not a tracked stock unit.
-     * @throws InventoryIntegrityException When the unit's figures claim stock its records do not hold.
-     * @throws InventoryReservedFloorException When the source would go below its reservations.
-     *
-     * @since  2.0.0
-     */
-    public function transfer(
-        int $itemId,
-        ?int $combinationId,
-        float $quantity,
-        int $sourceLocationId,
-        int $destinationLocationId,
-        ?InventoryContext $context = null,
-    ): array {
-        if ($quantity <= self::EPS) {
-            throw new RuntimeException('InventoryService: transfer() takes a positive quantity.');
-        }
-
-        if ($sourceLocationId === $destinationLocationId) {
-            throw new RuntimeException('InventoryService: transfer() needs two distinct locations.');
-        }
-
-        if ($sourceLocationId <= 0) {
-            throw new RuntimeException('InventoryService: transfer() needs a real source location.');
-        }
-
-        $unit = $this->resolveUnit(itemId: $itemId, combinationId: $combinationId);
-
-        if ($unit === null) {
-            throw new InventoryUnitException(
-                itemId: $itemId,
-                combinationId: (int) ($combinationId ?? 0),
-                reason: $this->unresolvedReason(itemId: $itemId, combinationId: (int) ($combinationId ?? 0)),
-            );
-        }
-
-        $context ??= new InventoryContext();
-        $operationId = $this->newOperationId();
-
-        $this->db->transactionStart(true);
-
-        try {
-            // Every record the unit has, in location order, before the source and
-            // the destination are taken in the transfer's own order: the one order
-            // in which every command takes a unit's records.
-            $this->lockUnitRecords(unit: $unit);
-
-            $source = $this->lockStockRow(
-                itemId: $unit['item'],
-                combinationId: $unit['combination'],
-                locationId: $sourceLocationId,
-                refuseLedgerDefect: true,
-                historical: false,
-                command: 'transfer',
-                lineId: null,
-            );
-
-            // The source's reservations are judged before the destination record is
-            // locked or created, so a refused transfer writes nothing at all.
-            $this->guardReservedFloor(stock: $source, deduction: $quantity, unit: $unit, command: 'transfer');
-
-            $destination = $this->lockStockRow(
-                itemId: $unit['item'],
-                combinationId: $unit['combination'],
-                locationId: $destinationLocationId,
-                refuseLedgerDefect: true,
-                historical: false,
-                command: 'transfer',
-                lineId: null,
-            );
-
-            if (!$source->unit_tracked || !$destination->unit_tracked) {
-                throw new InventoryUnitException(
-                    itemId: $unit['item'],
-                    combinationId: $unit['combination'],
-                    reason: InventoryUnitException::NOT_TRACKED,
-                );
-            }
-
-            // Transfers OUT of a disabled location are allowed and transfers
-            // IN are not. Moving goods off a shelf the merchant is retiring is the
-            // only way to empty it; moving goods onto it is receiving under
-            // another name. Read under a shared lock, after the stock rows.
-            if (!LocationPolicy::isEnabled(db: $this->db, locationId: $destinationLocationId, lockInShareMode: true)) {
-                throw new RuntimeException(sprintf(
-                    'InventoryService: location %d is disabled and cannot be a transfer destination.',
-                    $destinationLocationId,
-                ));
-            }
-
-            $this->guardPhysical(stock: $source, deduction: $quantity);
-
-            $header = (object) [
-                'source_location_id' => $sourceLocationId,
-                'destination_location_id' => $destinationLocationId,
-                'state' => 'completed',
-                'operation_id' => $operationId,
-                'correlation_id' => $context->correlationId,
-                'note' => $context->note,
-                'created' => Factory::getDate('now', 'UTC')->toSql(),
-                'created_by' => $context->userId,
-            ];
-            $this->db->insertObject('#__alfa_inventory_transfers', $header, 'id');
-            $transferId = (int) $header->id;
-
-            $this->applyStockDelta(stockId: (int) $source->id, quantityDelta: -$quantity, reservedDelta: 0);
-            $this->applyStockDelta(stockId: (int) $destination->id, quantityDelta: $quantity, reservedDelta: 0);
-
-            foreach ([
-                [self::MOVE_TRANSFER_OUT, $sourceLocationId, -$quantity, $destinationLocationId],
-                [self::MOVE_TRANSFER_IN, $destinationLocationId, $quantity, $sourceLocationId],
-            ] as [$type, $locationId, $delta, $counterparty]) {
-                $this->appendMovement(
-                    unit: $unit,
-                    locationId: $locationId,
-                    qtyChange: $delta,
-                    movementType: $type,
-                    sourceType: 'transfer',
-                    sourceId: $transferId,
-                    sourceLineId: null,
-                    operationId: $operationId,
-                    context: $context,
-                    counterpartyType: 'location',
-                    counterpartyId: $counterparty,
-                    transferId: $transferId,
-                );
-            }
-
-            $this->evaluateUnitNotices(itemId: $unit['item'], combinationId: $unit['combination']);
-            $this->recordOperation(operationId: $operationId, command: 'transfer', sourceType: 'transfer', sourceId: $transferId, context: $context);
-
-            TransactionState::commitLevel(db: $this->db);
-        } catch (Throwable $e) {
-            $this->rollBackCommand(failure: $e);
-            throw $e;
-        }
-
-        $result = ['transfer_id' => $transferId, 'operation_id' => $operationId];
-
-        $this->announce(label: 'onInventoryTransferred', event: new InventoryTransferredEvent('onInventoryTransferred', [
-            'itemId' => $unit['item'],
-            'combinationId' => $unit['combination'],
-            'quantity' => $quantity,
-            'sourceLocationId' => $sourceLocationId,
-            'destinationLocationId' => $destinationLocationId,
-            'result' => $result,
-        ]));
-
-        return $result;
-    }
-
     //  Shared command internals
 
     /**
@@ -3976,12 +3667,12 @@ final class InventoryService
     }
 
     /**
-     * One-unit signed delta with movement: the receive()/adjust() core.
+     * One-unit signed delta with movement: the core of adjust().
      *
      * @param int $itemId The product.
      * @param int|null $combinationId The combination, or null.
      * @param float $quantityDelta Signed quantity.
-     * @param string $movementType receive | adjust.
+     * @param string $movementType The movement written (adjust).
      * @param int|null $locationId Target; null = default location.
      * @param string $sourceType Command source domain.
      * @param int $sourceId Source row id.
@@ -4076,13 +3767,13 @@ final class InventoryService
      * Apply one signed delta to a locked stock record of a tracked unit: the
      * location guard, the reservation and physical floors for a reduction, the
      * record, one movement, the unit's notices and the operation row. Shared by
-     * receive(), adjust() and adjustTo().
+     * adjust() and adjustTo().
      *
      * @param array{item: int, combination: int} $unit The unit.
      * @param object $stock The locked stock record.
      * @param int $locationId Its location.
      * @param float $delta Signed quantity.
-     * @param string $movementType receive | adjust.
+     * @param string $movementType The movement written (adjust).
      * @param string $sourceType Command source domain.
      * @param int $sourceId Source row id.
      * @param string $operationId The command's operation id.
@@ -4139,7 +3830,7 @@ final class InventoryService
 
     /**
      * Resolve the stock unit a command names, for the commands that take IN stock
-     * or claims (reserve, receive, adjust, adjustTo, transfer) and for the ceiling:
+     * or claims (reserve, adjust, adjustTo) and for the ceiling:
      * a CURRENT unit that tracks stock.
      *
      * A product with current combinations stocks ONLY through them: a combination
@@ -4920,7 +4611,7 @@ final class InventoryService
 
         $refusal = new InventoryLineUnresolvedException(command: $command, lines: $refused);
 
-        Log::add(entry: $refusal->getMessage(), priority: Log::ERROR, category: 'com_alfa.inventory');
+        Log::add(entry: ErrorText::of($refusal), priority: Log::ERROR, category: 'com_alfa.inventory');
 
         throw $refusal;
     }
@@ -4967,7 +4658,7 @@ final class InventoryService
             previous: $failure,
         );
 
-        Log::add(entry: $refusal->getMessage(), priority: Log::ERROR, category: 'com_alfa.inventory');
+        Log::add(entry: ErrorText::of($refusal), priority: Log::ERROR, category: 'com_alfa.inventory');
 
         return $refusal;
     }
@@ -5378,6 +5069,8 @@ final class InventoryService
      * combination, the bare item of a product with combinations, a recorded
      * resolution) restores and raises no problem.
      *
+     * These are the texts of {@see self::restoreProblems()}, the typed form.
+     *
      * @param string $sourceType The restoring domain.
      * @param array $lines Arrays: item_id, combination_id, quantity, line_id.
      *
@@ -5386,6 +5079,23 @@ final class InventoryService
      * @since  2.0.0
      */
     public function validateRestore(string $sourceType, array $lines): array
+    {
+        return array_column($this->restoreProblems(sourceType: $sourceType, lines: $lines), 'text');
+    }
+
+    /**
+     * READ-ONLY dry run of restore()'s pre-flight, typed: one entry per problem of {@see self::validateRestore()}, in
+     * the shape of {@see self::commitmentProblems()}' entries, with its line and the identity it was sold as. A restore
+     * has one problem only, identity_gone. None: the restore would apply.
+     *
+     * @param string $sourceType The restoring domain.
+     * @param array $lines Arrays: item_id, combination_id, quantity, line_id.
+     *
+     * @return list<array{line_id: ?int, code: string, text: string, item_id: int, combination_id: int}>
+     *
+     * @since  3.0.0
+     */
+    public function restoreProblems(string $sourceType, array $lines): array
     {
         $problems = [];
 
@@ -5398,10 +5108,14 @@ final class InventoryService
             $unit = ['item' => $identity['item'], 'combination' => $identity['combination']];
 
             if ($this->planRestoreLine(sourceType: $sourceType, line: $line, unit: $unit) > self::EPS) {
-                $problems[] = $this->unresolvedProblem(
-                    lineId: isset($line['line_id']) ? (int) $line['line_id'] : null,
-                    unit: $identity['frozen'],
-                );
+                $lineId = isset($line['line_id']) ? (int) $line['line_id'] : null;
+                $problems[] = [
+                    'line_id' => $lineId,
+                    'code' => 'identity_gone',
+                    'text' => $this->unresolvedProblem(lineId: $lineId, unit: $identity['frozen']),
+                    'item_id' => $identity['frozen']['item'],
+                    'combination_id' => $identity['frozen']['combination'],
+                ];
             }
         }
 
@@ -5422,7 +5136,7 @@ final class InventoryService
      * @param array $unit The unit.
      * @param float $quantity The quantity to place.
      * @param InventoryContext $context The command's context (who, why, which correlation), as the provider's
-     *                                  contract says (2.2.1: 2.2.0 handed every provider an empty one).
+     *                                  contract says.
      *
      * @return array<int, float> locationId => quantity
      *
@@ -5446,7 +5160,7 @@ final class InventoryService
                 }
 
                 Log::add(
-                    entry:    "Inventory allocation provider '{$entry['element']}' failed: " . $e->getMessage(),
+                    entry:    "Inventory allocation provider '{$entry['element']}' failed: " . ErrorText::of($e),
                     priority: Log::WARNING,
                     category: 'com_alfa.inventory',
                 );
@@ -5496,9 +5210,9 @@ final class InventoryService
      * The ordering is the shop's sourcing preference, and it lives here because
      * TWO paths need exactly the same answer: {@see self::defaultAllocation()}
      * when it reserves, and {@see self::lineLocations()} when it fulfils a line
-     * that never had a reservation. Those two disagreeing IS the LOC-2 defect:
-     * the reserve side spread across the shelves holding the goods while the
-     * fulfil side went to the default location alone, so the agreement is made
+     * that never had a reservation. Were the two to disagree, the reserve side
+     * would spread across the shelves holding the goods while the
+     * fulfil side goes to the default location alone, so the agreement is made
      * structural rather than restated in two queries that can drift apart.
      *
      * With $lock the rows are the unit's records as locked
@@ -5651,7 +5365,7 @@ final class InventoryService
     /**
      * The collected allocation provider chain, priority-ordered
      * (highest first), memoised per request: collected once for the
-     * connection, whichever service object asks first (2.2.1).
+     * connection, whichever service object asks first.
      *
      * @return array<int, array{provider: object, element: string, priority: int}>
      *
@@ -5670,8 +5384,8 @@ final class InventoryService
             [],
         );
 
-        // The `alfa-inventory` CAPABILITY group imported, then the event raised on the shared dispatcher (2.2.0, design
-        // 2.15.3: mode A, isolated): an allocation strategy is live checkout-path domain policy, so it ships as a
+        // The `alfa-inventory` CAPABILITY group imported, then the event raised on the shared dispatcher (broadcast,
+        // isolated): an allocation strategy is live checkout-path domain policy, so it ships as a
         // capability provider (like a search engine or payment method), imported only here. Each provider names its
         // plugin; one that fails is logged and the others answer. With no application, no contributed strategy:
         // defaultAllocation() remains in charge.
@@ -5680,7 +5394,7 @@ final class InventoryService
 
         foreach ($plugins->dispatchIsolated($event) as $failure) {
             Log::add(
-                entry:    "InventoryService: allocation provider listener '{$failure->listener}' failed and was skipped: " . $failure->error->getMessage(),
+                entry:    "InventoryService: allocation provider listener '{$failure->listener}' failed and was skipped: " . ErrorText::of($failure->error),
                 priority: Log::ERROR,
                 category: 'com_alfa.inventory',
             );
@@ -5706,7 +5420,7 @@ final class InventoryService
     }
 
     /**
-     * Raise a BEFORE inventory event on the shared dispatcher (2.2.0, mode A, a before phase), the alfa group imported
+     * Raise a BEFORE inventory event on the shared dispatcher (broadcast, a before phase), the alfa group imported
      * first: a listener vetoes by throwing, and that exception PROPAGATES (it is the contract). With no application the
      * event reaches the listeners already registered.
      *
@@ -5722,7 +5436,7 @@ final class InventoryService
     }
 
     /**
-     * Raise an AFTER inventory event (2.2.0, mode A, an after phase, isolated): a listener's failure is logged with its
+     * Raise an AFTER inventory event (broadcast, an after phase, isolated): a listener's failure is logged with its
      * name and the next listener runs; nothing reaches the command's caller.
      *
      * @param AbstractEvent $event The event.
@@ -6368,9 +6082,12 @@ final class InventoryService
         ?object $facts = null,
     ): void {
         $facts ??= $this->stockRowFacts(stockId: $stockId);
+        $this->openingItems[(int) $facts->itemId] = true;
 
-        $move = function (string $table, int $rowId, float $physical, float $salable): void {
-            if (abs($physical) <= self::EPS && abs($salable) <= self::EPS) {
+        // The product's row also records when its stock last changed (CommerceChange), in the statement that moves its
+        // figures; a combination's move marks its product even when the product's own figures do not move.
+        $move = function (string $table, int $rowId, float $physical, float $salable, bool $changed = false): void {
+            if (!$changed && abs($physical) <= self::EPS && abs($salable) <= self::EPS) {
                 return;
             }
 
@@ -6378,9 +6095,11 @@ final class InventoryService
                 'UPDATE ' . $this->db->quoteName($table)
                 . ' SET ' . $this->db->quoteName('stock') . ' = COALESCE(' . $this->db->quoteName('stock') . ', 0) + ' . self::sqlNumber(value: $physical)
                 . ', ' . $this->db->quoteName('available_quantity') . ' = COALESCE(' . $this->db->quoteName('available_quantity') . ', 0) + ' . self::sqlNumber(value: $salable)
+                . ($changed ? ', ' . $this->db->quoteName(CommerceChange::COLUMN) . ' = ' . $this->db->quote(CommerceChange::now()) : '')
                 . ' WHERE ' . $this->db->quoteName('id') . ' = ' . $rowId,
             )->execute();
         };
+        $moved = static fn (float ...$deltas): bool => array_filter($deltas, static fn (float $delta): bool => abs($delta) > self::EPS) !== [];
 
         if ($facts->combinationId > 0) {
             if (!$facts->combinationExists) {
@@ -6388,7 +6107,8 @@ final class InventoryService
             }
 
             $move('#__alfa_item_combinations', $facts->combinationId, $unitPhysicalDelta, $unitSalableDelta);
-            $move('#__alfa_items', $facts->itemId, $parentPhysicalDelta, $parentSalableDelta);
+            $move('#__alfa_items', $facts->itemId, $parentPhysicalDelta, $parentSalableDelta, $moved($unitPhysicalDelta, $unitSalableDelta, $parentPhysicalDelta, $parentSalableDelta));
+            $this->tellStock(itemId: (int) $facts->itemId, combinationId: (int) $facts->combinationId, salableDelta: $unitSalableDelta);
 
             return;
         }
@@ -6397,7 +6117,31 @@ final class InventoryService
             return;
         }
 
-        $move('#__alfa_items', $facts->itemId, $unitPhysicalDelta, $unitSalableDelta);
+        $move('#__alfa_items', $facts->itemId, $unitPhysicalDelta, $unitSalableDelta, $moved($unitPhysicalDelta, $unitSalableDelta));
+        $this->tellStock(itemId: (int) $facts->itemId, combinationId: 0, salableDelta: $unitSalableDelta);
+    }
+
+    /**
+     * Owe the consumers of the shop's stock changes the unit whose available quantity moved, in the change's own
+     * transaction ({@see OutboundFeed::record()}): what a sale, a return or an adjustment leaves for sale is told. A
+     * rise owes the unit's waiting back-in-stock requests their e-mails too ({@see StockAlerts::owe()}), sent once the
+     * unit can be bought.
+     *
+     * @param int $itemId The product.
+     * @param int $combinationId The combination; 0 for a product without combinations.
+     * @param float $salableDelta How far the unit's available quantity moved.
+     *
+     * @since  3.0.0
+     */
+    private function tellStock(int $itemId, int $combinationId, float $salableDelta): void
+    {
+        if (abs($salableDelta) > self::EPS) {
+            OutboundFeed::record(db: $this->db, topic: OutboundTopics::STOCK, subjectId: $itemId, unitId: $combinationId);
+        }
+
+        if ($salableDelta > self::EPS) {
+            StockAlerts::owe(db: $this->db, itemId: $itemId, combinationId: $combinationId);
+        }
     }
 
     /**
@@ -6431,7 +6175,6 @@ final class InventoryService
         InventoryContext $context,
         string $counterpartyType = '',
         ?int $counterpartyId = null,
-        ?int $transferId = null,
     ): void {
         $row = (object) [
             'item_id' => $unit['item'],
@@ -6444,7 +6187,6 @@ final class InventoryService
             'source_line_id' => $sourceLineId,
             'counterparty_type' => $counterpartyType,
             'counterparty_id' => $counterpartyId,
-            'transfer_id' => $transferId,
             'operation_id' => $operationId,
             'correlation_id' => $context->correlationId,
             'note' => $context->note,
@@ -6454,7 +6196,7 @@ final class InventoryService
 
         $this->db->insertObject('#__alfa_inventory_movements', $row, 'id');
 
-        // A restore's or a reversal's movement, net by unit and location, for its announcement (2.2.1).
+        // A restore's or a reversal's movement, net by unit and location, for its announcement.
         if (isset($this->restoredMovements[$operationId])) {
             $key = (int) $unit['item'] . ':' . (int) $unit['combination'] . ':' . $locationId;
             $this->restoredMovements[$operationId][$key] ??= ['itemId' => (int) $unit['item'], 'combinationId' => (int) $unit['combination'], 'locationId' => $locationId, 'quantity' => 0.0];
@@ -6480,6 +6222,7 @@ final class InventoryService
      */
     private function evaluateUnitNotices(int $itemId, int $combinationId): void
     {
+        $this->openingItems[$itemId] = true;
         try {
             if (!$this->isCurrentIdentity(itemId: $itemId, combinationId: $combinationId)) {
                 return;
@@ -6657,7 +6400,7 @@ final class InventoryService
                     'Inventory: the stock notices of item #%d%s could not be retired: %s',
                     $itemId,
                     $combinationId > 0 ? ' combination #' . $combinationId : '',
-                    $e->getMessage(),
+                    ErrorText::of($e),
                 ),
                 priority: Log::WARNING,
                 category: 'com_alfa.inventory',
@@ -6719,7 +6462,7 @@ final class InventoryService
     /**
      * The label of one inventory unit, as a notice's parameter ({@see NotificationText}): the item's name in every
      * content language, with the combination's SKU so a variant notice names the variant rather than the product it
-     * belongs to. Each reader reads the name in their content language (since 2.1.4).
+     * belongs to. Each reader reads the name in their content language.
      *
      * @param int $itemId The owning item.
      * @param string|null $sku The combination SKU, or null for the item unit.
@@ -7052,6 +6795,18 @@ final class InventoryService
                     dStock: $figure['stock_target'] - (float) ($figure['stock'] ?? 0.0),
                     dAvail: $figure['available_target'] - (float) ($figure['available'] ?? 0.0),
                 );
+
+                // A corrected available figure is told as any other move of it: a combination's, or the product's own
+                // when it has no combination (a product with combinations is told through them).
+                $combination = $figure['table'] === '#__alfa_item_combinations';
+
+                if ($combination || $ledger['combinations'] === []) {
+                    $this->tellStock(
+                        itemId: $itemId,
+                        combinationId: $combination ? (int) $figure['id'] : 0,
+                        salableDelta: $figure['available_target'] - (float) ($figure['available'] ?? 0.0),
+                    );
+                }
             }
 
             $this->recordOperation(operationId: $operationId, command: 'reconcile', sourceType: $sourceType, sourceId: $sourceId, context: $context);
@@ -7226,6 +6981,9 @@ final class InventoryService
                     );
                 }
 
+                // A location enabled or disabled changes the stock verdict of every unit stocked there: set
+                // where the change is registered, so a write refused before it owes nothing.
+                $this->openingAll = true;
                 $this->recordOperation(
                     operationId: $this->newOperationId(),
                     command: 'location_state',
@@ -7273,6 +7031,7 @@ final class InventoryService
      */
     public function changeCombinationState(int $itemId, array $states, InventoryContext $context): ?string
     {
+        $this->openingItems[$itemId] = true;
         $wanted = [];
 
         foreach ($states as $combinationId => $state) {
@@ -7472,6 +7231,7 @@ final class InventoryService
      */
     public function changeTracking(int $itemId, ?int $combinationId, ?int $value, ?array $openingTargets, InventoryContext $context): array
     {
+        $this->openingItems[$itemId] = true;
         $combinationId = ($combinationId ?? 0) > 0 ? $combinationId : null;
 
         if (($value !== null && $value !== 0 && $value !== 1) || ($combinationId === null && $value === null)) {
@@ -8190,6 +7950,7 @@ final class InventoryService
      */
     public function retireUnits(int $itemId, ?array $combinationIds, string $sourceType, int $sourceId, InventoryContext $context): array
     {
+        $this->openingItems[$itemId] = true;
         $operationId = $this->newOperationId();
 
         $this->db->transactionStart(true);
@@ -8294,6 +8055,7 @@ final class InventoryService
      */
     public function archiveUnits(int $itemId, array $combinationIds, string $sourceType, int $sourceId, InventoryContext $context): array
     {
+        $this->openingItems[$itemId] = true;
         $ids = array_values(array_unique(array_filter(array_map('intval', $combinationIds), static fn (int $id): bool => $id > 0)));
         sort($ids);
 
@@ -8436,6 +8198,7 @@ final class InventoryService
      */
     public function reactivateUnits(int $itemId, array $combinationIds, InventoryContext $context): ?string
     {
+        $this->openingItems[$itemId] = true;
         $ids = array_values(array_unique(array_filter(array_map('intval', $combinationIds), static fn (int $id): bool => $id > 0)));
         sort($ids);
 
@@ -8601,6 +8364,10 @@ final class InventoryService
      */
     public function changeItemArchive(array $itemIds, bool $archive, callable $write, InventoryContext $context): array
     {
+        foreach ($itemIds as $openingItem) {
+            $this->openingItems[(int) $openingItem] = true;
+        }
+
         $ids = array_values(array_unique(array_filter(array_map('intval', $itemIds), static fn (int $id): bool => $id > 0)));
         sort($ids);
 
@@ -8660,6 +8427,10 @@ final class InventoryService
                     ));
                 }
             }
+
+            // Into or out of the archive, the products leave or rejoin what the shop sells: a change of what they
+            // have to sell, which an integrator reading filter[changed_since] must see, in the move's transaction.
+            CommerceChange::mark(db: $this->db, itemIds: $ids);
 
             foreach ($ids as $itemId) {
                 // An archived product is never offered for sale, so none of its
@@ -9071,6 +8842,7 @@ final class InventoryService
      */
     public function writeOffStock(int $itemId, int $combinationId, string $reason, InventoryContext $context): array
     {
+        $this->openingItems[$itemId] = true;
         $reason = trim($reason);
         $combinationId = max(0, $combinationId);
 
@@ -10054,6 +9826,7 @@ final class InventoryService
      */
     public function recordSaleRules(int $itemId, InventoryContext $context): string
     {
+        $this->openingItems[$itemId] = true;
         if ($itemId <= 0) {
             throw new RuntimeException('InventoryService: a sale-rule edit is recorded for a saved product.');
         }
@@ -10446,7 +10219,7 @@ final class InventoryService
      * floor alone for the reservations it converts, and draws a line's unreserved
      * remainder through unreservedTake(), which applies both floors.
      *
-     * @throws RuntimeException When the deduction would breach the floor.
+     * @throws InventoryPhysicalFloorException When the deduction would breach the floor.
      *
      * @since  2.0.0
      */
@@ -10457,12 +10230,13 @@ final class InventoryService
         }
 
         if ((float) $stock->quantity - $deduction < -self::EPS) {
-            throw new RuntimeException(sprintf(
-                'Inventory: %.2f physical at location #%d, %.2f asked; negative physical stock is not permitted.',
-                (float) $stock->quantity,
-                (int) $stock->location_id,
-                $deduction,
-            ));
+            throw new InventoryPhysicalFloorException(
+                itemId:        (int) $stock->item_id,
+                combinationId: (int) $stock->combination_id,
+                locationId:    (int) $stock->location_id,
+                onHand:        (float) $stock->quantity,
+                asked:         $deduction,
+            );
         }
     }
 
@@ -10798,8 +10572,8 @@ final class InventoryService
      * order).
      *
      * A command that can reach more than one record of a unit (a line reserved at
-     * several locations, a remainder drawn from several shelves, a transfer's two
-     * ends) calls this where it first reaches the unit. Every such command then
+     * several locations, a remainder drawn from several shelves) calls this where it
+     * first reaches the unit. Every such command then
      * takes the unit's records in the same order, whatever order it goes on to
      * read or write them in, so two of them on one unit queue on its first record
      * instead of each holding one record the other waits for.
@@ -11338,6 +11112,7 @@ final class InventoryService
      */
     private function beginIntegrityHold(array $unit, array $figures, string $operationId, ?int $lineId, InventoryContext $context): void
     {
+        $this->openingItems[(int) $unit['item']] = true;
         $row = (object) [
             'item_id' => (int) $unit['item'],
             'combination_id' => (int) $unit['combination'],
@@ -11361,7 +11136,7 @@ final class InventoryService
         }
 
         if ($alreadyHeld) {
-            $this->db->transactionRollback(true);
+            TransactionState::rollBackLevel(db: $this->db);
 
             return;
         }
@@ -11401,6 +11176,7 @@ final class InventoryService
      */
     private function releaseIntegrityHolds(int $itemId, string $operationId, InventoryContext $context): int
     {
+        $this->openingItems[$itemId] = true;
         $this->db->setQuery(
             'UPDATE ' . $this->db->quoteName('#__alfa_inventory_integrity_holds')
             . ' SET ' . $this->db->quoteName('released_operation_id') . ' = ' . $this->db->quote($operationId)
@@ -12058,12 +11834,12 @@ final class InventoryService
      * promise exists and the deduction is choosing a shelf now) is bound by
      * the state contract.
      *
-     * The fallback used to be a bare `[defaultLocationId()]`, and that was
-     * LOC-2: a two-location shop holding all of its stock at B had its
-     * fulfilment refused for a shortfall at A that did not exist shop-wide,
-     * and with negative_physical enabled it drove A's row arbitrarily negative
-     * while B sat untouched. It is the same asymmetry {@see self::defaultAllocation()}
-     * was fixed for on the reserve side, so it answers with the same ordering:
+     * A bare `[defaultLocationId()]` as the fallback would refuse, in a
+     * two-location shop holding all of its stock at B, its
+     * fulfilment for a shortfall at A that does not exist shop-wide,
+     * and with negative_physical enabled drive A's row arbitrarily negative
+     * while B sits untouched. It is the same asymmetry {@see self::defaultAllocation()}
+     * meets on the reserve side, so it answers with the same ordering:
      * the shelves that hold the goods, default first, then the best stocked.
      *
      * The fallback depends on what the unit's records hold when it is asked: a shelf
@@ -12258,5 +12034,36 @@ final class InventoryService
         ];
 
         $this->db->insertObject('#__alfa_inventory_operations', $row, 'id');
+        $this->refreshOpenings();
+    }
+
+    /**
+     * Decide again the opening combination of the products this command touched, once the command's outermost
+     * transaction has committed: under each product's rebuild lock and from what is committed then, never from the
+     * snapshot the command's transaction read in, which two commands on two combinations of one product would leave
+     * stale (OpeningCombination::afterCommand()). A pointer that moves writes no price row. A command that changed every
+     * product's verdict (a location's state) owes every item to the catalogue job, whose writer decides the pointers it
+     * writes. A failure, or a lock not granted, owes the products. Nothing is decided when the transaction rolls back.
+     *
+     * @since  3.0.0
+     */
+    private function refreshOpenings(): void
+    {
+        $items = array_keys($this->openingItems);
+        $all = $this->openingAll;
+        $this->openingItems = [];
+        $this->openingAll = false;
+
+        if ($items === [] && !$all) {
+            return;
+        }
+
+        PostCommit::deferToOutermost(
+            db: $this->db,
+            label: 'the opening combinations of the products a stock command changed',
+            work: static function () use ($items, $all): void {
+                OpeningCombination::afterCommand(itemIds: $items, all: $all);
+            },
+        );
     }
 }

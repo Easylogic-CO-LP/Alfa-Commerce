@@ -11,17 +11,19 @@ namespace Alfa\Component\Alfa\Api\View\Formfieldgroups;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Api\View\ApiItemView;
 use Alfa\Component\Alfa\Api\View\ListsRequestTasks;
-use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
+use Alfa\Component\Alfa\Api\View\ListsTranslations;
 
 /**
  * The Formfieldgroups view
  *
  * @since  1.0.0
  */
-class JsonApiView extends BaseApiView
+class JsonApiView extends ApiItemView
 {
     use ListsRequestTasks;
+    use ListsTranslations;
 
     /**
      * The fields to render item in the documents
@@ -52,4 +54,16 @@ class JsonApiView extends BaseApiView
         'state',
         'field_count',
     ];
+
+    /**
+     * The translations a list row carries with include=translations (ListsTranslations).
+     *
+     * @return array{0: string, 1: string, 2: string[]}
+     *
+     * @since  3.0.0
+     */
+    protected function translationSource(): array
+    {
+        return ['#__alfa_form_field_groups', 'id_form_field_group', []];
+    }
 }

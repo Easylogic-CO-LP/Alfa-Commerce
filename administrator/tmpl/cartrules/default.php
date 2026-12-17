@@ -12,6 +12,7 @@
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Button\RowLock;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Actions;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
@@ -57,10 +58,11 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], ['priority']);  
 						<?php echo Text::_('JGLOBAL_NO_MATCHING_RESULTS'); ?>
                     </div>
 				<?php else : ?>
-                    <table class="table table-striped" id="cartruleList">
+                    <div class="table-responsive">
+                    <table class="table table-striped" id="cartruleList" data-name="com_alfa.cartrules">
                         <thead>
                         <tr>
-                            <th class="w-1 text-center"><?php echo HTMLHelper::_('grid.checkall'); ?></th>
+                            <td class="w-1 text-center"><?php echo HTMLHelper::_('grid.checkall'); ?></td>
                             <th class="w-1 text-center">
 								<?php echo HTMLHelper::_('searchtools.sort', 'JSTATUS', 'a.state', $listDirn, $listOrder); ?>
                             </th>
@@ -95,9 +97,9 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], ['priority']);  
 									<?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'cartrules.', $canChange, 'cb'); ?>
                                 </td>
 
-                                <td>
+                                <td class="has-context">
 									<?php if (isset($item->checked_out) && $item->checked_out) : ?>
-										<?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->editor ?? '', $item->checked_out_time, 'cartrules.', $canEdit); ?>
+										<?php echo RowLock::icon(index: $i, row: $item, list: 'cartrules', user: $user); ?>
 									<?php endif; ?>
 									<?php if ($canEdit) : ?>
                                         <a href="<?php echo Route::_('index.php?option=com_alfa&task=cartrule.edit&id=' . (int) $item->id); ?>">
@@ -162,6 +164,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], ['priority']);  
 						<?php endforeach; ?>
                         </tbody>
                     </table>
+                    </div>
 
                     <?php echo $this->pagination->getListFooter(); ?>
 				<?php endif; ?>

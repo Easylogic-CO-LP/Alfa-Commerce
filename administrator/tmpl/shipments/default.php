@@ -16,6 +16,7 @@ use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Alfa\Component\Alfa\Administrator\Helper\Actions;
+use Alfa\Component\Alfa\Administrator\Button\RowLock;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
 
@@ -60,12 +61,12 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 					</div>
 				<?php else : ?>
 				<div class="table-responsive">
-				<table class="table table-striped" id="shipmentList">
+				<table class="table table-striped" id="shipmentList" data-name="com_alfa.shipments">
 					<thead>
 					<tr>
-						<th class="w-1 text-center">
+						<td class="w-1 text-center">
                             <?php echo HTMLHelper::_('grid.checkall'); ?>
-						</th>
+						</td>
 						
 					<?php if (isset($this->items[0]->ordering)): ?>
 					<th scope="col" class="w-1 text-center d-none d-md-table-cell">
@@ -80,6 +81,10 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 						<?php echo HTMLHelper::_('searchtools.sort', 'JSTATUS', 'a.state', $listDirn, $listOrder); ?>
 					</th>
 						
+						<th scope="col" class="w-1 d-none d-md-table-cell">
+							<?php echo Text::_('COM_ALFA_HEADING_IMAGE'); ?>
+						</th>
+
 						<th class='left'>
 							<?php echo HTMLHelper::_('searchtools.sort',  'COM_ALFA_SHIPMENTS_NAME', 'a.name', $listDirn, $listOrder); ?>
 						</th>
@@ -121,7 +126,6 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 					<?php foreach ($this->items as $i => $item) :
 						$ordering   = ($listOrder == 'a.ordering');
 						$canEdit    = AlfaHelper::can(section: 'shipments', action: 'edit', user: $user);
-						$canCheckin = $canEdit;
 						$canChange  = AlfaHelper::can(section: 'shipments', action: 'edit.state', user: $user);
 						?>
 						<tr class="row<?php echo $i % 2; ?>" data-draggable-group='1' data-transition>
@@ -153,9 +157,16 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 								<?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'shipments.', $canChange, 'cb'); ?>
 							</td>
 							
-							<td>
+							<td class="d-none d-md-table-cell">
+								<?php // The method's image, its thumbnail; its alt the image's own, else the method's name. ?>
+								<?php if (!empty($item->image->thumbnail_url)) : ?>
+									<img src="<?php echo $this->escape($item->image->thumbnail_url); ?>" alt="<?php echo $this->escape(trim((string) ($item->image->alt ?? '')) !== '' ? $item->image->alt : $item->name); ?>" width="48" loading="lazy">
+								<?php endif; ?>
+							</td>
+
+							<td class="has-context">
 								<?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-									<?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'shipments.', $canCheckin); ?>
+									<?php echo RowLock::icon(index: $i, row: $item, list: 'shipments', user: $user); ?>
 								<?php endif; ?>
 								<?php if ($canEdit) : ?>
 									<a href="<?php echo Route::_('index.php?option=com_alfa&task=shipment.edit&id='.(int) $item->id); ?>">

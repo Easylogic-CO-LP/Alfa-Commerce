@@ -21,10 +21,12 @@ use Alfa\Component\Alfa\Administrator\Event\Admin\AlfaAdminAware;
 use Alfa\Component\Alfa\Administrator\Event\Admin\AlfaAdminContext;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Model\Traits\HasFormDerivedFiltersTrait;
+use Alfa\Component\Alfa\Administrator\Model\Traits\ResetsPageOnFilterChangeTrait;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\MVC\Model\ListModel;
 use Joomla\Database\DatabaseQuery;
+use Joomla\Database\QueryInterface;
 
 /**
  * The list half of com_alfa's admin extension contract: an entity's grid model gains the query,
@@ -61,6 +63,8 @@ abstract class AlfaListModel extends ListModel
 {
     use HasFormDerivedFiltersTrait;
 
+    use ResetsPageOnFilterChangeTrait;
+
     use AlfaAdminAware;
 
     /**
@@ -84,6 +88,9 @@ abstract class AlfaListModel extends ListModel
      * the world. One suffix, applied before ListModel reads the request, keeps
      * the two apart; nothing else in the stack has to know.
      *
+     * A new search or a changed filter then starts the list on its first page, in the context the list keeps its state
+     * in ({@see ResetsPageOnFilterChangeTrait}).
+     *
      * @param string $ordering Default ordering column.
      * @param string $direction Default ordering direction.
      *
@@ -97,7 +104,33 @@ abstract class AlfaListModel extends ListModel
             $this->context .= '.modal';
         }
 
+        $newFilters = $this->requestChangesFilters();
+
         parent::populateState($ordering, $direction);
+
+        if ($newFilters) {
+            $this->startOnFirstPage();
+        }
+    }
+
+    /**
+     * End the list's ORDER BY with the table's primary key, in the direction of the chosen ordering, so the order is
+     * total: a row is never repeated or skipped between two pages. Nothing is added when the ordering already is the key.
+     *
+     * @param QueryInterface $query The list query, its chosen ordering already applied.
+     * @param string $column The ordering column the list applied.
+     * @param string $direction The direction it applied.
+     * @param string $key The primary key column, with the table alias.
+     *
+     * @since  3.0.0
+     */
+    protected function orderByKeyLast(QueryInterface $query, string $column, string $direction, string $key = 'a.id'): void
+    {
+        if ($column === '' || $column === $key || $column === 'id') {
+            return;
+        }
+
+        $query->order($this->getDatabase()->quoteName($key) . ' ' . (strtoupper($direction) === 'DESC' ? 'DESC' : 'ASC'));
     }
 
     /**

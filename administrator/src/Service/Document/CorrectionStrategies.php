@@ -16,51 +16,49 @@ use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\User\User;
-use Joomla\Database\ParameterType;
 
 /**
  * Which reconciliation strategies are valid for a document, and why the others are not.
  *
- * THE CONTRACT THIS IMPLEMENTS is the document reconciliation
- * contract, section 5: "Do not let the operator choose an invalid strategy. Alfa
+ * THE RULE THIS IMPLEMENTS: the operator never chooses an invalid strategy. Alfa
  * determines whether the source document is voidable; whether active dependent
  * corrective documents exist; whether the fiscal/document provider permits
  * void/replacement; whether the requested quantities and amounts remain inside
  * authoritative source pools; whether the currency matches; whether required
  * permissions exist; whether stock/logistics consequences require separate
  * actions. The operator chooses only among strategies that are currently
- * valid."
+ * valid.
  *
  * SO THIS CLASS DECIDES NOTHING ABOUT MONEY. It answers one question (
  * may this strategy be offered, and if not, what does the operator read), and
  * every monetary answer inside it comes from DocumentIssuer::preview(), which
- * is the issuer's own calculator (section 6, section 19). A strategy that looks affordable
+ * is the issuer's own calculator. A strategy that looks affordable
  * here is affordable because the issuer said so, not because this class
  * re-derived it.
  *
  * DERIVED, NEVER PERSISTED, exactly as ReconciliationFacts is. There is no
- * strategy column, no pending-correction row and no stored verdict: section 1 says
- * drift is derived and a pending correction is never persisted merely because
- * drift exists. A request only memoises its own read of a replacement chain
+ * strategy column, no pending-correction row and no stored verdict: drift is
+ * derived, and a pending correction is never persisted merely because drift
+ * exists. A request only memoises its own read of a replacement chain
  * (clearCache()).
  *
- * THE THREE STRATEGIES, and they are the contract's own:
+ * THE THREE STRATEGIES:
  *
- *  - INCREMENTAL (section 4A): keep the valid source document and issue only the
+ *  - INCREMENTAL: keep the valid source document and issue only the
  *    difference. The normal, recommended strategy. For NEGATIVE drift that is
- *    a credit note against the source (section 16); for POSITIVE drift it is another
- *    ordinary sales document covering only the undocumented delta (section 15, and
- *    the rule that core v1 invents no supplementary or
- *    debit type, and does not overload id_corrects, which is reserved for the
- *    credit/correction-cap axis).
+ *    a credit note against the source; for POSITIVE drift it is another
+ *    ordinary sales document covering only the undocumented delta (core invents
+ *    no supplementary or debit type, and does not overload id_corrects, which is
+ *    reserved for the credit/correction-cap axis).
  *
- *  - VOID_AND_REPLACE (section 4B): void the source and issue a replacement. NOT the
+ *  - VOID_AND_REPLACE: void the source and issue a replacement. NOT the
  *    default reaction to an order edit. It carries its own explicit ACL
  *    capability, `alfa.documents.replace`, and is never implied by the pair
  *    that authorises ordinary manual issuance.
  *
- *  - VOID (section 13): withdraw the document from active coverage, keeping it
+ *  - VOID: withdraw the document from active coverage, keeping it
  *    numbered, immutable and auditable. The correction of last resort.
  *
  * @since  2.0.0
@@ -224,12 +222,15 @@ final class CorrectionStrategies
         }
 
         $docType = (string) $document->doc_type;
+        // What a refusal about the document's type names, beside its reason.
+        $type = Text::sprintf('COM_ALFA_CORRECTION_DETAIL_TYPE', DocumentHelper::typeLabel($docType));
         $isVoided = (int) $document->status === DocumentHelper::STATUS_VOIDED;
 
         // A document that already has non-voided corrective documents naming it
         // cannot be voided: the issuer refuses, and a strategy screen must say
-        // so before the operator commits rather than after.
-        $activeCorrectives = self::activeCorrectiveCount($documentId);
+        // so before the operator commits rather than after, naming them.
+        $correctives = DocumentHelper::activeCorrectives(documentId: $documentId);
+        $standing = $correctives === [] ? '' : Text::sprintf('COM_ALFA_CORRECTION_DETAIL_CORRECTIVES', implode(', ', $correctives));
 
         // An order that names no currency is issued nothing and voided
         // nothing: the issuer refuses each of the three, so none is offered.
@@ -240,18 +241,15 @@ final class CorrectionStrategies
         $void = match (true) {
             $isVoided => self::refused(self::REASON_ALREADY_VOIDED, ''),
             $noCurrency => self::refused(self::REASON_ORDER_CURRENCY_MISSING, ''),
-            $activeCorrectives > 0 => self::refused(
-                self::REASON_ACTIVE_CORRECTIVES,
-                (string) $activeCorrectives,
-            ),
+            $standing !== '' => self::refused(self::REASON_ACTIVE_CORRECTIVES, $standing),
             !AlfaHelper::can(section: 'documents', action: 'edit.state', user: $user)
-                                    => self::refused(self::REASON_NO_PERMISSION, 'documents.edit.state'),
+                                    => self::refused(self::REASON_NO_PERMISSION, self::permissionsDetail('documents.edit.state')),
             default => self::available(),
         };
 
         // Void and replace
         // Its own capability, never the manual-issuance pair.
-        // And section 14's amendment: a stock-moving document must not be offered
+        // And a stock-moving document must not be offered
         // ordinary void-and-replace while issuing its replacement would execute
         // the same physical movement a second time. Until a movement-preserving
         // mechanism exists the strategy is UNAVAILABLE with the reason shown;
@@ -266,16 +264,13 @@ final class CorrectionStrategies
         $replace = match (true) {
             $isVoided => self::refused(self::REASON_ALREADY_VOIDED, ''),
             $noCurrency => self::refused(self::REASON_ORDER_CURRENCY_MISSING, ''),
-            $activeCorrectives > 0 => self::refused(
-                self::REASON_ACTIVE_CORRECTIVES,
-                (string) $activeCorrectives,
-            ),
+            $standing !== '' => self::refused(self::REASON_ACTIVE_CORRECTIVES, $standing),
             !AlfaHelper::can(section: 'documents', action: self::CAPABILITY_REPLACE, user: $user)
-                                   => self::refused(self::REASON_NO_PERMISSION, 'documents.replace'),
+                                   => self::refused(self::REASON_NO_PERMISSION, self::permissionsDetail('documents.replace')),
             self::chainAnomalies($documentId) !== ''
                                    => self::refused(self::REASON_CORRUPT_CHAIN, self::chainAnomalies($documentId)),
             DocumentHelper::movesStock($document)
-                                   => self::refused(self::REASON_STOCK_MOVING, $docType),
+                                   => self::refused(self::REASON_STOCK_MOVING, $type),
             // Replacing a credit note issues a credit, unavailable while another
             // note of the order carries a charge amount nothing still active on
             // its invoice accounts for. It is asked with this note released,
@@ -303,8 +298,8 @@ final class CorrectionStrategies
             // A credit note is not itself a source to correct incrementally:
             // the correction axis runs from a SALES document.
             !\in_array($docType, DocumentHelper::salesTypes(), true)
-                      => self::refused(self::REASON_NOT_A_SOURCE, $docType),
-            !$mayIssue => self::refused(self::REASON_NO_PERMISSION, 'orders.edit + documents.create'),
+                      => self::refused(self::REASON_NOT_A_SOURCE, $type),
+            !$mayIssue => self::refused(self::REASON_NO_PERMISSION, self::permissionsDetail('orders.edit', 'documents.create')),
             default => self::available(),
         };
 
@@ -313,6 +308,21 @@ final class CorrectionStrategies
             self::VOID_AND_REPLACE => $replace,
             self::VOID => $void,
         ];
+    }
+
+    /**
+     * The permissions a refusal says are needed, by the names the permissions screen gives them.
+     *
+     * @param string ...$permissions Each as section.action ('documents.edit.state').
+     *
+     * @since   3.0.0
+     */
+    public static function permissionsDetail(string ...$permissions): string
+    {
+        return Text::sprintf('COM_ALFA_CORRECTION_DETAIL_PERMISSIONS', implode(', ', array_map(
+            static fn (string $permission): string => Text::_('COM_ALFA_ACCESS_' . strtoupper(strtr($permission, '.', '_'))),
+            $permissions,
+        )));
     }
 
     /**
@@ -408,35 +418,6 @@ final class CorrectionStrategies
         }
 
         return self::$ordersWithoutCurrency[$orderId] = $none;
-    }
-
-    /**
-     * How many non-voided documents name this one as the document they correct.
-     *
-     * The same question DocumentIssuer::void() asks before it refuses, asked
-     * here so a screen can say it first.
-     *
-     * @param int $documentId The source document.
-     *
-     *
-     * @since   2.0.0
-     */
-    private static function activeCorrectiveCount(int $documentId): int
-    {
-        $db = Factory::getContainer()->get('DatabaseDriver');
-        $voided = DocumentHelper::STATUS_VOIDED;
-
-        $db->setQuery(
-            $db->getQuery(true)
-                ->select('COUNT(*)')
-                ->from($db->quoteName('#__alfa_documents'))
-                ->where($db->quoteName('id_corrects') . ' = :documentId')
-                ->where($db->quoteName('status') . ' <> :voided')
-                ->bind(':documentId', $documentId, ParameterType::INTEGER)
-                ->bind(':voided', $voided, ParameterType::INTEGER),
-        );
-
-        return (int) $db->loadResult();
     }
 
     /**

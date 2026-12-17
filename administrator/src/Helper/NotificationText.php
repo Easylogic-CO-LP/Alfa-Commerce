@@ -13,7 +13,6 @@ use InvalidArgumentException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Language;
-use Joomla\CMS\Language\Text;
 use JsonSerializable;
 use Throwable;
 use ValueError;
@@ -21,7 +20,7 @@ use ValueError;
 \defined('_JEXEC') or die;
 
 /**
- * The text of a notification as a language key and its parameters, translated when it is shown (2.1.4).
+ * The text of a notification as a language key and its parameters, translated when it is shown.
  *
  * The key, its parameters and the text domain (the extension whose language files hold the key) are the notification.
  * The row's title and message keep a snapshot: the text rendered in the shop's default administrator language when the
@@ -37,6 +36,11 @@ use ValueError;
  *   - {@see self::join()}: items joined, optionally with a word before the last ("a, b and c").
  *
  *   NotificationHelper::push('stock-low:item:7', NotificationText::of('COM_ALFA_NOTIFY_LOW_STOCK_TITLE', $name), [...]);
+ *
+ * @api READ ONLY: the text a plugin gives NotificationHelper::push(): from() with its own language file's key, and
+ *      key(), plural(), date(), number(), content() and join() for the parameters; and pack() for one use, to keep
+ *      such a text as a fact of an order's History entry (OrderModel::logOrderActivity()), which the entry's Details
+ *      box reads in each reader's language. of() and sentences() are core's own texts.
  *
  * @since  2.1.4
  */
@@ -57,11 +61,12 @@ final class NotificationText implements JsonSerializable
     public const SENTENCES = 'COM_ALFA_NOTIFY_JOIN';
 
     /**
-     * How deep parameters may nest.
+     * How deep parameters may nest: a notice of a stored result says, among its sentences, the kept counts, each with
+     * its values (a share as a number and its sign), six levels down.
      *
      * @since  2.1.4
      */
-    private const DEPTH = 4;
+    private const DEPTH = 6;
 
     /**
      * The languages made for rendering, by tag, each with the domains loaded into it.
@@ -121,7 +126,13 @@ final class NotificationText implements JsonSerializable
      * administrator) and, from Joomla 6.2, fills a language's gaps from its fallback languages; any of these would put
      * another language into a snapshot.
      *
+     * Only an installed administrator language ({@see InstalledLanguage::tag()}): Joomla's Language runs and reads files
+     * named by its tag, so any other tag is refused before one is made. A caller with a tag from a record or a request
+     * checks it first and falls back (English, or the reader's language).
+     *
      * @param string $tag The language tag.
+     *
+     * @throws InvalidArgumentException For a tag that is not an installed administrator language.
      *
      * @since  2.1.4
      */
@@ -133,10 +144,14 @@ final class NotificationText implements JsonSerializable
              *
              * @param string $tag The language tag.
              *
+             * @throws InvalidArgumentException For a tag that is not an installed administrator language.
+             *
              * @since  2.1.4
              */
             public function __construct(string $tag)
             {
+                $tag = InstalledLanguage::tag(tag: $tag)
+                    ?? throw new InvalidArgumentException(\sprintf('"%s" is not an installed administrator language, so no language is made for it.', $tag));
                 parent::__construct($tag, false);
                 $this->strings = [];
                 $this->override = $this->parse(JPATH_ADMINISTRATOR . '/language/overrides/' . $tag . '.override.ini');
@@ -233,8 +248,8 @@ final class NotificationText implements JsonSerializable
     }
 
     /**
-     * A time as a parameter, stored in UTC and said in the reader's time zone and short date and time format (2.2.0,
-     * UX-30; DATE_FORMAT_LC5 since NEW-5, a notice repeats its times), so a notice never prints a raw UTC time.
+     * A time as a parameter, stored in UTC and said in the reader's time zone and short date and time format
+     * (DATE_FORMAT_LC5, as a notice repeats its times), so a notice never prints a raw UTC time.
      *
      * @param string $utc The time, UTC, as the database gives it (Y-m-d H:i:s).
      *
@@ -298,6 +313,28 @@ final class NotificationText implements JsonSerializable
     public static function join(array $items, string $separator = ' ', ?string $and = null): array
     {
         return ['list' => array_values($items), 'sep' => $separator] + ($and !== null ? ['and' => $and] : []);
+    }
+
+    /**
+     * A list as a parameter whose items may hold commas of their own ("refund #4, 5,00 €"): between two of them the
+     * separator of the reader's language, COM_ALFA_LIST_SEPARATOR, since the mark one language uses there means
+     * something else in another.
+     *
+     * @param array $items The items, each a parameter of its own or literal text.
+     *
+     * @return array{list: list<mixed>, sep: string, and?: string}
+     *
+     * @since  3.0.0
+     */
+    public static function items(array $items): array
+    {
+        $list = [];
+
+        foreach (array_values($items) as $index => $item) {
+            array_push($list, ...($index === 0 ? [$item] : [self::key('COM_ALFA_LIST_SEPARATOR'), $item]));
+        }
+
+        return self::join(items: $list, separator: '');
     }
 
     /**
@@ -400,16 +437,99 @@ final class NotificationText implements JsonSerializable
      */
     public static function snapshot(self $text): string
     {
+        return self::snapshotWithLanguage(text: $text)[0];
+    }
+
+    /**
+     * The snapshot and the language it is said in, as a tag (el-GR): what a message that names its language needs, as
+     * a staff e-mail's lang does. A text no language can say is its key and literals, named English, the language every
+     * key of core is written in.
+     *
+     * @param self $text The text.
+     *
+     * @return array{0: string, 1: string} The text and its language.
+     *
+     * @since  3.0.0
+     */
+    public static function snapshotWithLanguage(self $text): array
+    {
         foreach (array_unique([self::defaultAdministratorLanguage(), 'en-GB']) as $tag) {
             $language = self::language(tag: $tag, domain: $text->domain);
             $said = $language === null ? null : $text->renderIn(language: $language, contentTag: MultilingualHelper::getDefaultLanguageTag());
 
             if ($said !== null) {
-                return $said;
+                return [$said, $tag];
             }
         }
 
-        return trim($text->key . ' ' . implode(' ', array_filter($text->args, 'is_scalar')));
+        return [trim($text->key . ' ' . implode(' ', array_filter($text->args, 'is_scalar'))), 'en-GB'];
+    }
+
+    /**
+     * The text in English, the language every key of core is shipped in: what a log line says of it.
+     *
+     * @param self $text The text.
+     *
+     * @since  3.0.0
+     */
+    public static function english(self $text): string
+    {
+        $english = self::language(tag: 'en-GB', domain: $text->domain);
+
+        return ($english === null ? null : $text->renderIn(language: $english, contentTag: 'en_gb')) ?? $text->key;
+    }
+
+    /**
+     * The text as a parameter of another text of its domain (a nested key with its parameters): what a kept sentence
+     * is when a notice or a longer sentence says it.
+     *
+     * @return array{k: string, a: list<mixed>}
+     *
+     * @since  3.0.0
+     */
+    public function parameter(): array
+    {
+        return self::key($this->key, ...$this->args);
+    }
+
+    /**
+     * A text for the reader of this request: in the reader's language (the request's, the text's domain and core's
+     * texts loaded), else as its snapshot says it; literal text as it is. How a kept result's words are read: the job
+     * that kept them stored the key and its parameters, never words of the language it happened to run in.
+     *
+     * @param self|string $text The text, or literal text.
+     *
+     * @since  3.0.0
+     */
+    public static function read(self|string $text): string
+    {
+        if (!$text instanceof self) {
+            return $text;
+        }
+
+        $language = self::reader(domain: $text->domain);
+        $said = $language === null ? null : self::say(
+            language: $language,
+            key: $text->key,
+            args: $text->args,
+            contentTag: MultilingualHelper::normaliseTag(tag: (string) $language->getTag()),
+            depth: 0,
+        );
+
+        return $said ?? self::snapshot(text: $text);
+    }
+
+    /**
+     * One kept value for the reader of this request: a parameter (key(), plural(), number(), content(), join()) said
+     * in the reader's language, a literal as it is.
+     *
+     * @param mixed $parameter The value: a parameter of a core text, or a literal.
+     *
+     * @since  3.0.0
+     */
+    public static function readParameter(mixed $parameter): string
+    {
+        return \is_array($parameter) ? self::read(text: self::of(self::SENTENCES, $parameter)) : (string) ($parameter ?? '');
     }
 
     /**
@@ -589,7 +709,7 @@ final class NotificationText implements JsonSerializable
 
         foreach (array_unique([self::DOMAIN, $domain]) as $name) {
             if (!isset(self::$languages[$tag]['domains'][$name])) {
-                self::loadDomain(language: $language, domain: $name, tag: null);
+                self::loadDomain(language: $language, domain: $name, own: false);
                 self::$languages[$tag]['domains'][$name] = true;
             }
         }
@@ -600,7 +720,8 @@ final class NotificationText implements JsonSerializable
     /**
      * A language of its own for a tag, with a domain and core's own texts loaded ({@see self::own()}): never the one a
      * request reads in (Joomla's container factory shares one per tag, with English loaded under it), so the text is
-     * said from the language's own files; null for a domain that is not an extension's name.
+     * said from the language's own files; null for a domain that is not an extension's name, and for a tag that is not
+     * an installed administrator language ({@see InstalledLanguage::tag()}), which is never loaded.
      *
      * @param string $tag The language tag.
      * @param string $domain The domain.
@@ -609,7 +730,7 @@ final class NotificationText implements JsonSerializable
      */
     private static function language(string $tag, string $domain): ?Language
     {
-        if (!self::validDomain(domain: $domain)) {
+        if (!self::validDomain(domain: $domain) || InstalledLanguage::tag(tag: $tag) === null) {
             return null;
         }
 
@@ -623,7 +744,7 @@ final class NotificationText implements JsonSerializable
         foreach (array_unique([self::DOMAIN, $domain]) as $name) {
             if (!isset(self::$languages[$tag]['domains'][$name])) {
                 // The language's own file only: a text it lacks is said in English as a whole, never mixed.
-                self::loadDomain(language: self::$languages[$tag]['language'], domain: $name, tag: $tag);
+                self::loadDomain(language: self::$languages[$tag]['language'], domain: $name, own: true);
                 self::$languages[$tag]['domains'][$name] = true;
             }
         }
@@ -634,19 +755,20 @@ final class NotificationText implements JsonSerializable
     /**
      * Load a domain's file into a language the way Joomla loads an extension's strings for its action logs: from the
      * administrator language folder, else from the extension's own folder (a plugin that keeps its language files with
-     * it). With a tag, that language's own file only; without one, as the request loads it.
+     * it). A language of its own ({@see self::own()}) gets its own file only, in its own tag, the one checked when it
+     * was made; the reader's, as the request loads it.
      *
      * @param Language $language The language.
      * @param string $domain The domain, an extension's name ({@see self::validDomain()}).
-     * @param string|null $tag The language's tag, for a language of its own; null for the reader's.
+     * @param bool $own Whether the language is one of its own (true) or the reader's (false).
      *
      * @since  2.1.4
      */
-    private static function loadDomain(Language $language, string $domain, ?string $tag): void
+    private static function loadDomain(Language $language, string $domain, bool $own): void
     {
-        $load = static fn (string $basePath): bool => $tag === null
-            ? $language->load(extension: $domain, basePath: $basePath)
-            : $language->load(extension: $domain, basePath: $basePath, lang: $tag, reload: false, default: false);
+        $load = static fn (string $basePath): bool => $own
+            ? $language->load(extension: $domain, basePath: $basePath, lang: $language->getTag(), reload: false, default: false)
+            : $language->load(extension: $domain, basePath: $basePath);
         $source = self::sourceOf(domain: $domain);
 
         if (!$load(JPATH_ADMINISTRATOR) && $source !== null) {
@@ -769,7 +891,8 @@ final class NotificationText implements JsonSerializable
         }
 
         if (isset($arg['dt'])) {
-            return (string) $arg['dt'] === '' ? '' : HTMLHelper::_('date', (string) $arg['dt'], Text::_('DATE_FORMAT_LC5'));
+            // The format of the language the text is said in (its joomla.ini), never the request's.
+            return (string) $arg['dt'] === '' ? '' : HTMLHelper::_('date', (string) $arg['dt'], $language->_('DATE_FORMAT_LC5'));
         }
 
         if (isset($arg['num'])) {

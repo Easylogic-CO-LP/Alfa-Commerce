@@ -1,6 +1,6 @@
 {
     "uid": "com_alfa.cart-rules",
-    "version": 5,
+    "version": 6,
     "ordering": 190,
     "title": "COM_ALFA_GUIDEDTOUR_CART_RULES_TITLE",
     "description": "COM_ALFA_GUIDEDTOUR_CART_RULES_DESC",
@@ -159,7 +159,7 @@
             "title": "COM_ALFA_GUIDEDTOUR_CART_RULES_STEP_19_TITLE",
             "description": "COM_ALFA_GUIDEDTOUR_CART_RULES_STEP_19_DESC",
             "position": "bottom",
-            "target": ".control-group:not(.hidden):has(#jform_publish_up), #jform_publish_up",
+            "target": "joomla-tab#cartruleTab button[aria-controls=\"general\"]",
             "type": 0,
             "url": "administrator/index.php?option=com_alfa&view=cartrule&layout=edit"
         },

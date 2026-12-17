@@ -13,11 +13,26 @@
                     type="list"
                     useglobal="true"
                     label="COM_ALFA_CONFIG_SHOW_MANUFACTURERS_FILTERS"
-                    description="COM_ALFA_CONFIG_SHOW_MANUFACTURERS_FILTERS_DESC"
+                    description="COM_ALFA_MENU_SHOW_MANUFACTURERS_FILTERS_DESC"
                     validate="options"
             >
                 <option value="1">JYES</option>
                 <option value="0">JNO</option>
+            </field>
+
+            <!-- The featured manufacturers alone (the star of the Manufacturers list), read by the page's model as
+                 filter.featured (ManufacturersModel::populateState()); the page's search and pages narrow them further. -->
+            <field
+                    name="manufacturers_featured"
+                    type="radio"
+                    layout="joomla.form.field.radio.switcher"
+                    default="0"
+                    filter="integer"
+                    label="COM_ALFA_MENU_MANUFACTURERS_FEATURED_LABEL"
+                    description="COM_ALFA_MENU_MANUFACTURERS_FEATURED_DESC"
+            >
+                <option value="0">JNO</option>
+                <option value="1">JYES</option>
             </field>
 
             <!-- Placeholder fill for this listing; empty inherits the global config. -->
@@ -26,7 +41,7 @@
                     type="list"
                     useglobal="true"
                     label="COM_ALFA_MEDIA_CONFIG_PLACEHOLDER_MANUFACTURERS_LABEL"
-                    description="COM_ALFA_MEDIA_CONFIG_PLACEHOLDER_MANUFACTURERS_DESC"
+                    description="COM_ALFA_MENU_MEDIA_PLACEHOLDER_MANUFACTURERS_DESC"
                     validate="options"
             >
                 <option value="1">JYES</option>

@@ -12,7 +12,9 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 // No direct access.
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Exception;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 
 /**
@@ -90,33 +92,14 @@ class FormfieldsModel extends AlfaListModel
      */
     protected function getStoreId($id = '')
     {
-        // Serialise EVERY filter into the cache identity, including filters a plugin
-        // declared through onAlfaAdminListFilters, which a hand-enumerated list would
-        // silently omit (stale cache + the contract's list phases skipping re-runs).
-        // Same discipline as the orders grid.
-        $filters = [];
-
-        // toArray(), not (array): the model State keeps LITERAL dotted keys, so an
-        // object cast returns its protected properties and matches nothing.
-        foreach ($this->getState()->toArray() as $key => $value) {
-            if (str_starts_with((string) $key, 'filter.')) {
-                $filters[$key] = \is_array($value) ? implode(',', $value) : (string) $value;
-            }
-        }
-
-        ksort($filters);
-
-        foreach ($filters as $key => $value) {
-            $id .= ':' . $key . '=' . $value;
-        }
-
-        return parent::getStoreId($id);
+        // Every filter of the state goes into the identity, nested ones as JSON.
+        return parent::getStoreId(AlfaHelper::listStoreId($id, $this->getState()->toArray()));
     }
 
     /**
      * Build an SQL query to load the list data.
      *
-     * @return DatabaseQuery
+     * @return \Joomla\Database\QueryInterface
      *
      * @since  1.0.0
      */
@@ -135,8 +118,12 @@ class FormfieldsModel extends AlfaListModel
 
         $query->select('g.state AS group_state');
 
-        $query->from($db->qn('#__alfa_form_fields', 'a'))
-            ->join('LEFT', $db->qn('#__alfa_form_field_groups', 'g') . ' ON g.id = a.group_id');
+        $query->from($db->quoteName('#__alfa_form_fields', 'a'))
+            ->join('LEFT', $db->quoteName('#__alfa_form_field_groups', 'g') . ' ON g.id = a.group_id');
+
+        // The name of the user holding the record's edit lock, for the list's padlock.
+        $query->select($db->quoteName('uc.name', 'uEditor'))
+            ->join('LEFT', $db->quoteName('#__users', 'uc'), $db->quoteName('uc.id') . ' = ' . $db->quoteName('a.checked_out'));
 
         // The group title in the current language, else in the default one, as every
         // translatable read. A per-language group-title table is created lazily on first
@@ -152,7 +139,7 @@ class FormfieldsModel extends AlfaListModel
 
             if (in_array($db->replacePrefix($groupLangTable), $tables, true)) {
                 $alias = 'gl' . $i;
-                $query->join('LEFT', $db->qn($groupLangTable, $alias) . ' ON ' . $alias . '.id_form_field_group = g.id');
+                $query->join('LEFT', $db->quoteName($groupLangTable, $alias) . ' ON ' . $alias . '.id_form_field_group = g.id');
                 $titles[] = 'NULLIF(' . $alias . ".title, '')";
             }
         }
@@ -208,6 +195,7 @@ class FormfieldsModel extends AlfaListModel
 
         if ($orderCol && $orderDirn) {
             $query->order($db->quoteName($orderCol) . ' ' . (strtoupper((string) $orderDirn) === 'DESC' ? 'DESC' : 'ASC'));
+            $this->orderByKeyLast($query, (string) $orderCol, (string) $orderDirn);
         }
 
         return $query;

@@ -1,8 +1,15 @@
+/**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
 /* Palette aliases: the module reads the storefront's tokens (--alfa-*), never a
    template's own variables, and declares each one once here. The fallbacks are the
    literals this module shipped with, so nothing changes where com_alfa's CSS is
    absent. A pill stays 999px: that is a shape, not a size. */
-.alfasearch-wrapper {
+:where(.alfasearch-wrapper) {
     --alfa-search-surface: var(--alfa-surface, #fff);
     /* Writing on that surface. `inherit` by default, so the module keeps taking
        the page's own text colour until a merchant or the palette says otherwise. */
@@ -23,11 +30,18 @@
     color: var(--alfa-search-surface-color);
 }
 
-.alfasearch-wrapper .search-container {
+:where(.alfasearch-wrapper) .search-container {
     position: relative;
 }
 
-.alfasearch-wrapper .search-container .loading-img {
+/* A field narrower than its text (a phone's header, a longer text a shop sets) ends the text with an ellipsis
+   instead of cutting it mid-letter; the field is one line, so nothing wraps. */
+:where(.alfasearch-wrapper) .searchbar,
+:where(.alfasearch-wrapper) .searchbar::placeholder {
+    text-overflow: ellipsis;
+}
+
+:where(.alfasearch-wrapper) .search-container .loading-img {
     display: none;
     justify-content: center;
     align-items: center;
@@ -39,11 +53,11 @@
     height: 100%;
 }
 
-.alfasearch-wrapper .search-container .loading-img.show {
+:where(.alfasearch-wrapper) .search-container .loading-img.show {
     display: flex;
 }
 
-.alfasearch-wrapper .searchbar-popup {
+:where(.alfasearch-wrapper) .searchbar-popup {
     position: absolute;
     z-index: 100;
     background-color: var(--alfa-search-surface);
@@ -55,20 +69,20 @@
     padding: 20px;
 }
 
-.alfasearch-wrapper .searchbar-popup {
+:where(.alfasearch-wrapper) .searchbar-popup {
     overflow-y: scroll;
     scrollbar-width: none;
     -ms-overflow-style: none;
     /*max-height: 100px;*/
 }
 
-.alfasearch-wrapper .searchbar-popup::-webkit-scrollbar,
-.alfasearch-wrapper .searchbar-popup::-webkit-scrollbar {
+:where(.alfasearch-wrapper) .searchbar-popup::-webkit-scrollbar,
+:where(.alfasearch-wrapper) .searchbar-popup::-webkit-scrollbar {
     width: 0;
     height: 0;
 }
 
-.alfasearch-wrapper .searchbar-popup .search-product-item {
+:where(.alfasearch-wrapper) .searchbar-popup .search-product-item {
     display: flex;
     width: 100%;
     height: 100%;
@@ -80,39 +94,53 @@
     transition: all 0.1s linear;
 }
 
-.alfasearch-wrapper .searchbar-popup .search-product-item .search-product-title{
-    text-overflow: ellipsis;
-    overflow: hidden;
-    white-space: nowrap;
+:where(.alfasearch-wrapper) .searchbar-popup .search-product-item .search-product-title,
+:where(.alfasearch-wrapper) .searchbar-popup .search-category-title,
+:where(.alfasearch-wrapper) .searchbar-popup .search-manufacturer-title,
+:where(.alfasearch-wrapper) .searchbar-popup .search-product-description,
+:where(.alfasearch-wrapper) .searchbar-popup .search-category-description,
+:where(.alfasearch-wrapper) .searchbar-popup .search-manufacturer-description {
+    /* A result's name and its line wrap inside the popup, a name that is one word longer than the column is wide too,
+       never cut at the popup's edge. */
+    overflow-wrap: anywhere;
 }
 
-.alfasearch-wrapper .searchbar-popup .search-product-item:hover {
+:where(.alfasearch-wrapper) .searchbar-popup .search-product-item:hover {
     background-color: var(--alfa-search-chip-hover);
 }
 
-.alfasearch-wrapper .searchbar-popup .search-product-item:not(:last-child) {
+:where(.alfasearch-wrapper) .searchbar-popup .search-product-item:not(:last-child) {
     border-bottom: 1px solid var(--alfa-search-hairline);
 }
 
-.searchbar-popup .search-image-container {
+:where(.alfasearch-wrapper) .searchbar-popup .search-image-container {
     width: 150px;
 }
 
-.searchbar-popup .search-info-container {
+/* The product's thumbnail fits its column, whatever size it was stored at. */
+:where(.alfasearch-wrapper) .searchbar-popup .search-image-container img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+}
+
+:where(.alfasearch-wrapper) .searchbar-popup .search-info-container {
     width: 50%;
     max-width: 300px;
+    /* A flex item is at least as wide as its longest word unless told otherwise: the name wraps inside the column. */
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 12px;
 }
 
-.searchbar-popup.active {
+:where(.alfasearch-wrapper) .searchbar-popup.active {
     display: block;
 }
 
 /* Query completions (the greeklish bridge). Chips a shopper clicks to run the
    real search with the canonical word; hidden entirely when JS is off. */
-.searchbar-popup .search-suggestions {
+:where(.alfasearch-wrapper) .searchbar-popup .search-suggestions {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
@@ -120,7 +148,7 @@
     border-bottom: 1px solid var(--alfa-search-hairline);
 }
 
-.searchbar-popup .search-suggestion {
+:where(.alfasearch-wrapper) .searchbar-popup .search-suggestion {
     font: inherit;
     cursor: pointer;
     padding: 6px 12px;
@@ -131,8 +159,8 @@
     line-height: 1.2;
 }
 
-.searchbar-popup .search-suggestion:hover,
-.searchbar-popup .search-suggestion:focus {
+:where(.alfasearch-wrapper) .searchbar-popup .search-suggestion:hover,
+:where(.alfasearch-wrapper) .searchbar-popup .search-suggestion:focus {
     background: var(--alfa-search-chip-hover);
     border-color: var(--alfa-search-hairline);
     outline: none;
@@ -140,14 +168,15 @@
 
 /*
    Dark
-   The module's own dark values, so it is correct in both modes on its own: a page
-   that never loads com_alfa's palette still gets a readable panel instead of dark
-   text on a dark ground. Where the palette IS loaded it wins, so a merchant who
-   themes the shop still themes this module; these are the floor, not the ceiling.
+   The module's palette on a dark page: the storefront palette's dark values, the
+   same values standing in where a page does not load the palette. A colour chosen
+   in the module's settings for the light page stays there: the background turns
+   dark with the page, and a colour picked for a light background would be hard to
+   read on it. A dark colour chosen in the settings replaces these.
 
-   Keyed on what the PAGE declares, never on the device alone: a visitor who picks
-   light on a dark laptop must get light. The third selector is the case where no
-   Alfa template is installed: neither attribute exists, so the device decides.
+   Keyed on what the PAGE declares, as the storefront palette is: dark, or auto on a
+   dark device. A page that declares nothing stays light, as the palette and the
+   template do, so the module never turns dark inside a light page.
    */
 :is(:root[data-theme="dark"], :root[data-theme-default="dark"]:not([data-theme]))
 .alfasearch-wrapper {
@@ -159,8 +188,7 @@
 
 @media (prefers-color-scheme: dark) {
     :is(:root[data-theme="auto"],
-        :root[data-theme-default="auto"]:not([data-theme]),
-        :root:not([data-theme]):not([data-theme-default]))
+        :root[data-theme-default="auto"]:not([data-theme]))
     .alfasearch-wrapper {
         --alfa-search-surface: var(--alfa-surface, #1f2937);
         --alfa-search-surface-color: var(--alfa-surface-color, #e5e7eb);
@@ -169,11 +197,26 @@
     }
 }
 
-/* The descriptions under each result, and the empty state: secondary by role, so
-   they take the muted colour instead of full-strength text. */
-.alfasearch-wrapper .search-product-description,
-.alfasearch-wrapper .search-category-description,
-.alfasearch-wrapper .search-manufacturer-description,
-.alfasearch-wrapper .search-no-results {
+/* The descriptions under each result, the empty state and the note that a search could not read every product yet:
+   secondary by role, so they take the muted colour instead of full-strength text. */
+:where(.alfasearch-wrapper) .search-product-description,
+:where(.alfasearch-wrapper) .search-category-description,
+:where(.alfasearch-wrapper) .search-manufacturer-description,
+:where(.alfasearch-wrapper) .search-no-results,
+:where(.alfasearch-wrapper) .search-partial {
     color: var(--alfa-search-muted);
+}
+
+/* The status line a screen reader says (the count a search found, or its error): out of sight, as Joomla's
+   visually-hidden class draws it, whatever the template's own classes. */
+:where(.alfasearch-wrapper) .search-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
 }

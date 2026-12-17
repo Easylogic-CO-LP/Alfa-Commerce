@@ -11,14 +11,20 @@ namespace Alfa\Component\Alfa\Administrator\Helper;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\FailedException;
+use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Setup\AlfaVersion;
 use FilesystemIterator;
+use Joomla\CMS\Application\CMSApplication;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\Log\Log;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
 use SimpleXMLElement;
 use SplFileInfo;
+use Throwable;
 use ZipArchive;
 
 /**
@@ -47,7 +53,7 @@ use ZipArchive;
  * The signed integrity catalog does cover them: {@see self::enumerateLibraryFiles()}
  * adds each bundled library's files to the two hashing walks, and to nothing else.
  *
- * The reverse path -> repo mapping mirrors the standalone `alfa-diffs` tool, run
+ * The reverse path -> repo mapping mirrors the standalone `diffs` tool, run
  * one-way (install -> repo) instead of as a diff.
  *
  * What never ships is one roster, {@see self::EXCLUDED_PATTERNS}, applied to every
@@ -145,6 +151,105 @@ class PackageHelper
     public const TEXT_EXTENSIONS = ['php', 'js', 'css', 'ini', 'xml', 'json', 'html', 'htm', 'sql', 'svg', 'txt', 'md'];
 
     /**
+     * The Tools page's Export package: the package archive built from this install, whole, or with the files the
+     * integrity scan finds changed against the official release only (modified and added; a missing file is a
+     * deletion, not an archive entry). The changed set comes from the signed checksums; with nothing changed, a list
+     * that cannot be trusted, or no changed file inside the package, nothing is built and the refusal says which. A
+     * failure is written to the tools log (com_alfa_tools.php) and answered with one fixed sentence that says so.
+     *
+     * @param string $installRoot Absolute path to the Joomla installation root to export.
+     * @param bool $changedOnly Whether to carry the changed files only.
+     *
+     * @return array{zip: string, filename: string, version: string} The archive on disk (the caller sends it and
+     *                                                               deletes it), its download name and the version.
+     *
+     * @throws RefusedException When there is nothing to export (409): unchanged, unverified or not_in_package.
+     * @throws FailedException When the export failed (the tools log says why).
+     *
+     * @since  3.0.0
+     */
+    public static function exportArchive(string $installRoot, bool $changedOnly): array
+    {
+        $onlyRelPaths = null;
+
+        if ($changedOnly) {
+            try {
+                $report = IntegrityHelper::verifyAgainstOfficial();
+            } catch (Throwable $e) {
+                throw self::exportFailed(error: $e);
+            }
+
+            $status = (string) ($report['status'] ?? '');
+            $diff = array_merge($report['modified'] ?? [], $report['injected'] ?? []);
+
+            // modified is a deviation from the exact version, ahead a customised or newer install: both have real
+            // differences. official has none; unreachable and bad_signature have no list to trust.
+            if (($status !== 'modified' && $status !== 'ahead') || $diff === []) {
+                throw $status === 'official'
+                    ? RefusedException::conflict(code: 'unchanged', sentence: Text::_('COM_ALFA_TOOLS_CHANGED_NONE'))
+                    : RefusedException::conflict(code: 'unverified', sentence: Text::_('COM_ALFA_TOOLS_CHANGED_UNVERIFIED'));
+            }
+
+            $onlyRelPaths = $diff;
+        }
+
+        try {
+            $package = self::buildPackageZip(installRoot: $installRoot, onlyRelPaths: $onlyRelPaths);
+        } catch (Throwable $e) {
+            throw self::exportFailed(error: $e);
+        }
+
+        if ($package === null) {
+            throw RefusedException::conflict(code: 'not_in_package', sentence: Text::_('COM_ALFA_TOOLS_CHANGED_NOT_IN_PACKAGE'));
+        }
+
+        return $package;
+    }
+
+    /**
+     * A failed export: the reason written to the tools log, never to the page or the answer, which get one fixed
+     * sentence saying where it is.
+     *
+     * @param Throwable $error What went wrong.
+     *
+     * @since  3.0.0
+     */
+    private static function exportFailed(Throwable $error): FailedException
+    {
+        Log::add(entry: 'Package export failed: ' . $error::class . ': ' . ErrorText::of($error), priority: Log::ERROR, category: 'com_alfa.tools');
+
+        return new FailedException(sentence: Text::_('COM_ALFA_TOOLS_PACKAGE_ERROR'), previous: $error);
+    }
+
+    /**
+     * Send a finished archive as a download, delete it and end the request. Output buffers are emptied first, so no
+     * stray output joins the archive's bytes.
+     *
+     * @param CMSApplication $app The application answering the request.
+     * @param string $path Absolute path to the archive on disk.
+     * @param string $filename The download's file name.
+     *
+     * @since  3.0.0
+     */
+    public static function send(CMSApplication $app, string $path, string $filename): void
+    {
+        $app->setHeader('Cache-Control', 'no-store, no-cache, must-revalidate', true);
+        $app->setHeader('Pragma', 'no-cache', true);
+        $app->setHeader('Content-Type', 'application/zip', true);
+        $app->setHeader('Content-Disposition', 'attachment; filename="' . $filename . '"', true);
+        $app->setHeader('Content-Length', (string) filesize($path), true);
+        $app->sendHeaders();
+
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+
+        readfile($path);
+        @unlink($path);
+        $app->close();
+    }
+
+    /**
      * Build the installable/PR package archive from a live install.
      *
      * Reads the manifest, re-assembles the repo-layout tree in a temporary
@@ -228,8 +333,9 @@ class PackageHelper
      * Fingerprint every shipped file with {@see self::HASH_METHOD}, keyed by the file's
      * live root-relative path. Built on {@see self::enumerateShippedFiles()} and the
      * bundled libraries' files ({@see self::enumerateLibraryFiles()}) so it covers
-     * exactly the package's file set. The standalone signing CLI hashes the package
-     * itself with {@see self::hashInstallable()}, which needs native PHP only.
+     * exactly the package's file set. A release's signed checksums are made from its
+     * installable zip by build/integrity/sign.php with {@see self::hashInstallable()},
+     * which needs native PHP only.
      * Unreadable files are skipped.
      *
      * @param string $installRoot Absolute path to the Joomla installation root.
@@ -286,6 +392,9 @@ class PackageHelper
      * collapsed to a single space before hashing, so line-ending, tab/space and
      * blank-line changes hash the same while any other byte (a BOM included) does
      * not. Any other file hashes byte for byte.
+     *
+     * @api READ ONLY: a file's content hash as core's obsolete-file removal compares it (whitespace runs collapsed in a
+     *      text file); false when the file cannot be read.
      *
      * @param string $path Absolute path of the file.
      *
@@ -1023,15 +1132,16 @@ class PackageHelper
      * before a package is cut. Two independent findings:
      *
      *   - the web-asset registry version: media/<destination>/joomla.asset.json must
-     *     declare the same version as the manifest, or every cached asset URL keeps
-     *     the previous release's query string and browsers serve stale CSS and JS
-     *     after an update;
+     *     declare the same version as the manifest, the release it belongs to. Joomla
+     *     does not put it in the asset addresses (they carry the site's media version,
+     *     which Joomla changes on every install and update), so a mismatch serves no
+     *     stale file: it is a registry that names another release;
      *   - the package census: any file a built package would install that the source
      *     tree does not have ({@see self::census()}), which only a caller holding a
      *     built archive can ask for; pass $zipPath to run it.
      *
-     * There is deliberately no schema-update or obsolete-file finding. Alfa Commerce
-     * 2.0.0 is the schema baseline: an installation older than 2.0.0 is refused in the
+     * There is deliberately no schema-update or obsolete-file finding. An installation
+     * older than the schema baseline is refused in the
      * component's preflight, and a later schema change ships as an update file beside
      * the install SQL, which this report does not inspect.
      *
@@ -1742,7 +1852,7 @@ class PackageHelper
      *
      * @param string $installRoot Joomla installation root.
      * @param string $destRoot Working directory.
-     * @param string $module Module name (e.g. "mod_alfa_cart").
+     * @param string $module The module's element.
      *
      *
      * @since  1.0.0
@@ -2293,6 +2403,10 @@ class PackageHelper
      * Delete leftover package archives older than one hour, in case a previous
      * export's stream died before its archive was cleaned up.
      *
+     * Only a name {@see self::buildPackageZip()} gives an archive is taken: the
+     * folder is the site's temporary folder, shared with Joomla's installer, and
+     * a package uploaded there as com_alfa-3.0.0.zip is not ours to delete.
+     *
      * @param string $tmpDir Temporary directory holding the archives.
      *
      *
@@ -2302,8 +2416,11 @@ class PackageHelper
     {
         $cutoff = time() - 3600;
 
-        foreach ((array) glob($tmpDir . '/com_alfa-*.zip') as $file) {
-            if (is_file($file) && filemtime($file) < $cutoff) {
+        foreach (glob($tmpDir . '/com_alfa-*.zip') ?: [] as $file) {
+            if (
+                preg_match('/^com_alfa-[^\/]+-[0-9a-f]{8}\.zip$/D', basename($file)) === 1
+                && !is_link($file) && is_file($file) && filemtime($file) < $cutoff
+            ) {
                 @unlink($file);
             }
         }

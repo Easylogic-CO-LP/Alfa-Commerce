@@ -9,6 +9,7 @@
 
 namespace Alfa\Component\Alfa\Site\Helper;
 
+use Alfa\Component\Alfa\Administrator\Helper\PluginLayoutHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
@@ -30,9 +31,9 @@ defined('_JEXEC') or die;
  *   Layout::render('item.stock_info', ['item' => $item]);                  // component
  *   Layout::render($layout, $data, $pluginType, $pluginName);         // plugin
  *
- * The view events carry the four pieces in sequence, so a call site stays a
- * one-liner: render($e->getLayout(), $e->getLayoutData(),
- * $e->getLayoutPluginType(), $e->getLayoutPluginName()).
+ * A surface descriptor carries the four pieces, so a call site stays a
+ * one-liner: render($d['layout'], $d['layoutData'], $d['layoutPluginType'],
+ * $d['layoutPluginName']).
  *
  * @since  1.0.0
  */
@@ -123,7 +124,12 @@ class Layout
             return self::getEmptyLayout();
         }
 
-        // The template's override first, else the plugin's tmpl folder, through the plugin helper (2.2.0).
+        // A layout a plugin took from a record's settings is a stored value: one that is a path is never read.
+        if (!PluginLayoutHelper::isLayoutName((string) $fileName)) {
+            return self::getEmptyLayout();
+        }
+
+        // The template's override first, else the plugin's tmpl folder, through the plugin helper.
         try {
             $path = dirname(AlfaPluginHelper::get()->layoutPath(PluginId::from((string) $pluginType, (string) $pluginName), (string) $fileName));
         } catch (InvalidArgumentException) {
@@ -160,7 +166,11 @@ class Layout
         $layoutFile = self::getLayoutDefaultFilename();
 
         if (!empty($layoutType) && !empty($layoutFile)) {
-            $layout = new FileLayout($layoutType . '.' . $layoutFile, JPATH_SITE . '/components/com_alfa/layouts');
+            $layout = new FileLayout(
+                $layoutType . '.' . $layoutFile,
+                null,
+                ['component' => 'com_alfa', 'client' => 'site'],
+            );
         } else {
             $layout = self::getEmptyLayout();
         }
@@ -178,7 +188,7 @@ class Layout
     public static function getLayoutDefaultFilename(): string
     {
         $app = Factory::getApplication();
-        $input = $app->input;
+        $input = $app->getInput();
         $view = RequestScalar::cmd($input, 'view', RequestScalar::cmd($input, 'controller', ''));
 
         $layoutFile = '';

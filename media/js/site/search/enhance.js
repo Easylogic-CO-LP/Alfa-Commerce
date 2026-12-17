@@ -1,11 +1,12 @@
 /**
  * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
  * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
  * @license    GNU General Public License version 3 or later; see LICENSE
  *
  * Progressive enhancement for any storefront search input that DECLARES itself.
  *
- * BINDS TO A DECLARATION, NEVER TO MARKUP: the contract is `data-alfa-search` on the
+ * BINDS TO A DECLARATION, NEVER TO MARKUP: the contract is `data-search-enhance` on the
  * input, not `#filter_search`. Selecting by id would tie this file to the markup Joomla's
  * searchtools happens to emit today, so a template override, a second search box, a
  * mobile-specific layout or a moved module would each silently break enhancement. Any
@@ -14,12 +15,17 @@
  * CREATES NO MARKUP AND SETS NO CLASSES, EVER. Every element the dropdown shows is
  * authored by the `search/enhance_templates` layout as inert <template> fragments this
  * script clones and fills. The contract with the layout is ATTRIBUTES only:
- * `data-alfa-search-template` names a fragment, `data-alfa-search-slot` names a part to
+ * `data-search-enhance-template` names a fragment, `data-search-enhance-slot` names a part to
  * fill, and state is expressed as data-attributes (`data-active`, `data-section`,
  * `data-unrouted`). The active option is also told to assistive technology: it gets an
  * `id` when it has none and `aria-selected`, and the input names it in
  * `aria-activedescendant`. Classes belong to the layout; overriding the layout restyles
  * or restructures the whole dropdown with no change here.
+ *
+ * SAYS WHAT IT FOUND: the layout's `status` fragment, placed once beside the input before
+ * any search (a region drawn with its words already in it is not reliably read), says how
+ * many results the panel shows, or that nothing matched. The no-results notice is shown in
+ * the panel beside the list (slot `options`), never inside it: a listbox holds options only.
  *
  * CONSUMES THE CAPABILITY, NOT A MODULE: results come from the component's own search
  * boundary (SearchController), so this works with no search module published at all, and
@@ -33,7 +39,7 @@
 (function () {
     'use strict';
 
-    var SELECTOR = '[data-alfa-search]';
+    var SELECTOR = '[data-search-enhance]';
     var DEBOUNCE_MS = 220;
 
     function options() {
@@ -48,7 +54,7 @@
      * not render.
      */
     function fragment(name) {
-        var tpl = document.querySelector('template[data-alfa-search-template="' + name + '"]');
+        var tpl = document.querySelector('template[data-search-enhance-template="' + name + '"]');
 
         return (tpl && tpl.content && tpl.content.firstElementChild) ? tpl.content.firstElementChild : null;
     }
@@ -64,7 +70,7 @@
      * carry the slot (the suggestion chip does).
      */
     function slot(root, name) {
-        var selector = '[data-alfa-search-slot="' + name + '"]';
+        var selector = '[data-search-enhance-slot="' + name + '"]';
 
         if (root.matches && root.matches(selector)) {
             return root;
@@ -85,6 +91,13 @@
         this.config = options();
         this.minChars = parseInt(this.config.minChars, 10) || 2;
         this.panel = null;
+        // The list of results inside the panel (slot `options`); the panel itself for a layout
+        // override made before the list had a slot of its own.
+        this.list = null;
+        this.notice = null;
+        this.status = null;
+        this.saying = 0;
+        this.found = 0;
         this.items = [];
         this.cursor = -1;
         this.timer = null;
@@ -108,6 +121,14 @@
         this.input.setAttribute('aria-autocomplete', 'list');
         this.input.setAttribute('aria-haspopup', 'listbox');
         this.input.setAttribute('aria-expanded', 'false');
+
+        // The region for the words, there before the first search; none when an override
+        // removed the fragment, and then nothing is said.
+        this.status = cloneFragment('status');
+
+        if (this.status && this.input.parentNode) {
+            this.input.parentNode.appendChild(this.status);
+        }
 
         this.input.addEventListener('input', function () {
             self.schedule();
@@ -201,6 +222,16 @@
             return null;
         }
 
+        this.list = slot(this.panel, 'options') || this.panel;
+
+        var self = this;
+
+        this.panel.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape') {
+                self.onEscape(event);
+            }
+        });
+
         // Positioned relative to the input's own container so the panel follows the input
         // wherever the template puts it.
         var host = this.input.parentNode;
@@ -238,8 +269,15 @@
             return;
         }
 
-        panel.textContent = '';
+        this.list.textContent = '';
+
+        if (this.notice && this.notice.parentNode) {
+            this.notice.parentNode.removeChild(this.notice);
+        }
+
+        this.notice = null;
         this.items = [];
+        this.found = 0;
         this.cursor = -1;
         // The old options are gone: a dangling idref would announce one that no
         // longer exists.
@@ -247,13 +285,16 @@
         this.rendered = data.query || '';
 
         if (!names.length && !suggestions.length) {
-            var empty = cloneFragment('empty');
+            this.notice = cloneFragment('empty');
+            this.say('none');
 
-            if (empty) {
-                panel.appendChild(empty);
-                this.open();
+            if (this.notice) {
+                // Beside the list, which shows nothing and is not offered: the input is not
+                // expanded. An override whose panel is the list keeps the notice in it.
+                (this.list === panel ? panel : this.list.parentNode).appendChild(this.notice);
+                this.open(this.list === panel);
             } else {
-                this.close();
+                this.close(true);
             }
 
             return;
@@ -263,7 +304,7 @@
             var block = this.suggestionBlock(suggestions);
 
             if (block) {
-                panel.appendChild(block);
+                this.list.appendChild(block);
             }
         }
 
@@ -271,11 +312,43 @@
             var section = this.sectionBlock(names[i], sections[names[i]]);
 
             if (section) {
-                panel.appendChild(section);
+                this.list.appendChild(section);
             }
         }
 
-        this.open();
+        this.open(true);
+        this.say(this.found > 0 ? 'count' : 'none');
+    };
+
+    /**
+     * Read out how many results the panel shows, or that nothing matched, through the
+     * status fragment's region: emptied first, and the words written a moment after, so the
+     * same words said twice are read twice.
+     *
+     * @param {string} what 'count', 'none', or '' to say nothing.
+     */
+    Enhancer.prototype.say = function (what) {
+        var status = this.status;
+        var words = '';
+
+        if (!status) {
+            return;
+        }
+
+        if (what === 'count') {
+            words = (status.getAttribute('data-search-enhance-count') || '').replace('%d', String(this.found));
+        } else if (what === 'none') {
+            words = status.getAttribute('data-search-enhance-none') || '';
+        }
+
+        window.clearTimeout(this.saying);
+        status.textContent = '';
+
+        if (words !== '') {
+            this.saying = window.setTimeout(function () {
+                status.textContent = words;
+            }, 50);
+        }
     };
 
     Enhancer.prototype.suggestionBlock = function (suggestions) {
@@ -334,6 +407,7 @@
 
             if (row) {
                 host.appendChild(row);
+                this.found++;
             }
         }
 
@@ -383,7 +457,13 @@
         return node;
     };
 
-    Enhancer.prototype.open = function () {
+    /**
+     * Show the panel. With its list shown, the input is expanded and names the list it drives;
+     * with the no-results notice alone, the list is hidden and the input is not expanded.
+     *
+     * @param {boolean} listed Whether the list of results shows.
+     */
+    Enhancer.prototype.open = function (listed) {
         var panel = this.getPanel();
 
         if (!panel) {
@@ -392,18 +472,32 @@
 
         panel.hidden = false;
 
-        // Name the list this combobox drives, now that it is in the document.
-        if (!panel.id) {
-            panel.id = 'alfa-search-panel-' + (++panelSeq);
+        if (this.list !== panel) {
+            this.list.hidden = !listed;
         }
 
-        this.input.setAttribute('aria-controls', panel.id);
-        this.input.setAttribute('aria-expanded', 'true');
+        // Name the list this combobox drives, now that it is in the document.
+        if (!this.list.id) {
+            this.list.id = 'search-panel-' + (++panelSeq);
+        }
+
+        this.input.setAttribute('aria-controls', this.list.id);
+        this.input.setAttribute('aria-expanded', listed ? 'true' : 'false');
     };
 
-    Enhancer.prototype.close = function () {
+    /**
+     * Hide the panel.
+     *
+     * @param {boolean} keepWords Whether the words just said stay (a search that matched
+     *                            nothing, its notice missing from an override).
+     */
+    Enhancer.prototype.close = function (keepWords) {
         if (this.panel) {
             this.panel.hidden = true;
+        }
+
+        if (!keepWords) {
+            this.say('');
         }
 
         this.cursor = -1;
@@ -419,9 +513,31 @@
         }
     };
 
+    /**
+     * Escape closes the open panel and goes no further: a window of the page's that holds the box, a native one or a
+     * script's, stays, and the browser does not empty a search field. With nothing open the key is the page's.
+     *
+     * @param {KeyboardEvent} event The key, pressed in the box or on a result.
+     */
+    Enhancer.prototype.onEscape = function (event) {
+        if (!this.panel || this.panel.hidden) {
+            return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        // From a result the focus comes back to the box, before the panel hides what holds it.
+        if (this.panel.contains(document.activeElement)) {
+            this.input.focus();
+        }
+
+        this.close();
+    };
+
     Enhancer.prototype.onKeydown = function (event) {
         if (event.key === 'Escape') {
-            this.close();
+            this.onEscape(event);
 
             return;
         }
@@ -466,7 +582,7 @@
         // Focus stays in the input, so the input has to NAME the option: a combobox
         // announces its active descendant, and only an element with an id can be one.
         if (!active.id) {
-            active.id = this.panel.id + '-opt-' + this.cursor;
+            active.id = this.list.id + '-opt-' + this.cursor;
         }
 
         active.setAttribute('aria-selected', 'true');
@@ -488,8 +604,8 @@
         var inputs = document.querySelectorAll(SELECTOR);
 
         for (var i = 0; i < inputs.length; i++) {
-            if (!inputs[i].dataset.alfaSearchBound) {
-                inputs[i].dataset.alfaSearchBound = '1';
+            if (!inputs[i].dataset.searchBound) {
+                inputs[i].dataset.searchBound = '1';
                 new Enhancer(inputs[i]);
             }
         }

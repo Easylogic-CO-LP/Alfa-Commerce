@@ -90,14 +90,16 @@ final class AlfaLog
         'com_alfa.media' => 'com_alfa_media.php',
         'com_alfa.setup' => 'com_alfa_setup.php',
         'com_alfa.cards' => 'com_alfa_cards.php',
+        // The REST API routes extensions add: a declaration refused, an extension that cannot answer.
+        'com_alfa.api' => 'com_alfa_api.php',
 
         // Catalogue & pricing
         'com_alfa.catalog' => 'com_alfa_catalog.php',
-        // The item editor's combinations popups: what the database refused, with the endpoint and the item (2.2.0).
+        // The item editor's combinations popups: what the database refused, with the endpoint and the item.
         'com_alfa.items' => 'com_alfa_items.php',
         'com_alfa.prices' => 'com_alfa_prices.php',
 
-        // The catalogue projections' item locks: a lock not granted, a rebuild owed (2.2.0).
+        // The catalogue projections' item locks: a lock not granted, a rebuild owed.
         'com_alfa.projections' => 'com_alfa_projections.php',
 
         // NOT a duplicate of com_alfa.prices, and deliberately not merged into
@@ -120,11 +122,15 @@ final class AlfaLog
         'com_alfa.inventory' => 'com_alfa_inventory.php',
         'com_alfa.downloads' => 'com_alfa_downloads.php',
 
-        // The work a change owes after its save (2.1.4)
+        // The work a change owes after its save
         'com_alfa.tasks' => 'com_alfa_tasks.php',
 
         // Reset to default and Clear everything: the audit trail that outlives the Alfa tables.
         'com_alfa.maintenance' => 'com_alfa_maintenance.php',
+
+        // A request that ended in a server error (ErrorRecorder). System - Alfa Commerce Sync records it on requests
+        // that never boot com_alfa too, registering the same category with the same options.
+        'com_alfa.errors' => 'com_alfa_errors.php',
 
         // Plugin-owned categories
         // These two ALSO register themselves, because their requests can
@@ -132,14 +138,20 @@ final class AlfaLog
         // com_ajax endpoint). Registered here as well so the same
         // categories still land when the request DOES boot com_alfa,and
         // with byte-identical options, so trap 2 cannot bite: same
-        // signature, same categories, idempotent. An optional plugin that is
-        // not listed here registers its own category when it boots.
+        // signature, same categories, idempotent. An optional plugin and a
+        // module are not listed here: each registers its own category, as
+        // it is the one that knows it, before it writes to it.
         'alfa_sync' => 'alfa_sync.php',             // EXISTING
         'plg_alfa_subscriptions' => 'plg_alfa_subscriptions.log.php',
-
-        // Other extensions in the family (an installed search engine registers its own category when it boots, 2.2.0)
-        'mod_alfa_search' => 'mod_alfa_search.php',
     ];
+
+    /**
+     * The category whose owner writes its debug lines only behind a switch of its own, the system plugin's Debug log,
+     * so it takes every level. Its owner registers it with every level too: the two registrations stay one.
+     *
+     * @since  3.0.0
+     */
+    private const OWN_DEBUG_SWITCH = 'alfa_sync';
 
     /**
      * Register every category. Idempotent, and safe to call from anywhere.
@@ -170,8 +182,21 @@ final class AlfaLog
             // exactly ['text_file' => ...] and nothing else, which is what the
             // two plugin-owned registrations use; matching them is what
             // makes the double registration collapse instead of doubling.
-            Log::addLogger(['text_file' => $file], Log::ALL, [$category]);
+            $levels = $category === self::OWN_DEBUG_SWITCH ? Log::ALL : self::priorities();
+            Log::addLogger(['text_file' => $file], $levels, [$category]);
         }
+    }
+
+    /**
+     * The levels a log of Alfa Commerce takes: every level while Joomla's debug is on (System > Global Configuration
+     * > System > Debug System), every level but debug otherwise. A debug line says how the code went, never what a
+     * customer typed; it is written only while someone is debugging the site.
+     *
+     * @since  3.0.0
+     */
+    public static function priorities(): int
+    {
+        return \defined('JDEBUG') && JDEBUG ? Log::ALL : Log::ALL & ~Log::DEBUG;
     }
 
     /**

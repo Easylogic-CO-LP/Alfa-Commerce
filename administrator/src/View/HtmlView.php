@@ -21,9 +21,10 @@ use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
  */
 class HtmlView extends BaseHtmlView
 {
+    use HtmlPage;
+
     /**
-     * Render the view wrapped in the shared <div id="alfa-app"> container,
-     * tagged with the lower-cased view name for the front-end app to hook into.
+     * Render the view in the component's wrapper, as every screen of it is ({@see HtmlPage::drawScreen()}).
      *
      * @param string|null $tpl The name of the template file to parse
      *
@@ -33,12 +34,6 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $viewName = strtolower($this->getName());
-
-        echo '<div id="alfa-app" data-view="' . htmlspecialchars($viewName) . '">';
-
-        parent::display($tpl);
-
-        echo '</div>';
+        $this->drawScreen(fn () => parent::display($tpl));
     }
 }

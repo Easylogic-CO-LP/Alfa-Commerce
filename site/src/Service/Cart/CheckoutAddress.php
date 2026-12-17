@@ -12,13 +12,14 @@ namespace Alfa\Component\Alfa\Site\Service\Cart;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RoleRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Factory;
 
 defined('_JEXEC') or die;
 
 /**
- * The delivery address a storefront checkout holds, read the same way by the checkout page, the cart module and the
- * placement (2.2.1).
+ * The delivery address a storefront checkout holds, read the same way by the checkout page, a cart module and the
+ * placement.
  *
  * What the shopper typed in this checkout, kept in the user state across its pages and redirects; with nothing typed,
  * a signed-in customer's saved address the checkout fills in by itself (their only saved address, unless they chose
@@ -80,7 +81,11 @@ final class CheckoutAddress
         }
 
         $app = Factory::getApplication();
-        $typed = (array) $app->getUserState('com_alfa.cart.form_data', []);
+
+        // The checkout a visitor fills in lives in the session of a web request; a run without one holds only the saved
+        // address.
+        $web = $app instanceof CMSWebApplicationInterface;
+        $typed = $web ? (array) $app->getUserState('com_alfa.cart.form_data', []) : [];
 
         // What was typed stands as typed: an emptied place is no place, never the saved address behind it.
         if ($typed !== []) {
@@ -89,7 +94,7 @@ final class CheckoutAddress
             return $placeId > 0 ? $placeId : null;
         }
 
-        if ($app->getUserState('com_alfa.cart.userinfo_pick') === 'new') {
+        if ($web && $app->getUserState('com_alfa.cart.userinfo_pick') === 'new') {
             return null;
         }
 

@@ -1,7 +1,15 @@
 <?php
 
+/**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
 namespace Alfa\Plugin\AlfaFormFields\Choice\Field;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Plugin\AlfaFormFields\Choice\Field\Traits\HasGroupCaptionTrait;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Field\CheckboxesField;
@@ -20,7 +28,9 @@ class ButtonmultiField extends CheckboxesField
 
     public function getLayoutPaths(): array
     {
-        $template = Factory::getApplication()->getTemplate();
+        $app = WebApp::of(Factory::getApplication());
+
+        $template = $app->getTemplate();
 
         return array_merge(
             [

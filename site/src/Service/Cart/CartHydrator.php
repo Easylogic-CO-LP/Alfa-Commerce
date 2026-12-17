@@ -11,12 +11,15 @@ namespace Alfa\Component\Alfa\Site\Service\Cart;
 
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\SurfaceMap;
 use Alfa\Component\Alfa\Administrator\Helper\ItemConfigurationHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartIdentity;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartQuantityPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
+use Alfa\Component\Alfa\Administrator\Service\Cart\CartTakeover;
 use Alfa\Component\Alfa\Site\Helper\VariantHelper;
+use Alfa\Component\Alfa\Site\Model\ItemsModel;
 use Alfa\Component\Alfa\Site\Service\Pricing\ChargeableQuantity;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExplicitPriceInstruction;
@@ -131,7 +134,7 @@ final class CartHydrator
     }
 
     /**
-     * Price the lines again at the delivery place, once the binding changed it (2.2.1); nothing is read when the
+     * Price the lines again at the delivery place, once the binding changed it; nothing is read when the
      * place the lines were priced at stands.
      *
      * @since  2.2.1
@@ -194,7 +197,7 @@ final class CartHydrator
         }
 
         // The addresses are read outside the net, and the delivery address before the lines: the goods are priced at
-        // the delivery place (2.2.1).
+        // the delivery place.
         $delivery = isset($row->id_user_info_delivery) ? $this->address($identity->cartId, (int) $row->id_user_info_delivery) : null;
         $subject = $this->atDeliveryPlace(subject: $subject, deliveryAddress: $delivery);
 
@@ -217,7 +220,7 @@ final class CartHydrator
     }
 
     /**
-     * The subject priced at the cart's delivery place (2.2.1): the place the binding holds (the one this request
+     * The subject priced at the cart's delivery place: the place the binding holds (the one this request
      * bound, else the delivery address's), so the goods are priced where the carriage is, on the storefront and in
      * the order builder alike (its screen and its placement show and charge one total). A place the cart was opened
      * with in its money context stands (the operator placement names the one typed in its delivery details, and any
@@ -357,6 +360,8 @@ final class CartHydrator
         $context = $this->terms(subject: $subject);
         $calculator = new PriceCalculator();
         $cartItems = [];
+        // Whether the operator may enter a custom price on this cart, read at the first line with no price.
+        $customPrice = null;
 
         foreach ($lines as $line) {
             $base = $byId[(int) $line->id_item] ?? null;
@@ -393,7 +398,7 @@ final class CartHydrator
             $item = clone $base;
             [$selection, $optionValueIds, $payloads, $summary] = $this->configuration->of($item, (int) $line->id);
 
-            // A FIELD WHOSE PLUGIN CANNOT ANSWER (2.2.0, A-C14B-9). The line carries
+            // A FIELD WHOSE PLUGIN CANNOT ANSWER. The line carries
             // a composition of that field, or the field is required, and its plugin
             // is unavailable: the line is never priced without it. It stays in the
             // cart, named, with its chosen fields and no price, marked with the
@@ -446,6 +451,26 @@ final class CartHydrator
             $cartItem->data = $item;       // configured + cart-priced
             $cartItem->fields = $summary;  // chosen fields, for the line summary
             $this->presenter->decorate($cartItem, $item, $payloads);
+
+            // A LINE WITH NO PRICE. No price row applies to its product at its quantity for this cart's terms,
+            // and it carries no custom price: its price is null, its money is in no total, and placement refuses it by
+            // name. On a cart the operator may price (an administrator-created one, with the right) it waits for its
+            // custom price; on a customer's cart taken over no custom price can be entered, so it has no price for this
+            // customer until a price row covers it; elsewhere the product lost its price, or the quantity is under the
+            // first one priced.
+            if ($item->price === null) {
+                $cartItem->unavailable = true;
+                $cartItem->unavailable_reason = match (true) {
+                    $subject->isOperatorPlacement() => Text::_(($customPrice ??= CartTakeover::mayPriceCustomCart(actor: $subject->actor(), cartId: $cartId))
+                        ? 'COM_ALFA_CART_LINE_ENTER_PRICE' : 'COM_ALFA_CART_LINE_NO_PRICE_FOR_CUSTOMER'),
+                    ($item->pricedFrom ?? null) !== null => Text::sprintf('COM_ALFA_CART_LINE_QUANTITY_NOT_PRICED', (int) $item->pricedFrom),
+                    default => Text::_('COM_ALFA_CART_LINE_NOT_PRICED'),
+                };
+
+                $cartItems[] = $cartItem;
+
+                continue;
+            }
 
             // A priced line whose quantity is too small to be charged cannot be
             // bought as it stands: it stays in the cart, named and priced, and
@@ -530,7 +555,7 @@ final class CartHydrator
      */
     private function catalogue(array $itemIds, array $quantities, bool $stockVisibility): array
     {
-        $itemsModel = $this->mvc->createModel(name: 'Items', prefix: 'Site', config: ['ignore_request' => true]);
+        $itemsModel = Models::create(class: ItemsModel::class, config: ['ignore_request' => true], factory: $this->mvc);
         $itemsModel->setState(property: 'plugin.layouts', value: false);
         $itemsModel->setState(property: 'filter.id', value: $itemIds);
         $itemsModel->setState(property: 'list.limit', value: 0);
@@ -623,7 +648,7 @@ final class CartHydrator
     {
         $candidate = clone $item;
 
-        $this->price(
+        return $this->price(
             item: $candidate,
             selection: $selection,
             optionValueIds: $optionValueIds,
@@ -633,8 +658,6 @@ final class CartHydrator
             context: $this->terms(subject: $this->current()->subject()),
             calculator: new PriceCalculator(),
         );
-
-        return $candidate->price;
     }
 
     /**
@@ -668,12 +691,13 @@ final class CartHydrator
      * @param PriceContext|null $context Whose terms the line is priced under.
      * @param PriceCalculator $calculator The pricing service.
      *
+     * @return PriceResult The result as the calculator states it; the item carries it only when a price applies.
      *
      * @since  2.0.0
      */
-    private function price(object $item, array $selection, array $optionValueIds, array $payloads, int $quantity, ?ExplicitPriceInstruction $instruction, ?PriceContext $context, PriceCalculator $calculator): void
+    private function price(object $item, array $selection, array $optionValueIds, array $payloads, int $quantity, ?ExplicitPriceInstruction $instruction, ?PriceContext $context, PriceCalculator $calculator): PriceResult
     {
-        VariantHelper::resolveAndPrice(
+        return VariantHelper::resolveAndPrice(
             $item,
             $selection,
             $context,
@@ -806,10 +830,11 @@ final class CartHydrator
         $context = $this->terms(subject: $subject);
         $calculator = new PriceCalculator();
 
-        $unitAt = function (int $quantity) use ($product, $configuration, $instruction, $context, $calculator, $unitOf): string {
+        // A quantity with no price has no unit: the search goes on to the next tier.
+        $unitAt = function (int $quantity) use ($product, $configuration, $instruction, $context, $calculator, $unitOf): ?string {
             $candidate = clone $product;
 
-            $this->price(
+            $result = $this->price(
                 item: $candidate,
                 selection: $configuration['selection'],
                 optionValueIds: $configuration['optionValueIds'],
@@ -820,7 +845,7 @@ final class CartHydrator
                 calculator: $calculator,
             );
 
-            return $unitOf($candidate->price);
+            return $result->isPriced() ? $unitOf($result) : null;
         };
 
         return (new LineQuantityClamp($this->repository, $this->messaging))->smallestCharged(

@@ -231,7 +231,7 @@ final class CartSubject
      */
     public function customerId(): int
     {
-        return max(0, (int) ($this->customer->id ?? 0));
+        return max(0, (int) $this->customer->id);
     }
 
     /**
@@ -242,7 +242,7 @@ final class CartSubject
      */
     public function actorId(): int
     {
-        return max(0, (int) ($this->actor->id ?? 0));
+        return max(0, (int) $this->actor->id);
     }
 
     /**

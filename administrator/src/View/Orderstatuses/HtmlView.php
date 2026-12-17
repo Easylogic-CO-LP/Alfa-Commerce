@@ -14,7 +14,11 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\OrderstatusesModel;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\ListActions;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
@@ -51,7 +55,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), OrderstatusesModel::class);
 
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
@@ -83,7 +87,7 @@ class HtmlView extends BaseHtmlView
         $canEdit = AlfaHelper::can(section: 'orderstatuses', action: 'edit', user: $user);
         $canChange = AlfaHelper::can(section: 'orderstatuses', action: 'edit.state', user: $user);
         $canDelete = AlfaHelper::can(section: 'orderstatuses', action: 'delete', user: $user);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_ORDER_STATUSES'), 'generic');
 
@@ -107,22 +111,19 @@ class HtmlView extends BaseHtmlView
                 $childBar->archive('orderstatuses.archive')->listCheck(true);
 
                 if ($this->state->get('filter.state') != AlfaComponent::CONDITION_TRASHED) {
-                    $childBar->trash('orderstatuses.trash')->listCheck(true);
+                    ListActions::moveToTrash(menu: $childBar, task: 'orderstatuses.trash');
                 }
             }
 
             // Releasing edit locks is part of editing.
             if ($canEdit) {
-                $childBar->checkin('orderstatuses.checkin')->listCheck(true);
+                ListActions::unlock(menu: $childBar, task: 'orderstatuses.checkin');
             }
         }
 
         if ($this->state->get('filter.state') == AlfaComponent::CONDITION_TRASHED && $canDelete) {
             // If this component does not use state then show a direct delete button as we can not trash
-            $toolbar->delete('orderstatuses.delete')
-                ->text('JTOOLBAR_EMPTY_TRASH')
-                ->message('JGLOBAL_CONFIRM_DELETE')
-                ->listCheck(true);
+            DeleteButton::fromTrash(toolbar: $toolbar, task: 'orderstatuses.delete', asks: 'COM_ALFA_DELETE_ASKS_ORDERSTATUSES');
         }
 
         // Options opens com_config, which itself requires core.admin.

@@ -14,13 +14,20 @@ namespace Alfa\Component\Alfa\Administrator\View\Order;
 use Alfa\Component\Alfa\Administrator\Event\Admin\AlfaAdminContext;
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
+use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
 use Alfa\Component\Alfa\Administrator\View\HasAdminEvents;
+use Alfa\Component\Alfa\Administrator\View\HtmlView as BaseHtmlView;
 use Exception;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Toolbar\ToolbarHelper;
 
 /**
@@ -74,6 +81,140 @@ class HtmlView extends BaseHtmlView
     public string $statusName = '';
 
     /**
+     * The modals the Documents panel drew for each document, by document id: correct (its correction) and replace (its
+     * Void & Replace), each the modal's id; an action the viewer may not take, or the document cannot take, has no
+     * entry. The reconciliation panel, drawn after it, opens a document that differs from the order through these.
+     *
+     * @var array<int, array{correct?: string, replace?: string}>
+     *
+     * @since  3.0.0
+     */
+    public array $documentModals = [];
+
+    /**
+     * The shipment the shipment popup edits; null when it adds one.
+     *
+     * @since  3.0.0
+     */
+    public ?object $shipment = null;
+
+    /**
+     * The payment the payment popup edits; null when it adds one.
+     *
+     * @since  3.0.0
+     */
+    public ?object $payment = null;
+
+    /**
+     * The document the replacement or the correction popup starts from; 0 when the correction names none.
+     *
+     * @since  3.0.0
+     */
+    public int $sourceDocumentId = 0;
+
+    /**
+     * The reason the operator last gave for the replacement, kept for the popup's redisplay.
+     *
+     * @since  3.0.0
+     */
+    public string $replacementReason = '';
+
+    /**
+     * The proposed Void & Replace of the source document (VoidAndReplace::propose()).
+     *
+     * @since  3.0.0
+     */
+    public ?object $replacement = null;
+
+    /**
+     * Whether the replacement is a credit note's, made out to the buyer of the document it corrects and never edited.
+     *
+     * @since  3.0.0
+     */
+    public bool $replacementCredit = false;
+
+    /**
+     * Whether the replacement popup lets the operator edit the buyer.
+     *
+     * @since  3.0.0
+     */
+    public bool $buyerEditable = false;
+
+    /**
+     * The buyer fields of the issue form, bound to the replacement's own buyer.
+     *
+     * @since  3.0.0
+     */
+    public ?Form $buyerForm = null;
+
+    /**
+     * The proposed incremental correction (IncrementalCorrection::propose()).
+     *
+     * @since  3.0.0
+     */
+    public ?object $proposal = null;
+
+    /**
+     * Every correction strategy for the source document, available or not, with its reason; empty without a source.
+     *
+     * @var array<string, object>
+     *
+     * @since  3.0.0
+     */
+    public array $strategies = [];
+
+    /**
+     * The order line the line popup edits; null when it adds one.
+     *
+     * @since  3.0.0
+     */
+    public ?object $orderItem = null;
+
+    /**
+     * The product the line popup configures, with its item field surfaces; null when there is none.
+     *
+     * @since  3.0.0
+     */
+    public ?object $configItem = null;
+
+    /**
+     * The product a new line is configured for before it exists; 0 when none is picked.
+     *
+     * @since  3.0.0
+     */
+    public int $newItemId = 0;
+
+    /**
+     * The column definitions of the Documents panel's table; false when the form could not be read.
+     *
+     * @since  3.0.0
+     */
+    public Form|false|null $documentListForm = null;
+
+    /**
+     * The History tab's entries, newest first, at most OrderModel::HISTORY_SHOWN.
+     *
+     * @var object[]
+     *
+     * @since  3.0.0
+     */
+    public array $activityLog = [];
+
+    /**
+     * How many entries the order's history holds, so the tab says when it shows fewer.
+     *
+     * @since  3.0.0
+     */
+    public int $activityTotal = 0;
+
+    /**
+     * The order under the name the admin contract reads a record by (HasAdminEvents).
+     *
+     * @since  3.0.0
+     */
+    public ?object $item = null;
+
+    /**
      * Every layout of this view is a facet of the order EDIT screen (the popup layouts
      * included), so the contract sees one screen identity throughout.
      *
@@ -107,11 +248,11 @@ class HtmlView extends BaseHtmlView
         // pilots inherit it from a base class and may redeclare freely).
         $this->alfaEntity = 'order';
 
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), OrderModel::class);
 
         $this->state = $model->getState();
 
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $input = $app->getInput();
 
         if ($this->_layout == 'edit_shipment' || $this->_layout == 'edit_shipment_return') {
@@ -340,7 +481,7 @@ class HtmlView extends BaseHtmlView
             // and shows nothing of the order but its id, so it asks no document
             // right of its own: the dispatcher already asked Orders: Edit for
             // this layout, and an operator who may only replace must be able
-            // to close that modal (F-20). The issue form below keeps its 403.
+            // to close that modal. The issue form below keeps its 403.
             $orderId = RequestScalar::int($input, 'id_order');
 
             if ($orderId <= 0) {
@@ -465,7 +606,7 @@ class HtmlView extends BaseHtmlView
             // after a reload (every modal return) or a refused save. Any other
             // open (the notification bell, a dashboard card, a bookmark) forgets
             // it, or unsaved values gone stale would refill the form and Save
-            // would write them (F-19).
+            // would write them.
             if (RequestScalar::int($input, 'kept') !== 1) {
                 $app->setUserState('com_alfa.edit.order.data', null);
             }
@@ -482,7 +623,7 @@ class HtmlView extends BaseHtmlView
             }
 
             // A payment or a shipment whose plugin of record cannot be used: said once at the top of the page, and in the
-            // row's Actions cell (UX-33, UX-35); a delete that reads the same order says nothing of it (UX-36).
+            // row's Actions cell; a delete that reads the same order says nothing of it.
             foreach ([['alfa-payments', $this->order->payments ?? []], ['alfa-shipments', $this->order->shipments ?? []]] as [$group, $rows]) {
                 foreach ((array) $rows as $row) {
                     $refusal = \is_object($row) ? ActionRegistry::refusal($row, $group) : '';
@@ -498,7 +639,7 @@ class HtmlView extends BaseHtmlView
             // Read once: the form now holds what the post refilled. The kept=1
             // address requested again (an action popup's return reloads the
             // page as it stands, and so do F5 and Back) must show the order as
-            // stored, not a status or values gone stale since (review O-REV-1).
+            // stored, not a status or values gone stale since.
             $app->setUserState('com_alfa.edit.order.data', null);
 
             // Column definitions for the Documents panel's table, the same way
@@ -519,11 +660,16 @@ class HtmlView extends BaseHtmlView
                 );
             }
 
-            // Load activity log for History tab (unified; includes status changes)
+            // Load activity log for History tab (unified; includes status changes): the newest entries up to the
+            // display limit, and how many the order has, so the tab says when it shows fewer.
             if ($this->order && $this->order->id) {
                 $this->activityLog = $model->getOrderActivityLog((int) $this->order->id);
+                $this->activityTotal = \count($this->activityLog) < OrderModel::HISTORY_SHOWN
+                    ? \count($this->activityLog)
+                    : $model->countOrderActivity((int) $this->order->id);
             } else {
                 $this->activityLog = [];
+                $this->activityTotal = 0;
             }
 
             // Plugin contributions now arrive through the admin contract: the template's
@@ -563,12 +709,12 @@ class HtmlView extends BaseHtmlView
         }
 
         $this->item = $this->order;
-        $this->currencyRefusal = $refusal->getMessage();
+        $this->currencyRefusal = ErrorText::of($refusal);
         $this->statusName = (string) (AlfaHelper::getOrderStatuses()[(int) ($this->order->id_order_status ?? 0)]->name ?? '');
 
         Factory::getApplication()->getInput()->set('hidemainmenu', true);
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_ORDER'), 'generic');
-        ToolbarHelper::cancel('order.cancel', 'JTOOLBAR_CLOSE');
+        CloseButton::add(toolbar: $this->htmlDocument()->getToolbar(), task: 'order.cancel', isNew: false);
 
         $this->setLayout('edit_nocurrency');
 
@@ -608,7 +754,7 @@ class HtmlView extends BaseHtmlView
             ToolbarHelper::save('order.save', 'JTOOLBAR_SAVE');
         }
 
-        ToolbarHelper::cancel('order.cancel', 'JTOOLBAR_CANCEL');
+        CloseButton::add(toolbar: $this->htmlDocument()->getToolbar(), task: 'order.cancel', isNew: $isNew);
     }
 
     /**
@@ -621,7 +767,7 @@ class HtmlView extends BaseHtmlView
 
         $paymentId = RequestScalar::int(Factory::getApplication()->getInput(), 'id');
         $isNew = ($paymentId == 0);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         $title = $isNew
             ? Text::_('COM_ALFA_TITLE_PAYMENT_NEW')
@@ -638,13 +784,11 @@ class HtmlView extends BaseHtmlView
 
         // Delete button (only for existing payments): removing a payment is an order edit
         if (!$isNew && AlfaHelper::can(section: 'orders', action: 'edit', user: $user)) {
-            $toolbar->delete('order.deletePayment')
-                ->text('JTOOLBAR_DELETE')
-                ->message('JGLOBAL_CONFIRM_DELETE');
+            DeleteButton::add(toolbar: $toolbar, task: 'order.deletePayment', asks: 'COM_ALFA_DELETE_ASKS_PAYMENT', ofList: false);
         }
 
         // Cancel button
-        $toolbar->cancel('order.cancelPayment');
+        CloseButton::add(toolbar: $toolbar, task: 'order.cancelPayment', isNew: $isNew);
     }
 
     /**
@@ -657,7 +801,7 @@ class HtmlView extends BaseHtmlView
 
         $shipmentId = RequestScalar::int(Factory::getApplication()->getInput(), 'id');
         $isNew = ($shipmentId == 0);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         $title = $isNew
             ? Text::_('COM_ALFA_TITLE_SHIPMENT_NEW')
@@ -674,13 +818,11 @@ class HtmlView extends BaseHtmlView
 
         // Delete button (only for existing shipments): removing a shipment is an order edit
         if (!$isNew && AlfaHelper::can(section: 'orders', action: 'edit', user: $user)) {
-            $toolbar->delete('order.deleteShipment')
-                ->text('JTOOLBAR_DELETE')
-                ->message('JGLOBAL_CONFIRM_DELETE');
+            DeleteButton::add(toolbar: $toolbar, task: 'order.deleteShipment', asks: 'COM_ALFA_DELETE_ASKS_SHIPMENT', says: 'COM_ALFA_DELETE_SAYS_SHIPMENT', ofList: false);
         }
 
         // Cancel button
-        $toolbar->cancel('order.cancelShipment');
+        CloseButton::add(toolbar: $toolbar, task: 'order.cancelShipment', isNew: $isNew);
     }
 
     /**
@@ -706,7 +848,7 @@ class HtmlView extends BaseHtmlView
     {
         Factory::getApplication()->getInput()->set('hidemainmenu', true);
 
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_REPLACEMENT_MODAL_TITLE'), 'generic');
 
@@ -737,7 +879,7 @@ class HtmlView extends BaseHtmlView
      * Toolbar for the correction modal.
      *
      * The Issue button exists ONLY when the proposal is actually issuable:
-     * section 5 says the operator chooses among strategies that are currently valid,
+     * the operator chooses among strategies that are currently valid,
      * and a button certain to be refused is not an offer: it is a trap that
      * costs the operator a round trip to discover.
      *
@@ -750,7 +892,7 @@ class HtmlView extends BaseHtmlView
     {
         Factory::getApplication()->getInput()->set('hidemainmenu', true);
 
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_CORRECTION_MODAL_TITLE'), 'generic');
 
@@ -774,7 +916,7 @@ class HtmlView extends BaseHtmlView
     {
         Factory::getApplication()->getInput()->set('hidemainmenu', true);
 
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_DOCUMENTS_MODAL_TITLE'), 'generic');
 
@@ -802,7 +944,7 @@ class HtmlView extends BaseHtmlView
 
         $itemId = RequestScalar::int(Factory::getApplication()->getInput(), 'id');
         $isNew = ($itemId == 0);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         $title = $isNew
             ? Text::_('COM_ALFA_TITLE_ORDER_ITEM_NEW')
@@ -819,13 +961,11 @@ class HtmlView extends BaseHtmlView
 
         // Delete button (only for existing items): removing an order line is an order edit
         if (!$isNew && AlfaHelper::can(section: 'orders', action: 'edit', user: $user)) {
-            $toolbar->delete('order.deleteOrderItem')
-                ->text('JTOOLBAR_DELETE')
-                ->message('JGLOBAL_CONFIRM_DELETE');
+            DeleteButton::add(toolbar: $toolbar, task: 'order.deleteOrderItem', asks: 'COM_ALFA_DELETE_ASKS_ORDER_ITEM', says: 'COM_ALFA_DELETE_SAYS_ORDER_ITEM', ofList: false);
         }
 
         // Cancel button
-        $toolbar->cancel('order.cancelOrderItem');
+        CloseButton::add(toolbar: $toolbar, task: 'order.cancelOrderItem', isNew: $isNew);
     }
 
     /**
@@ -845,7 +985,7 @@ class HtmlView extends BaseHtmlView
      */
     private function keptModalDraft(string $modalKey): array
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
 
         if (RequestScalar::int($app->getInput(), 'kept') !== 1) {
             $app->setUserState($modalKey, null);

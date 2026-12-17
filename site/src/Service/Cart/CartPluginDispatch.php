@@ -10,12 +10,17 @@
 namespace Alfa\Component\Alfa\Site\Service\Cart;
 
 use Alfa\Component\Alfa\Administrator\Event\Cart\CartTotalsEvent;
+use Alfa\Component\Alfa\Administrator\Event\ItemFields\CheckoutSurface;
+use Alfa\Component\Alfa\Administrator\Event\ItemFields\Surfaces;
 use Alfa\Component\Alfa\Administrator\Event\Payments\CartViewAssetsEvent as PaymentsCartViewAssetsEvent;
 use Alfa\Component\Alfa\Administrator\Event\Payments\CartViewEvent as PaymentsCartViewEvent;
 use Alfa\Component\Alfa\Administrator\Event\Shipments\CalculateShippingCostEvent;
 use Alfa\Component\Alfa\Administrator\Event\Shipments\CartViewAssetsEvent as ShipmentsCartViewAssetsEvent;
 use Alfa\Component\Alfa\Administrator\Event\Shipments\CartViewEvent as ShipmentsCartViewEvent;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Model\ShipmentModel;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
@@ -27,14 +32,18 @@ use Alfa\Component\Alfa\Administrator\Service\Cart\Plugin\MethodViewRequest;
 use Alfa\Component\Alfa\Administrator\Service\Cart\Plugin\ShippingCostRequest;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactMoney;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
-use Alfa\Component\Alfa\Site\Service\Pricing\PriceComputationEngine;
+use Alfa\Component\Alfa\Site\Service\Shipping\CarrierAnswers;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShipmentPricingContext;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingCharge;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingPriceEntryModeResolver;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxMode;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxModeResolver;
 use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxResolver;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxSplit;
 use Closure;
 use InvalidArgumentException;
-use Joomla\CMS\Application\CMSApplication;
+use Joomla\CMS\Application\CMSApplicationInterface;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Document\HtmlDocument;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\User\User;
@@ -65,16 +74,18 @@ final class CartPluginDispatch
     private ?int $boundPlaceId = null;
 
     /**
-     * @param CMSApplication $app The application the plugins are booted from.
+     * @param CMSApplicationInterface $app The application the plugins are booted from.
      * @param ShippingPriceEntryModeResolver $entryModes What an entered shipping price means.
      * @param ShippingTaxResolver $shippingTaxes Which tax a shipping charge carries.
+     * @param ShippingTaxModeResolver $taxModes How a method decides its shipping tax.
      *
      * @since  2.0.0
      */
     public function __construct(
-        private readonly CMSApplication $app,
+        private readonly CMSApplicationInterface $app,
         private readonly ShippingPriceEntryModeResolver $entryModes = new ShippingPriceEntryModeResolver(),
         private readonly ShippingTaxResolver $shippingTaxes = new ShippingTaxResolver(),
+        private readonly ShippingTaxModeResolver $taxModes = new ShippingTaxModeResolver(),
     ) {
     }
 
@@ -84,11 +95,15 @@ final class CartPluginDispatch
      * The inputs that cost something (the delivery places and the merchandise
      * total) are asked for only once a carrier is actually chosen.
      *
+     * ASKED FOR THE CHOSEN CARRIER AND FOR EACH ONE THE CHECKOUT WOULD LIST:
+     * the carrier reads which through its method's isSelected(), true
+     * only for the one the cart has chosen (or placement assumes).
+     *
      * THE CHARGE IS NORMALISED HERE, ONCE. What the carrier answered becomes
      * the canonical net, tax and gross before anything else reads it: a price
-     * is read through the method's entry mode and taxed with the method's
-     * shipping tax for the destination; amounts the carrier stated itself are
-     * taken as they are.
+     * is read through the method's entry mode and taxed under the method's
+     * Shipping tax (its own rules for the destination, or the goods the cart
+     * ships); amounts the carrier stated itself are taken as they are.
      *
      * @param int $shipmentId The carrier to price against; 0 for none.
      * @param HydratedCart $cart The cart.
@@ -96,6 +111,8 @@ final class CartPluginDispatch
      * @param Closure $destination (object $method): int[] - where that method's
      *                             shipment is going, nearest first: the chain the
      *                             offer filter and the carrier use.
+     * @param bool $chosen Whether the cart has this carrier chosen (or placement
+     *                     assumes it); false for one asked only to be listed.
      *
      * @return ShippingQuote The carrier's answer: a charge, or a refusal.
      *
@@ -106,6 +123,7 @@ final class CartPluginDispatch
         HydratedCart $cart,
         Closure $merchandiseTotal,
         Closure $destination,
+        bool $chosen,
     ): ShippingQuote {
         $currentMethod = $this->shipmentRecord($shipmentId);
         $currentType = $currentMethod?->type;
@@ -118,58 +136,32 @@ final class CartPluginDispatch
             return ShippingQuote::free();
         }
 
-        $eventName = 'onCalculateShippingCost';
-        // NO SEEDED COST. A zero here is indistinguishable from a carrier
-        // quoting free, and seeding one is what made an unanswered hook look
-        // like an answer. The event starts with nothing and the carrier has to
-        // put something in it.
-        $event = new CalculateShippingCostEvent($eventName, [
-            'subject' => $this->shippingCostRequest($currentMethod, $cart, $merchandiseTotal()),
-        ]);
+        // ONE ANSWER PER CART STATE PER REQUEST. The carrier is asked only for a state this request has not asked it
+        // about: a cart module and the page, the offer list and the totals, placement's test and its pricing all
+        // read the one answer (CarrierAnswers). The entry mode and the tax are applied below on every reading.
+        $subtotal = $merchandiseTotal();
+        [$delivery, $invoice] = $this->pending($cart);
+        $key = CarrierAnswers::keyOf(
+            method:   $currentMethod,
+            chosen:   $chosen,
+            cart:     $cart->withLines($cart->payableLines()),
+            subtotal: (string) $subtotal,
+            delivery: $delivery,
+            invoice:  $invoice,
+        );
+        $answer = CarrierAnswers::recall($key) ?? $this->askCarrier(
+            type:    (string) $currentType,
+            request: $this->shippingCostRequest($currentMethod, $cart, $subtotal, $chosen),
+            key:     $key,
+        );
+        $event = $answer['event'];
 
-        // WAS THE CARRIER ACTUALLY ASKED? Silence only means something if a
-        // question was put. A plugin that is switched off, or that does not
-        // implement the hook, has not been asked and cannot be said to have
-        // stayed silent, and the shop already knows exactly what is wrong with
-        // it, which is a better diagnosis than "no answer" and is made by
-        // OrderPlacement's own withdrawn-plugin guard and by the offer filter
-        // that drops the method on the next request. Overwriting that with a
-        // generic refusal here would replace a precise cause with a vague one.
-        $asked = false;
-
-        // The cart's chosen carrier, through the plugin helper (2.2.0, mode B): disabled, missing or unloadable, not
-        // asked; one that declares no quote handler, not asked either.
-        $plugins = AlfaPluginHelper::get();
-
-        try {
-            $carrier = $plugins->bootSingle(PluginId::from('alfa-shipments', (string) $currentType));
-        } catch (PluginUnavailable|InvalidArgumentException) {
-            $carrier = null;
+        // A carrier that throws is a carrier that cannot price: withdrawn, as askCarrier() logged once.
+        if ($answer['failed']) {
+            return ShippingQuote::unavailable('COM_ALFA_SHIPMENT_QUOTE_FAILED');
         }
 
-        if ($carrier !== null && $plugins->declares($carrier, $eventName)) {
-            try {
-                $plugins->dispatchTo($carrier, $event);
-                $asked = true;
-            } catch (Throwable $e) {
-                // A carrier that throws is a carrier that cannot price
-                //
-                // This runs while a SHOPPER is looking at their cart, so a
-                // stored value the carrier cannot read (a postcode column
-                // holding something that is not a postcode, a payload
-                // written by hand) has to come out as "this method is not
-                // available", the same as any other refusal. Uncaught, it
-                // was a white page over a cart with goods in it.
-                //
-                // NOT the presentation policy, deliberately. That one logs
-                // and carries on, which is right for an optional badge
-                // beside a method and wrong for the price of carrying the
-                // goods: this WITHDRAWS the method instead.
-                $this->quoteFailed($currentType, $e);
-
-                return ShippingQuote::unavailable('COM_ALFA_SHIPMENT_QUOTE_FAILED');
-            }
-        }
+        $asked = $answer['asked'];
 
         // A refusal outranks anything the plugin may also have set: a carrier
         // that says it cannot carry the cart has not quoted a price, and
@@ -196,7 +188,7 @@ final class CartPluginDispatch
         try {
             $charge = $this->chargeFor(
                 event: $event,
-                method: Method::of($currentMethod, selected: true),
+                method: Method::of($currentMethod, selected: $chosen),
                 cart: $cart,
                 destination: $destination,
             );
@@ -210,15 +202,70 @@ final class CartPluginDispatch
     }
 
     /**
+     * Put the question to the carrier and keep its answer for the request.
+     *
+     * WAS THE CARRIER ACTUALLY ASKED? Silence only means something if a question was put. A plugin that is switched
+     * off, or that does not implement the hook, has not been asked and cannot be said to have stayed silent, and the
+     * shop already knows exactly what is wrong with it, which is a better diagnosis than "no answer" and is made by
+     * OrderPlacement's own withdrawn-plugin guard and by the offer filter that drops the method on the next request.
+     *
+     * A CARRIER THAT THROWS CANNOT PRICE. This runs while a shopper is looking at their cart, so a stored value the
+     * carrier cannot read (a postcode column holding something that is not a postcode, a payload written by hand) has
+     * to come out as "this method is not available", the same as any other refusal, never a white page over a cart
+     * with goods in it. Unlike an optional badge beside a method, which is logged and carried on without, this
+     * withdraws the method; the failure is logged once and remembered for the state.
+     *
+     * @param string $type The carrier's plugin element.
+     * @param ShippingCostRequest $request The question.
+     * @param string $key The question's key ({@see CarrierAnswers::keyOf()}).
+     *
+     * @return array{event: CalculateShippingCostEvent, asked: bool, failed: bool}
+     *
+     * @since  3.0.0
+     */
+    private function askCarrier(string $type, ShippingCostRequest $request, string $key): array
+    {
+        $eventName = 'onCalculateShippingCost';
+        // NO SEEDED COST. A zero here is indistinguishable from a carrier quoting free, and seeding one is what made an
+        // unanswered hook look like an answer. The event starts with nothing and the carrier has to put something in it.
+        $event = new CalculateShippingCostEvent($eventName, ['subject' => $request]);
+        $plugins = AlfaPluginHelper::get();
+
+        // The cart's chosen carrier, through the plugin helper (targeted): disabled, missing or unloadable, not
+        // asked; one that declares no quote handler, not asked either.
+        try {
+            $carrier = $plugins->bootSingle(PluginId::from('alfa-shipments', $type));
+        } catch (PluginUnavailable|InvalidArgumentException) {
+            $carrier = null;
+        }
+
+        if ($carrier === null || !$plugins->declares($carrier, $eventName)) {
+            return CarrierAnswers::remember(key: $key, event: $event, asked: false, failed: false);
+        }
+
+        try {
+            $plugins->dispatchTo($carrier, $event);
+        } catch (Throwable $e) {
+            $this->quoteFailed($type, $e);
+
+            return CarrierAnswers::remember(key: $key, event: $event, asked: true, failed: true);
+        }
+
+        return CarrierAnswers::remember(key: $key, event: $event, asked: true, failed: false);
+    }
+
+    /**
      * The carrier's answer in canonical form.
      *
      * STATED AMOUNTS ARE AUTHORITATIVE. A carrier that split the tax itself has
      * answered the tax question: its figures are read exactly in the cart's
-     * currency and bypass the entry mode and the tax rules. Otherwise the price
-     * it quoted is the price as configured, read through the entry mode the
-     * resolver names and taxed with the chain the method's taxes give for this
-     * destination. Both questions are asked of their resolvers, never of the
-     * component configuration.
+     * currency and bypass the entry mode, the Shipping tax and the tax rules.
+     * Otherwise the price it quoted is the price as configured, read through
+     * the entry mode the resolver names and taxed by the one calculation
+     * (ShippingTaxSplit) under the method's Shipping tax: Fixed with the chain
+     * the method's taxes give for this destination, Proportional and Highest by
+     * the goods the cart ships. Every question is asked of its resolver, never
+     * of the component configuration.
      *
      * @param CalculateShippingCostEvent $event The answered event.
      * @param Method $method The method being priced.
@@ -247,30 +294,71 @@ final class CartPluginDispatch
             audience: $cart->subject()->priceContext(),
             currency: $currency,
         );
-        $chain = $this->shippingTaxes->resolve(context: $context);
+        $mode = $this->taxModes->resolve(context: $context);
 
-        return ShippingCharge::fromEntered(
+        return ShippingTaxSplit::charge(
             entered: Money::of($event->getShippingCost(), $currency),
-            mode: $this->entryModes->resolve(context: $context),
-            chain: $chain,
-            rate: PriceComputationEngine::chainRate(appliedTaxes: $chain),
+            entry:   $this->entryModes->resolve(context: $context),
+            mode:    $mode,
+            chain:   $mode === ShippingTaxMode::Fixed ? $this->shippingTaxes->resolve(context: $context) : [],
+            goods:   $mode->followsItems() ? self::shippedGoods(cart: $cart) : [],
         );
+    }
+
+    /**
+     * The goods a cart's shipping charge follows under Proportional and Highest:
+     * each payable line that is shipped (a virtual product is not), with the rate
+     * its tax charged (the effective rate the order line freezes), the name of
+     * its first tax rule (the name the order line freezes) and its net after its
+     * own discounts (catalogue discounts, a manual discount, a custom price). A
+     * coupon or cart rule on the whole order is not counted: the shipping is
+     * priced before the rules are, and the rules read its price.
+     *
+     * @param HydratedCart $cart The cart.
+     *
+     * @return array<int, array{rate: float, name: string, net: Money}>
+     *
+     * @since  3.0.0
+     */
+    private static function shippedGoods(HydratedCart $cart): array
+    {
+        $goods = [];
+
+        foreach ($cart->payableLines() as $line) {
+            $price = $line->data->price ?? null;
+
+            // Read as CartLine::isVirtual() reads it: the product's explicit flag.
+            if (!empty($line->is_virtual) || !empty($line->data->is_virtual) || !\is_object($price)) {
+                continue;
+            }
+
+            $taxes = $price->getTaxes();
+            $applied = $taxes->getApplied();
+
+            $goods[] = [
+                'rate' => $taxes->getEffectiveRate(),
+                'name' => $applied !== [] ? (string) ($applied[0]->name ?? '') : '',
+                'net' => $price->getSubtotal(),
+            ];
+        }
+
+        return $goods;
     }
 
     /**
      * The charges the commercial plugins add, as they were contributed:
      * [contributor (group.element), CartContribution] pairs, in delivery order.
-     * One event for the whole sequence (2.2.0), each `alfa` plugin
+     * One event for the whole sequence, each `alfa` plugin
      * the customer's view levels admit called once, in their order, through its
-     * own targeted declaration; a plugin that throws is logged and the next one
+     * own onCartTotals() method; a plugin that throws is logged and the next one
      * runs. Folding the charges into money is the computation's business, and
      * the pricing engine's.
      *
      * A PLUGIN THE CUSTOMER'S LEVELS ADMIT BUT JOOMLA DOES NOT LOAD FOR THE
      * REQUEST'S USER (staff lacking one of the customer's levels) adds its charges
      * when the cart is operated for the customer by staff allowed to place orders
-     * for customers: it is booted for the customer with its own configuration
-     * (2.2.1). Anywhere else it cannot: it is named in notLoaded, so the cart
+     * for customers: it is booted for the customer with its own configuration.
+     * Anywhere else it cannot: it is named in notLoaded, so the cart
      * carries the refusal beside its totals and the placement refuses, rather
      * than total the cart without it.
      *
@@ -298,7 +386,10 @@ final class CartPluginDispatch
     }
 
     /**
-     * What each offered method asked to show beside it, keyed by method id.
+     * What each offered method drew under itself, keyed by method id: the panel its
+     * plugin set through paymentMethods() or shipmentMethods(), its owner the
+     * method's own plugin unless the plugin named another. A method whose plugin
+     * drew nothing has no entry.
      *
      * THE CART IS PASSED IN, NOT FETCHED. Every method is drawn against the cart
      * the caller has already settled and is about to snapshot (never against a
@@ -326,6 +417,7 @@ final class CartPluginDispatch
     ): array {
         $isPayment = $kind === 'payment';
         $group = $isPayment ? 'alfa-payments' : 'alfa-shipments';
+        $slot = $isPayment ? CheckoutSurface::PaymentMethods->value : CheckoutSurface::ShipmentMethods->value;
         $plugins = AlfaPluginHelper::get();
         $views = [];
 
@@ -333,7 +425,7 @@ final class CartPluginDispatch
             $type = (string) ($method->type ?? '');
             $methodId = (int) ($method->id ?? 0);
 
-            // Each offered method's plugin, through the plugin helper (2.2.0, mode B): its ambient subscriptions
+            // Each offered method's plugin, through the plugin helper (targeted): its ambient subscriptions
             // engaged once through Joomla's own import (in place of a second registration by hand), the view
             // delivered to its declared handler; a plugin unavailable, or with no view, draws nothing.
             try {
@@ -345,7 +437,8 @@ final class CartPluginDispatch
 
             $plugins->importSingle($id);
 
-            if (!$plugins->declares($plugin, 'onCartView')) {
+            // Asked only of a plugin whose own class implements the event (AlfaPluginHelper::draws()).
+            if (!$plugins->draws($plugin, 'onCartView')) {
                 continue;
             }
 
@@ -367,21 +460,17 @@ final class CartPluginDispatch
             try {
                 $plugins->dispatchTo($plugin, $event);
 
-                $pluginName = (string) $event->getLayoutPluginName();
-                $pluginType = (string) $event->getLayoutPluginType();
+                $panel = Surfaces::collect($event, $group, $type)[$slot] ?? null;
 
-                if ($selected) {
-                    $pluginName = $pluginName !== '' ? $pluginName : $type;
-                    $pluginType = $pluginType !== '' ? $pluginType : $group;
+                if ($panel !== null) {
+                    $views[$methodId] = new MethodViewContribution(
+                        methodId: $methodId,
+                        layout: (string) $panel['layout'],
+                        layoutData: (array) $panel['layoutData'],
+                        pluginType: (string) $panel['layoutPluginType'],
+                        pluginName: (string) $panel['layoutPluginName'],
+                    );
                 }
-
-                $views[$methodId] = new MethodViewContribution(
-                    methodId: $methodId,
-                    layout: (string) $event->getLayout(),
-                    layoutData: (array) $event->getLayoutData(),
-                    pluginType: $pluginType,
-                    pluginName: $pluginName,
-                );
             } catch (Throwable $e) {
                 $this->pluginFailed(
                     $kind . ' view failed (onCartView, ' . $group . '/' . $type . ', method #' . $methodId . ')',
@@ -443,7 +532,7 @@ final class CartPluginDispatch
                 continue;
             }
 
-            if (!$plugins->declares($plugin, 'onCartViewAssets')) {
+            if (!$plugins->draws($plugin, 'onCartViewAssets')) {
                 continue;
             }
 
@@ -493,7 +582,7 @@ final class CartPluginDispatch
 
         Log::add(
             'Shipping quote failed (' . $type . '), method withdrawn: '
-            . $e::class . ' - ' . $e->getMessage(),
+            . $e::class . ' - ' . ErrorText::of($e),
             Log::WARNING,
             'com_alfa.cart',
         );
@@ -531,7 +620,7 @@ final class CartPluginDispatch
         }
 
         Log::add(
-            $what . ': ' . $e::class . ' - ' . $e->getMessage(),
+            $what . ': ' . $e::class . ' - ' . ErrorText::of($e),
             Log::WARNING,
             'com_alfa.cart',
         );
@@ -548,8 +637,7 @@ final class CartPluginDispatch
             return null;
         }
 
-        $shipmentModel = $this->app->bootComponent('com_alfa')
-            ->getMVCFactory()->createModel('Shipment', 'Administrator', ['ignore_request' => true]);
+        $shipmentModel = Models::create(ShipmentModel::class, ['ignore_request' => true]);
 
         // getItem() answers FALSE for a row that is not there, and the caller
         // reads this as "no carrier". Returning it unconverted made the
@@ -561,16 +649,6 @@ final class CartPluginDispatch
     }
 
     /**
-     * What a carrier is asked to quote against.
-     *
-     * THE DESTINATION IS THE REQUEST'S, NOT THE ROW'S. Where the order is going
-     * is settled by the checkout before this is built and handed in, because
-     * the cart row records where a previous submission was going and quoting
-     * against that charged the wrong zone.
-     *
-     * @since  2.0.0
-     */
-    /**
      * The cart as a plugin reads it, carrying what the checkout currently holds.
      *
      * THE PENDING VALUES ARE READ ONCE, HERE. A plugin asking for the postcode
@@ -580,7 +658,7 @@ final class CartPluginDispatch
      * is being evaluated, and a facade that read the session on its own could
      * hand one plugin a different cart than the plugin beside it.
      *
-     * An operator placement reads none (2.2.1): the session's checkout values
+     * An operator placement reads none: the session's checkout values
      * are the storefront's, and with Joomla's Shared Sessions on they are the
      * staff member's own, never the customer's whose order the builder makes.
      *
@@ -592,15 +670,33 @@ final class CartPluginDispatch
      */
     private function reader(HydratedCart $cart, ?Money $subtotal = null, ?Money $payable = null): Cart
     {
-        $form = $cart->subject()->isOperatorPlacement() ? [] : (array) $this->app->getUserState('com_alfa.cart.form_data', []);
+        [$delivery, $invoice] = $this->pending($cart);
 
-        return Cart::of(
-            $cart,
+        return Cart::of($cart, $delivery, $invoice, $subtotal, $payable);
+    }
+
+    /**
+     * The delivery and invoice values the checkout submitted, the delivery ones with this request's destination: what
+     * the reader is built with ({@see self::reader()}), and part of the state a carrier's answer is kept for.
+     *
+     * @param HydratedCart $cart The settled cart.
+     *
+     * @return array{0: array, 1: array} The delivery values and the invoice values, by column name.
+     *
+     * @since  3.0.0
+     */
+    private function pending(HydratedCart $cart): array
+    {
+        // The checkout form a shopper is filling in lives in the session of a web request; staff placing an order and a
+        // run outside a web request have none.
+        $form = $cart->subject()->isOperatorPlacement() || !$this->app instanceof CMSWebApplicationInterface
+            ? []
+            : (array) $this->app->getUserState('com_alfa.cart.form_data', []);
+
+        return [
             $this->withBoundDestination((array) ($form[FieldsHelper::FIELDS_KEY] ?? [])),
             (array) ($form[FieldsHelper::BILLING_FIELDS_KEY] ?? []),
-            $subtotal,
-            $payable,
-        );
+        ];
     }
 
     /**
@@ -684,10 +780,21 @@ final class CartPluginDispatch
         return $this->reader($cart)->delivery();
     }
 
+    /**
+     * What a carrier is asked to quote against.
+     *
+     * THE DESTINATION IS THE REQUEST'S, NOT THE ROW'S. Where the order is going
+     * is settled by the checkout before this is built and handed in, because
+     * the cart row records where a previous submission was going and quoting
+     * against that charged the wrong zone.
+     *
+     * @since  2.0.0
+     */
     private function shippingCostRequest(
         object $method,
         HydratedCart $cart,
         float $merchandiseTotal,
+        bool $chosen,
     ): ShippingCostRequest {
         // THE CARRIER IS ASKED ABOUT WHAT IS BOUGHT. A line flagged
         // unavailable stays in the cart and on the page, but nobody pays for it
@@ -696,10 +803,10 @@ final class CartPluginDispatch
         $payable = $cart->withLines($cart->payableLines());
 
         return new ShippingCostRequest(
-            // Selected, because the carrier being quoted is by definition the
-            // one this cart will ship with: chosen by the shopper, or assumed
-            // while placement tests the method it was submitted with.
-            method: Method::of($method, selected: true),
+            // Selected only for the carrier this cart ships with: chosen by the
+            // shopper, or assumed while placement tests the method it was
+            // submitted with. One asked only to be listed is told it is not.
+            method: Method::of($method, selected: $chosen),
             cart: $this->reader($payable, Money::of($merchandiseTotal, $cart->currency())),
         );
     }

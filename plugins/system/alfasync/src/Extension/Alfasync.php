@@ -26,16 +26,10 @@
  *   2. Write the handler (extract args, call SyncHelper).
  *   3. Add any DB logic to SyncHelper if it doesn't exist yet.
  *
- * Custom events from com_alfa
- * Dispatch from your component model:
- *
- *   $event = new \Joomla\Event\Event('onAlfaProductAfterSave', [
- *       'data'  => $productData,
- *       'isNew' => $isNew,
- *   ]);
- *   Factory::getApplication()->getDispatcher()->dispatch('onAlfaProductAfterSave', $event);
- *
- * Then add the handler here and the INSERT/UPDATE logic in SyncHelper.
+ * Events of com_alfa
+ * Alfa Commerce announces its own saves, after the save has committed: onItemAfterSave for an item, and
+ * onAlfaAdminAfterSave for the records of its screens. Subscribe to the one you need in
+ * getSubscribedEvents(), then add the handler here and the INSERT/UPDATE logic in SyncHelper.
  */
 
 namespace Alfa\Plugin\System\Alfasync\Extension;
@@ -43,31 +37,58 @@ namespace Alfa\Plugin\System\Alfasync\Extension;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Card\CardRegistry;
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Helper\SyncHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
+use Alfa\Component\Alfa\Administrator\Plugin\PluginFollower;
 use Alfa\Component\Alfa\Administrator\Plugin\ShipmentsPlugin;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartOwner;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\EditorLinks;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\OpeningCombination;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RuleScopeGuard;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ScopeDeleteRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\VisibilityNotifier;
 use Alfa\Component\Alfa\Administrator\Service\ClearData\ClearDataExtensions;
-use Alfa\Component\Alfa\Administrator\Service\Document\PdfRenderer;
+use Alfa\Component\Alfa\Administrator\Service\Customer\AccountDeletion;
+use Alfa\Component\Alfa\Administrator\Service\Log\ErrorRecorder;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\FactoryReset;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\MaintenanceState;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceImport;
+use Alfa\Component\Alfa\Administrator\Service\Place\PlaceOrder;
 use Alfa\Component\Alfa\Administrator\Service\PriceIndexSyncService;
+use Alfa\Component\Alfa\Administrator\Service\Search\WordIndex;
 use Alfa\Component\Alfa\Administrator\Service\Setup\AlfaInstallerGate;
+use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ContentLanguageAddedNotice;
 use Alfa\Component\Alfa\Administrator\Service\Setup\ExtensionCompatibility;
 use Alfa\Component\Alfa\Administrator\Service\Setup\LanguagePacks;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
 use Alfa\Component\Alfa\Administrator\Service\Task\RunnerTrigger;
 use Alfa\Component\Alfa\Site\Service\Cart\RecognizeKey;
+use Alfa\Component\Alfa\Site\Service\Content\TextVariables;
 use Exception;
+use Joomla\Application\WebApplicationInterface;
+use Joomla\CMS\Application\CMSApplicationInterface;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
+use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Document\HtmlDocument;
+use Joomla\CMS\Event\Content\ContentPrepareEvent;
+use Joomla\CMS\Event\Editor\EditorButtonsSetupEvent;
+use Joomla\CMS\Event\ErrorEvent;
 use Joomla\CMS\Event\Menu\PreprocessMenuItemsEvent;
 use Joomla\CMS\Event\Module\AfterModuleListEvent;
 use Joomla\CMS\Event\PageCache\IsExcludedEvent;
 use Joomla\CMS\Event\PageCache\SetCachingEvent;
+use Joomla\CMS\Event\Result\ResultAwareInterface;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Installer\Installer;
 use Joomla\CMS\Language\Text;
@@ -77,8 +98,10 @@ use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\Uri\Uri;
-use Joomla\Database\ParameterType;
+use Joomla\CMS\User\User;
+use Joomla\Database\DatabaseInterface;
 use Joomla\Event\Event;
+use Joomla\Event\Priority;
 use Joomla\Event\SubscriberInterface;
 use Joomla\Registry\Registry;
 use RuntimeException;
@@ -91,6 +114,23 @@ use Throwable;
  */
 class Alfasync extends CMSPlugin implements SubscriberInterface
 {
+    /**
+     * The Options that decide what the shop's search covers (SearchScope): a save that changes one of them asks the
+     * shop's search index for a new build.
+     *
+     * @var string[]
+     *
+     * @since  3.0.0
+     */
+    private const SEARCH_SETTINGS = [
+        'search_index_aliases',
+        'search_index_manufacturers',
+        'search_index_categories',
+        'search_index_short_desc',
+        'search_index_full_desc',
+        'search_index_meta_text',
+    ];
+
     /** @var bool */
     protected $autoloadLanguage = true;
 
@@ -112,10 +152,21 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
      */
     private array $uninstallingAlfa = [];
 
+    /**
+     * Alfa's Options as they were when a save of them began ({@see self::onExtensionBeforeSave()}), so the save can ask
+     * the one rule for the stored guest pages, and the stock settings' follow-up, with what it changed. Request memory
+     * only; null when no such save began.
+     *
+     * @var array<string, mixed>|null
+     *
+     * @since  3.0.0
+     */
+    private ?array $alfaOptionsBeforeSave = null;
+
     // Event subscriptions: the only place to touch when adding a sync target
 
     /**
-     * @return array<string, string>
+     * @return array<string, string|array{0: string, 1: int}>
      * @since  1.0.0
      */
     public static function getSubscribedEvents(): array
@@ -125,11 +176,24 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
             // tours, before anything on an administrator request reads them.
             'onAfterInitialise' => 'onAfterInitialise',
 
+            // The codes of a product's own texts and of the sections of its page ({afield 3}, {apayment} ...), drawn
+            // by Alfa Commerce's layouts.
+            'onContentPrepare' => 'onContentPrepare',
+
+            // The shop's products, categories and manufacturers as tabs of the editor's Link window, after Joomla's own
+            // (articles, contacts, menu items), whose buttons' plugins answer at the normal priority.
+            'onEditorButtonsSetup' => ['onEditorButtonsSetup', Priority::LOW],
+
+            // A server error of the request: recorded in Alfa Commerce's error log before any other listener changes
+            // it, and the page shows its reference only.
+            'onError' => ['onError', Priority::HIGH],
+
             // User events: always active
             'onUserBeforeSave' => 'onUserBeforeSave',
             'onUserAfterSave' => 'onUserAfterSave',
             'onAfterRoute' => 'onAfterRoute',
             'onUserAfterSaveGroup' => 'onUserAfterSaveGroup',
+            'onUserBeforeDeleteGroup' => 'onUserBeforeDeleteGroup',
             'onUserAfterDeleteGroup' => 'onUserAfterDeleteGroup',
             'onUserAfterDelete' => 'onUserAfterDelete',
 
@@ -158,8 +222,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
             // Storefront menu items removed -> the setup checklist must un-tick.
             'onContentAfterDelete' => 'onContentAfterDelete',
 
-            // Alfa plugins, Joomla's page cache or this plugin saved / com_alfa Options saved -> setup verdict stale; an
-            // Alfa plugin's cached cards too (2.2.1).
+            // Alfa plugins saved / com_alfa Options saved -> setup verdict stale; an Alfa plugin's cached cards too.
             'onExtensionAfterSave' => 'onExtensionAfterSave',
 
             // A content language published from the Content Languages list -> its language tables. The same plugins
@@ -175,26 +238,22 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
             // Maintenance (Clear everything): the Options of Alfa are not saved until it has finished.
             'onExtensionBeforeSave' => 'onExtensionBeforeSave',
 
-            // An Alfa extension uninstalled through Joomla: warned that its data stays (never refused). The PDF
-            // library uninstalled: the setup verdict is stale. An Alfa extension uninstalled: the cached dashboard
-            // cards and setup verdict are dropped once it is gone, and a standing compatibility notice is brought up
-            // to date (2.2.1).
+            // An Alfa extension uninstalled through Joomla: warned that its data stays (never refused); the cached
+            // dashboard cards and setup verdict are dropped once it is gone, and the compatibility notice follows.
             'onExtensionBeforeUninstall' => 'onExtensionBeforeUninstall',
             'onExtensionAfterUninstall' => 'onExtensionAfterUninstall',
 
-            // An Alfa language pack installed or updated: core's language sync, Joomla's own language checked. The
-            // PDF library installed or updated: the setup verdict is stale. An Alfa extension installed or updated:
-            // the cached dashboard cards and setup verdict are dropped, and a standing compatibility notice is brought
-            // up to date (2.2.1).
+            // An Alfa language pack installed or updated: core's language sync, Joomla's own language checked. An Alfa
+            // extension installed or updated: the cached dashboard cards and setup verdict are dropped, and the
+            // compatibility notice follows.
             'onExtensionAfterInstall' => 'onExtensionAfterInstall',
             'onExtensionAfterUpdate' => 'onExtensionAfterInstall',
 
-            // Extensions enabled or disabled from Extensions: Manage (2.2.1): an Alfa extension among them drops the
+            // Extensions enabled or disabled from Extensions: Manage: an Alfa extension among them drops the
             // cached dashboard cards and setup verdict, as the Plugins list's switch does.
             'onExtensionChangeState' => 'onExtensionChangeState',
 
             // Custom Alfa events: uncomment + dispatch from component/plugin
-            // 'onAlfaProductAfterSave'  => 'onAlfaProductAfterSave',
             // 'onAlfaOrderAfterSave'    => 'onAlfaOrderAfterSave',
             // 'onAlfaCategoryAfterSave' => 'onAlfaCategoryAfterSave',
         ];
@@ -226,7 +285,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
         try {
             $this->groupSetBeforeSave[$userId] = (new PriceIndexSyncService())->accountGroupSet(userId: $userId);
         } catch (Throwable $e) {
-            $this->logError(caller: 'onUserBeforeSave', message: $e->getMessage(), context: ['user_id' => $userId]);
+            $this->logError(caller: 'onUserBeforeSave', message: ErrorText::of($e), context: ['user_id' => $userId]);
         }
     }
 
@@ -256,12 +315,12 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
             $inserted = SyncHelper::insertAlfaUser($this->getDatabase(), $userId);
             $this->logDebug('onUserAfterSave', ($inserted ? 'Inserted' : 'Already exists') . ': user #' . $userId);
         } catch (Exception $e) {
-            $this->logError('onUserAfterSave', $e->getMessage(), ['user_id' => $userId]);
+            $this->logError('onUserAfterSave', ErrorText::of($e), ['user_id' => $userId]);
         }
 
         // The customer details a registration carries are not stored here: the request's raw values never reach a
         // record. Alfa's registration stores them itself, as its form validated, filtered and pruned them
-        // (RegistrationModel::register()), and no other user save writes customer details (2.2.1).
+        // (RegistrationModel::register()), and no other user save writes customer details.
         $this->followAccount(caller: 'onUserAfterSave', userId: $userId);
     }
 
@@ -278,7 +337,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
      * business in com_alfa. The script itself does nothing until a com_alfa tour is
      * actually running.
      *
-     * The same event carries the background work's kicks (2.2.0, design 2.7): on a
+     * The same event carries the background work's kicks: on a
      * storefront page, kickFromStorefront(); on any administrator page, Alfa
      * Commerce's own included, for a user who manages it, kickFromAdministrator()
      * (9.44: an open staff page keeps the work going). Each costs one read when
@@ -292,12 +351,18 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
         try {
             $app = Factory::getApplication();
 
-            if ($app->getInput()->getCmd('format', 'html') !== 'html' || !$app->getDocument() instanceof HtmlDocument) {
+            if (!$app instanceof CMSWebApplicationInterface || $app->getInput()->getCmd('format', 'html') !== 'html') {
+                return;
+            }
+
+            $document = $app->getDocument();
+
+            if (!$document instanceof HtmlDocument) {
                 return;
             }
 
             if ($app->isClient('site')) {
-                $this->kickFromStorefront($app->getDocument());
+                $this->kickFromStorefront($document);
 
                 return;
             }
@@ -312,10 +377,10 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
                 return;
             }
 
-            $this->kickFromAdministrator($app->getDocument());
+            $this->kickFromAdministrator($document);
 
             if ($app->getInput()->getCmd('option', '') !== 'com_alfa' && PluginHelper::isEnabled('system', 'guidedtours')) {
-                TourHelper::attachGrammar($app->getDocument());
+                TourHelper::attachGrammar($document);
             }
         } catch (Throwable) {
             // Tour polish and the kicks never cost a page.
@@ -323,7 +388,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
     }
 
     /**
-     * The storefront kick (design 2.7): one due read; when work is due, the page that takes the page gate (30 s)
+     * The storefront kick: one due read; when work is due, the page that takes the page gate (30 s)
      * carries the registered kick script, which POSTs once after the page has loaded to the guest endpoint. Nothing
      * about the queue is in the page. Alfa Commerce's own pages kick through the bell instead. During maintenance it
      * reads nothing and kicks nothing ({@see self::paused()}).
@@ -345,13 +410,15 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
     }
 
     /**
-     * The staff kick (design 2.7, amended by 9.44, s120): on an administrator page of a user who manages Alfa Commerce,
+     * The staff kick: on an administrator page of a user who manages Alfa Commerce,
      * one read of the remaining work (Runner::remains(): what is due, and a job another worker holds now); when work
      * remains, the registered script POSTs to the staff tick after the page has loaded, the session token in the body
      * (the address carries no token), and again after Runner::STAFF_REPEAT_MS for as long as the tick's answer says
-     * work remains and the page is shown, at most Runner::STAFF_REPEAT_CAP_SECONDS. An open staff page so keeps the
-     * work going: a job started from Tools runs to its end with no click. During maintenance it reads nothing and
-     * kicks nothing.
+     * work remains and the page is shown, at most Runner::STAFF_REPEAT_CAP_SECONDS. When nothing is due but a job
+     * starts within that stretch (Runner::startsIn()), the first tick waits for its start, and a tick that leaves
+     * nothing due says when the next waiting job starts, so the page asks again then (Runner::kickDelayMs()). An open
+     * staff page so keeps the work going: a job started from Tools runs to its end with no click. During maintenance it
+     * reads nothing and kicks nothing.
      *
      * @param HtmlDocument $document The page.
      *
@@ -359,14 +426,26 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
      */
     private function kickFromAdministrator(HtmlDocument $document): void
     {
-        if ($this->paused() || !Runner::remains()) {
+        if ($this->paused()) {
+            return;
+        }
+
+        // Nothing to do now: a job that starts while the page stays open (a check gathering a burst of changes) has
+        // the page ask at its start instead, so it runs on time with no cron.
+        $remains = Runner::remains();
+        $delay = Runner::kickDelayMs(remains: $remains, startsIn: $remains ? null : Runner::startsIn());
+
+        if ($delay === null) {
             return;
         }
 
         $document->addScriptOptions('com_alfa.runner', [
+            'startInMs' => $delay,
             'url' => Uri::base(true) . '/index.php?option=com_alfa&task=runner.tick&format=raw', 'token' => Session::getFormToken(),
             'header' => RunnerTrigger::REMAINS_HEADER, 'pauseMs' => Runner::STAFF_REPEAT_MS, 'capMs' => Runner::STAFF_REPEAT_CAP_SECONDS * 1000,
-            // The Dashboard's background-work card, drawn again after each tick while it is on the page (entry 27).
+            // A tick that leaves nothing due but a job starting soon says when; the page asks again then.
+            'startsHeader' => RunnerTrigger::STARTS_HEADER,
+            // The Dashboard's background-work card, drawn again after each tick while it is on the page.
             'cardUrl' => Uri::base(true) . '/index.php?option=com_alfa&task=tasks.backgroundCard',
         ]);
         $assets = $document->getWebAssetManager();
@@ -375,7 +454,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
     }
 
     /**
-     * Joomla's System - Page Cache, the serving side (2.2.0): it asks on a guest's GET, before the component runs,
+     * Joomla's System - Page Cache, the serving side: it asks on a guest's GET, before the component runs,
      * whether to use its cache. Not for the cart page, nor for a visitor with a cart ({@see self::sharesNoPage()}): a
      * page stored for another visitor is not served to them, and nothing of theirs is stored.
      *
@@ -391,7 +470,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
     }
 
     /**
-     * Joomla's System - Page Cache, the storing side (2.2.0): it asks after the page is drawn whether to keep it out of
+     * Joomla's System - Page Cache, the storing side: it asks after the page is drawn whether to keep it out of
      * its cache. The same rule as the serving side, read again: what the visitor holds now.
      *
      * @param IsExcludedEvent $event Joomla's question; true answers "excluded".
@@ -407,7 +486,8 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
 
     /**
      * Whether this request's page is the visitor's own and must never be shared through Joomla's page cache: the cart
-     * view (any of its addresses and layouts, the cart and the checkout form), or a visitor whose session keeps
+     * view (any of its addresses and layouts, the cart and the checkout form), the customer's own orders (the orders
+     * and order views, an order's document), or a visitor whose session keeps
      * checkout details typed into that form, or a pricing context a site's own code set for this visitor (the session's
      * alfa.currency_id or alfa.location_id, PriceContext::fromSession(): every price on the page is figured for this
      * visitor), or whose browser owns a guest cart with lines (the cart module on every page shows them). Any other
@@ -419,9 +499,18 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
     {
         try {
             $app = $this->getApplication();
+
+            // Joomla's page cache keeps the pages of web requests alone.
+            if (!$app instanceof CMSWebApplicationInterface) {
+                return false;
+            }
+
             $input = $app->getInput();
 
-            if ($input->getCmd('option') === 'com_alfa' && $input->getCmd('view') === 'cart') {
+            // The cart view, the customer's own orders (My orders and an order's page) and an order's document: answers
+            // of one visitor at addresses every visitor shares.
+            if ($input->getCmd('option') === 'com_alfa'
+                && (\in_array($input->getCmd('view'), ['cart', 'orders', 'order'], true) || $input->getCmd('task') === 'order.document')) {
                 return true;
             }
 
@@ -456,14 +545,14 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
                 1,
             )->loadResult();
         } catch (Throwable $e) {
-            $this->logError(__FUNCTION__, 'the cart could not be read, the page is kept out of the page cache: ' . $e::class . ': ' . $e->getMessage());
+            $this->logError(__FUNCTION__, 'the cart could not be read, the page is kept out of the page cache: ' . $e::class . ': ' . ErrorText::of($e));
 
             return true;
         }
     }
 
     /**
-     * The API's recovery tick (design 2.7, D8): one due read per API request; when work is due, the request that takes
+     * The API's recovery tick: one due read per API request; when work is due, the request that takes
      * the API gate (5 s) ticks after its response: 1,000 ms where the server can finish the response first, 250 ms
      * inline where it cannot. Never under a lock or in a transaction (Runner::tick() refuses), and never during
      * maintenance.
@@ -480,6 +569,69 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
             RunnerTrigger::afterResponse(trigger: 'api', budgetMs: Runner::TICK_MS, inlineMs: Runner::API_INLINE_MS);
         } catch (Throwable) {
             // The API's answer is already sent: its tick never costs it.
+        }
+    }
+
+    /**
+     * Draw the codes of a product's own texts and of the sections of its page ({@see TextVariables::prepareItem()}).
+     *
+     * @param ContentPrepareEvent $event The text being prepared, with its context.
+     *
+     * @since  3.0.0
+     */
+    public function onContentPrepare(ContentPrepareEvent $event): void
+    {
+        TextVariables::prepareItem(item: $event->getItem(), context: (string) $event->getContext());
+    }
+
+    /**
+     * The shop's products, categories and manufacturers as tabs of the editor's Link window (TinyMCE's Link, then
+     * Browse), after Joomla's articles, contacts and menu items, as Joomla's article button offers its tab: each tab
+     * lists its records in the list's modal layout, and a click puts the record's link in the window's address box
+     * ({@see EditorLinks}). No editor button is added. Offered in the administrator only, to a user who may manage Alfa
+     * Commerce, each tab to a user who may open its list (an editor who may see the products but not the manufacturers
+     * has the Product tab alone); none while Alfa Commerce is in maintenance, when its screens are shut. A failure leaves
+     * the window without the tabs and is logged; the editor still opens.
+     *
+     * @param EditorButtonsSetupEvent $event The editor's buttons being set up.
+     *
+     * @since  3.0.0
+     */
+    public function onEditorButtonsSetup(EditorButtonsSetupEvent $event): void
+    {
+        try {
+            $app = $this->getApplication();
+
+            if (!$app instanceof CMSWebApplicationInterface || !$app->isClient('administrator') || $this->paused()) {
+                return;
+            }
+
+            $user = $app->getIdentity();
+            $document = $app->getDocument();
+
+            if (!$user instanceof User || !$document instanceof HtmlDocument || !$user->authorise('core.manage', 'com_alfa')) {
+                return;
+            }
+
+            $this->loadLanguage();
+            $providers = [];
+
+            foreach (EditorLinks::SOURCES as $key => $source) {
+                if (AlfaHelper::mayOpenScreen(view: $source['view'], user: $user)) {
+                    $providers[$key] = [
+                        'title' => Text::_($source['title']),
+                        'icon' => $source['icon'],
+                        'src' => EditorLinks::pickerAddress(view: $source['view']),
+                        'select' => 'content',
+                    ];
+                }
+            }
+
+            if ($providers !== []) {
+                $document->addScriptOptions('editor-link-providers', $providers, true);
+            }
+        } catch (Throwable $e) {
+            $this->logError(__FUNCTION__, 'The shop\'s tabs were left out of the editor\'s Link window: ' . ErrorText::of(failure: $e));
         }
     }
 
@@ -559,7 +711,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
     public function onAfterRoute(): void
     {
         $app = Factory::getApplication();
-        $input = $app->input;
+        $input = $app->getInput();
 
         // Maintenance (Clear everything): a request of an Alfa module or Alfa plugin through
         // com_ajax is answered 503 (the module's own page is left out in onAfterModuleList), and
@@ -576,7 +728,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
             return;
         }
 
-        if (!$app->isClient('site')) {
+        if (!$app instanceof SiteApplication) {
             return;
         }
 
@@ -628,7 +780,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
             $inserted = SyncHelper::insertAlfaUsergroup($this->getDatabase(), $groupId);
             $this->logDebug('onUserAfterSaveGroup', ($inserted ? 'Inserted' : 'Already exists') . ': group #' . $groupId);
         } catch (Exception $e) {
-            $this->logError('onUserAfterSaveGroup', $e->getMessage(), ['group_id' => $groupId]);
+            $this->logError('onUserAfterSaveGroup', ErrorText::of($e), ['group_id' => $groupId]);
         }
 
         // A group given another parent is followed by onContentCleanCache: the
@@ -636,8 +788,143 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
     }
 
     /**
+     * Called before a Joomla user group is deleted (Users > Groups). Joomla's group model refuses the delete when a
+     * listener answers false, and shows the error set on the group's record, so the delete of a group that a rule
+     * or a method would be left without is refused here, the Joomla way: the last customer group of a discount, a
+     * tax, a payment method or a shipping method (RuleScopeGuard, as a category's delete is judged), and a group
+     * that price rows are for. An emptied part is saved as every group, and a price row without its group would be
+     * a price for every group. Joomla deletes the groups under a group with it, so they are judged with it.
+     *
+     * Joomla deletes the groups of a selection one by one and asks before each, so of two groups that are a rule's
+     * only two the first is deleted and the second refused: the rule keeps a group either way. Joomla holds no
+     * transaction over the question and its delete, so a rule saved between the two is not seen; the pickers keep a
+     * deleted group on its part, so that rule does not widen either.
+     *
+     * A judgement that cannot be read refuses nothing: the group's rows stay, and a rule that names only a deleted
+     * group reaches nobody.
+     *
+     * @param Event|array $event
+     *
+     * @since  3.0.0
+     */
+    public function onUserBeforeDeleteGroup($event): void
+    {
+        if (!$event instanceof Event || $this->paused()) {
+            return;
+        }
+
+        $group = $event->getArgument('subject');
+        $groupId = (int) (\is_object($group) ? ($group->id ?? 0) : (((array) $group)['id'] ?? 0));
+
+        if ($groupId <= 0) {
+            return;
+        }
+
+        try {
+            $refusal = $this->groupDeleteRefusal(groupId: $groupId);
+        } catch (Throwable $e) {
+            $this->logError(caller: 'onUserBeforeDeleteGroup', message: ErrorText::of($e), context: ['group_id' => $groupId]);
+
+            return;
+        }
+
+        if ($refusal === null) {
+            return;
+        }
+
+        // The sentence names rules and methods by the shop's own text: escaped, since Joomla prints the error as HTML.
+        if (\is_object($group) && method_exists($group, 'setError')) {
+            $group->setError(htmlspecialchars($refusal, ENT_QUOTES, 'UTF-8'));
+        }
+
+        if ($event instanceof ResultAwareInterface) {
+            $event->addResult(false);
+        } else {
+            $event->setArgument('result', array_merge((array) $event->getArgument('result', []), [false]));
+        }
+    }
+
+    /**
+     * Why a customer group is not deleted, or null when nothing names it alone: the rules and methods it is the
+     * last group of, and the price rows that are for it, counted. The groups under it go with it, so all of them are
+     * judged as one, and the refusal names them.
+     *
+     * @param int $groupId The group.
+     *
+     * @since  3.0.0
+     */
+    private function groupDeleteRefusal(int $groupId): ?string
+    {
+        // The sentences are the component's: its language file is not loaded on Joomla's Users screens.
+        Factory::getApplication()->getLanguage()->load('com_alfa', JPATH_ADMINISTRATOR);
+
+        $db = TransactionState::driver(db: $this->getDatabase());
+        $sentences = [];
+        $under = self::groupsUnder(db: $db, groupId: $groupId);
+        $groupIds = [$groupId, ...array_keys($under)];
+
+        // The guard reads under locks, inside a transaction: this one holds only its reads.
+        $db->transactionStart(true);
+
+        try {
+            RuleScopeGuard::assertScopesSurvive(db: $db, axis: RuleScopeGuard::AXIS_USERGROUP, ids: $groupIds);
+        } catch (ScopeDeleteRefusedException $refused) {
+            $sentences[] = $refused->plain;
+        } finally {
+            TransactionState::commitLevel(db: $db);
+        }
+
+        // A price row is for one group: every row that names one of these would lose its only group. One statement on
+        // the rows' group index.
+        $priced = $db->setQuery(
+            $db->getQuery(true)
+                ->select('COUNT(*) AS ' . $db->quoteName('rows'))
+                ->select('COUNT(DISTINCT ' . $db->quoteName('item_id') . ') AS ' . $db->quoteName('products'))
+                ->from($db->quoteName('#__alfa_items_prices'))
+                ->whereIn($db->quoteName('usergroup_id'), $groupIds),
+        )->loadObject();
+
+        if ((int) ($priced->rows ?? 0) > 0) {
+            $sentences[] = Text::sprintf('COM_ALFA_USERGROUP_DELETE_HAS_PRICE_ROWS', (int) $priced->rows, (int) $priced->products);
+        }
+
+        if ($sentences !== [] && $under !== []) {
+            $sentences[] = Text::sprintf('COM_ALFA_USERGROUP_DELETE_WITH_GROUPS_UNDER', implode(', ', $under));
+        }
+
+        return $sentences === [] ? null : implode(' ', $sentences);
+    }
+
+    /**
+     * The groups under a group, which Joomla deletes with it, by name.
+     *
+     * @param DatabaseInterface $db The connection.
+     * @param int $groupId The group.
+     *
+     * @return array<int, string> The names by group.
+     *
+     * @since  3.0.0
+     */
+    private static function groupsUnder(DatabaseInterface $db, int $groupId): array
+    {
+        $rows = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['under.id', 'under.title']))
+                ->from($db->quoteName('#__usergroups', 'g'))
+                ->join('INNER', $db->quoteName('#__usergroups', 'under'), $db->quoteName('under.lft') . ' > ' . $db->quoteName('g.lft')
+                    . ' AND ' . $db->quoteName('under.rgt') . ' < ' . $db->quoteName('g.rgt'))
+                ->where($db->quoteName('g.id') . ' = ' . $groupId)
+                ->order($db->quoteName('under.lft') . ' ASC'),
+        )->loadAssocList() ?: [];
+
+        return array_combine(array_map('intval', array_column($rows, 'id')), array_column($rows, 'title'));
+    }
+
+    /**
      * Called after a Joomla usergroup is deleted (Users -> Groups). Joomla
-     * removes the groups under it with it.
+     * removes the groups under it with it and names only the one: the price
+     * display of every group that is gone goes ({@see SyncHelper::removeGoneUsergroups()}),
+     * then the price index follows the groups customers hold now.
      *
      * @param Event|array $event
      *
@@ -648,9 +935,18 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
     {
         [$group] = $this->extractGroupArgs(event: $event, isNew: null);
 
-        if ((int) ($group['id'] ?? 0) > 0 && !$this->paused()) {
-            $this->followCustomerGroups(caller: 'onUserAfterDeleteGroup');
+        if ((int) ($group['id'] ?? 0) <= 0 || $this->paused()) {
+            return;
         }
+
+        try {
+            $removed = SyncHelper::removeGoneUsergroups(db: $this->getDatabase());
+            $this->logDebug('onUserAfterDeleteGroup', 'Price display of ' . $removed . ' deleted group(s) removed');
+        } catch (Throwable $e) {
+            $this->logError('onUserAfterDeleteGroup', ErrorText::of($e), ['group_id' => (int) $group['id']]);
+        }
+
+        $this->followCustomerGroups(caller: 'onUserAfterDeleteGroup');
     }
 
     /**
@@ -678,7 +974,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
                 $this->followCustomerGroups(caller: $caller);
             }
         } catch (Throwable $e) {
-            $this->logError(caller: $caller, message: $e->getMessage(), context: ['user_id' => $userId]);
+            $this->logError(caller: $caller, message: ErrorText::of($e), context: ['user_id' => $userId]);
         }
     }
 
@@ -699,7 +995,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
             $requested = (new PriceIndexSyncService())->syncGroupSets();
             $this->logDebug(caller: $caller, message: 'Price index followed the customers\' groups: ' . $requested . ' set(s) requested');
         } catch (Throwable $e) {
-            $this->logError(caller: $caller, message: $e->getMessage());
+            $this->logError(caller: $caller, message: ErrorText::of($e));
         }
     }
 
@@ -728,7 +1024,9 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
     }
 
     /**
-     * Called after a Joomla user is deleted.
+     * Called after a Joomla user is deleted: the customer's data goes and the books keep theirs
+     * ({@see AccountDeletion::forget()}), the price index follows the groups, and staff hear of rules that still name
+     * the account.
      *
      * @param Event|array $event
      * @since  1.0.0
@@ -753,54 +1051,65 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
         try {
             $db = $this->getDatabase();
         } catch (Throwable $e) {
-            $this->logError('onUserAfterDelete', $e->getMessage(), ['user_id' => $userId]);
+            $this->logError('onUserAfterDelete', ErrorText::of($e), ['user_id' => $userId]);
 
             return;
         }
 
+        // The customer's own data goes, what the books keep stays: AccountDeletion is the one path. Its one
+        // transaction leaves everything as it was when a statement fails, and the failure is logged.
         try {
-            $query = $db->getQuery(true)
-                ->delete($db->quoteName('#__alfa_users'))
-                ->where($db->quoteName('id_user') . ' = ' . $userId);
-
-            $db->setQuery($query)->execute();
-            $this->logDebug('onUserAfterDelete', 'Deleted alfa user #' . $userId);
-        } catch (Exception $e) {
-            $this->logError('onUserAfterDelete', $e->getMessage(), ['user_id' => $userId]);
-        }
-
-        // The account is gone; its orders are not. Clearing id_user is what
-        // tells every consumer "account deleted" (the order keeps its own
-        // customer snapshot) instead of pointing at an id that now means nothing
-        // or, worse, a future user given the same id.
-        try {
-            $query = $db->getQuery(true)
-                ->update($db->quoteName('#__alfa_orders'))
-                ->set($db->quoteName('id_user') . ' = NULL')
-                ->where($db->quoteName('id_user') . ' = ' . $userId);
-
-            $db->setQuery($query)->execute();
-            $this->logDebug('onUserAfterDelete', 'Detached orders of deleted user #' . $userId);
+            $done = AccountDeletion::forget(userId: $userId, name: (string) ($user['name'] ?? ''), email: (string) ($user['email'] ?? ''), db: $db);
+            $this->logDebug('onUserAfterDelete', 'Customer data of deleted user #' . $userId . ' forgotten: ' . json_encode($done));
         } catch (Throwable $e) {
-            $this->logError('onUserAfterDelete', $e->getMessage(), ['user_id' => $userId, 'table' => 'orders']);
-        }
-
-        // Cascade-equivalent cleanup for the order-status admin recipients
-        // join table. No DB-level FK there (MyISAM compatibility on the
-        // parent table), so we mirror what #__alfa_users cleanup does.
-        try {
-            $query = $db->getQuery(true)
-                ->delete($db->quoteName('#__alfa_orderstatus_recipients'))
-                ->where($db->quoteName('id_user') . ' = ' . $userId);
-
-            $db->setQuery($query)->execute();
-            $this->logDebug('onUserAfterDelete', 'Dropped order-status recipient memberships for user #' . $userId);
-        } catch (Exception $e) {
-            $this->logError('onUserAfterDelete', $e->getMessage(), ['user_id' => $userId, 'table' => 'orderstatus_recipients']);
+            $this->logError('onUserAfterDelete', ErrorText::of($e), ['user_id' => $userId]);
         }
 
         // The account's set of pricing groups may be held by nobody now.
         $this->followCustomerGroups(caller: 'onUserAfterDelete');
+
+        $this->noticeAccountStillNamed(userId: $userId);
+    }
+
+    /**
+     * An account was deleted that rules, methods or price rows are for. Joomla asks nobody before it deletes an
+     * account (it raises onUserBeforeDelete and reads no answer), so the delete cannot be refused; the rows are kept,
+     * since a rule that names only a deleted account reaches nobody and widens nothing, and staff are told which
+     * rules and how many price rows now name it. Their forms list the deleted account on its part, so a later save
+     * keeps the part as it is unless staff change it.
+     *
+     * @param int $userId The deleted account.
+     *
+     * @since  3.0.0
+     */
+    private function noticeAccountStillNamed(int $userId): void
+    {
+        try {
+            $db = TransactionState::driver(db: $this->getDatabase());
+            $named = array_column(RuleScopeGuard::named(db: $db, axis: RuleScopeGuard::AXIS_USER, ids: [$userId]), 'plainLabel');
+            $rows = (int) $db->setQuery(
+                $db->getQuery(true)
+                    ->select('COUNT(*)')
+                    ->from($db->quoteName('#__alfa_items_prices'))
+                    ->where($db->quoteName('user_id') . ' = ' . $userId),
+            )->loadResult();
+
+            if ($named === [] && $rows === 0) {
+                return;
+            }
+
+            NotificationHelper::push(
+                'scope.account_deleted.' . $userId,
+                NotificationText::of('COM_ALFA_NOTIFY_ACCOUNT_DELETED_SCOPES_TITLE', $userId),
+                [
+                    'severity' => 'warning',
+                    'group' => NotificationHelper::GROUP_GENERAL,
+                    'message' => NotificationText::of('COM_ALFA_NOTIFY_ACCOUNT_DELETED_SCOPES_MSG', $named === [] ? '-' : implode(', ', $named), $rows),
+                ],
+            );
+        } catch (Throwable $e) {
+            $this->logError(caller: 'onUserAfterDelete', message: ErrorText::of($e), context: ['user_id' => $userId, 'step' => 'scope notice']);
+        }
     }
 
     // Content event handlers: uncomment in getSubscribedEvents() to activate
@@ -852,8 +1161,15 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
                     $result = SyncHelper::syncLanguageSchema();
                     $this->logDebug('handleContentSave', 'Language schema synced: ' . count($result['tables']) . ' table(s).');
                     ContentLanguageAddedNotice::languagesAdded(codes: $added);
+                    // The shop's search index holds the products' words per content language: a new build is asked
+                    // when the languages changed, which its job reads.
+                    WordIndex::requestBuild();
+                    // The countries and regions are named in a language just added: its names are downloaded once,
+                    // in the background, and its order of the places is made there too.
+                    PlaceImport::oweNamesFor(suffixes: $added);
+                    (new PlaceOrder(db: Factory::getContainer()->get('DatabaseDriver')))->oweUnbuilt();
                 } catch (Throwable $e) {
-                    $this->logError('handleContentSave', $e->getMessage(), ['context' => $context]);
+                    $this->logError('handleContentSave', ErrorText::of($e), ['context' => $context]);
                 }
                 break;
 
@@ -887,15 +1203,16 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
 
         if ($context === 'com_languages.language' && !$this->paused()) {
             ContentLanguageAddedNotice::languagesRemoved();
+            // A language no longer one leaves the shop's search index at its next build.
+            WordIndex::requestBuild();
         }
     }
 
     /**
-     * Called after an extension row is saved. Three saves flip setup detectors or cards
+     * Called after an extension row is saved. Two saves flip setup detectors or cards
      * without touching any Alfa table: saving an Alfa plugin, its enabled state or Access
      * among what changes (its own setup rows and cards, and the correctness join in the
-     * payments and shipping checks; 2.2.1 for every Alfa plugin and the cards), saving
-     * Joomla's System - Page Cache or this plugin (the page cache check), and saving
+     * payments and shipping checks), and saving
      * com_alfa's own Options (store identity, default currency, media location).
      *
      * Languages: Content Languages announces its saves here too (com_languages
@@ -916,8 +1233,8 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
                 ? $event->getItem()
                 : ($event->getArgument('subject') ?? $event->getArgument('1') ?? null);
         } else {
-            $context = (string) (is_array($event) ? ($event[0] ?? '') : '');
-            $item = is_array($event) ? ($event[1] ?? null) : null;
+            $context = (string) ($event[0] ?? '');
+            $item = $event[1] ?? null;
         }
 
         if ($context === 'com_languages.language') {
@@ -935,6 +1252,25 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
 
             if ($component === 'com_alfa') {
                 $this->invalidateSetup('com_alfa options saved');
+
+                // Online sales or the missing translation rule changed: the one rule of every write of the Options
+                // for the stored guest pages (ComponentOptions::followStoredPages()). Joomla's Options save writes the
+                // row itself, not through ComponentOptions::write(), so this save asks it here, with the Options it
+                // found before.
+                if ($this->alfaOptionsBeforeSave !== null) {
+                    $after = (new Registry((string) ($item->params ?? '{}')))->toArray();
+                    ComponentOptions::followStoredPages(
+                        before: $this->alfaOptionsBeforeSave,
+                        after: $after,
+                    );
+                    $this->followStockSettings(before: $this->alfaOptionsBeforeSave, after: $after);
+                    $this->followSearchSettings(before: $this->alfaOptionsBeforeSave, after: $after);
+                    $this->followCategoryRule(before: $this->alfaOptionsBeforeSave, after: $after);
+                    // What makes a product new: the products whose prices it moves are owed to the catalogue job.
+                    PriceIndexSyncService::followNewProductSettings(before: $this->alfaOptionsBeforeSave, after: $after);
+                }
+
+                $this->alfaOptionsBeforeSave = null;
             }
 
             // The guest group, or the group new accounts are placed in, may be another one.
@@ -950,14 +1286,101 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
 
         // com_plugins.plugin
         $this->invalidateForExtensions(ids: [(int) ($item->extension_id ?? 0)], how: 'saved');
+        // An alfa plugin keeps its consumer row of the shop's changes and its declared background work as it is now.
+        PluginFollower::follow(extensionIds: [(int) ($item->extension_id ?? 0)]);
     }
 
     /**
-     * The extensions whose state the setup checklist or the dashboard reads. An Alfa extension (a plugin of a group
+     * The search settings saved with other values: what the shop's search covers changed, so the shop's search index
+     * is asked to write every product's words again in the background (its job begins a new build for the settings,
+     * WordIndex::advance()); meanwhile every product is found by the words it has. Never breaks the save: a job that
+     * cannot be queued is logged, and the job's own hourly span begins it.
+     *
+     * @param array $before The Options before the save.
+     * @param array $after The Options saved.
+     *
+     * @since  3.0.0
+     */
+    private function followSearchSettings(array $before, array $after): void
+    {
+        $changed = false;
+
+        foreach (self::SEARCH_SETTINGS as $key) {
+            $changed = $changed || (string) ($before[$key] ?? '') !== (string) ($after[$key] ?? '');
+        }
+
+        if ($changed) {
+            WordIndex::requestBuild();
+        }
+    }
+
+    /**
+     * Products of an unpublished category saved with the other value (an absent one is Hidden): which products show
+     * changed for every category that does not open, so an engine that keeps a copy of the catalogue is told every
+     * category changed (VisibilityNotifier), and refreshes the products filed under them. Never breaks the save: the
+     * notifier logs a listener's failure.
+     *
+     * @param array $before The Options before the save.
+     * @param array $after The Options saved.
+     *
+     * @since  3.0.0
+     */
+    private function followCategoryRule(array $before, array $after): void
+    {
+        $shown = static fn (array $params): bool => (string) ($params[CatalogAccessPolicy::CATEGORY_RULE_OPTION] ?? '') === CatalogAccessPolicy::CATEGORY_RULE_SHOWN;
+
+        if ($shown($before) === $shown($after)) {
+            return;
+        }
+
+        try {
+            // Every category, whatever its state: the two halves of the one read of the categories.
+            $reach = CategoryAncestry::reach(policy: null, anyState: true);
+            VisibilityNotifier::changed(categoryIds: array_keys($reach['open'] + $reach['closed']));
+        } catch (Throwable $e) {
+            $this->logError(caller: 'onExtensionAfterSave', message: 'the search engines were not told that Products of an unpublished category changed: ' . ErrorText::of($e));
+        }
+    }
+
+    /**
+     * The shop-wide stock settings saved with other values: the stock action, the backorder default or the
+     * safety floor decide which combination a listing card opens on, so every product's opening combination is
+     * decided again (the price index reads its row by it; no price row is written); a failure owes every item to the
+     * catalogue job instead. Never breaks the save.
+     *
+     * @param array $before The Options before the save.
+     * @param array $after The Options saved.
+     *
+     * @since  3.0.0
+     */
+    private function followStockSettings(array $before, array $after): void
+    {
+        $changed = false;
+
+        foreach (['stock_action', 'backorder', 'min_qty'] as $key) {
+            $changed = $changed || (string) ($before[$key] ?? '') !== (string) ($after[$key] ?? '');
+        }
+
+        if (!$changed) {
+            return;
+        }
+
+        try {
+            ComponentHelper::getComponent('com_alfa')->setParams(new Registry($after));
+            OpeningCombination::refreshAll();
+        } catch (Throwable $e) {
+            $this->logError(caller: 'onExtensionAfterSave', message: 'the opening combinations were not decided again after the stock settings changed, every item is owed: ' . ErrorText::of($e));
+
+            // Every item owed instead: the catalogue job's writer decides the pointers of the products it writes.
+            OpeningCombination::afterCommand(itemIds: [], all: true);
+        }
+    }
+
+    /**
+     * The extensions whose state the setup checklist or the dashboard reads: an Alfa extension (a plugin of a group
      * alfa... or of an Alfa\ namespace, a module mod_alfa..., a package pkg_alfa...;
-     * {@see ClearDataExtensions::installed()}): its setup rows and cards, the correctness join of the payments and
-     * shipping checks, and the extensions row (2.2.1); Joomla's System - Page Cache or this plugin: the page cache
-     * check. One of them saved from its form
+     * {@see ClearDataExtensions::installed()}): its setup rows and cards, and the correctness join of the payments and
+     * shipping checks. One of them saved from its form
      * ({@see self::onExtensionAfterSave()}), or enabled or disabled from the Plugins list
      * ({@see self::onContentChangeState()}) or from Extensions: Manage ({@see self::onExtensionChangeState()}), makes
      * the setup verdict stale, and an Alfa extension the cached cards too.
@@ -978,26 +1401,9 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
         try {
             if ($this->alfaExtensions(ids: $ids) !== []) {
                 $this->invalidateForAlfaExtension($how);
-
-                return;
-            }
-
-            $db = $this->getDatabase();
-            $pageCache = (int) $db->setQuery(
-                $db->getQuery(true)
-                    ->select('COUNT(*)')
-                    ->from($db->quoteName('#__extensions'))
-                    ->whereIn($db->quoteName('extension_id'), $ids)
-                    ->where($db->quoteName('type') . ' = ' . $db->quote('plugin'))
-                    ->where($db->quoteName('folder') . ' = ' . $db->quote('system'))
-                    ->whereIn($db->quoteName('element'), ['cache', 'alfasync'], ParameterType::STRING),
-            )->loadResult();
-
-            if ($pageCache > 0) {
-                $this->invalidateSetup('page cache or Alfa Commerce Sync plugin ' . $how);
             }
         } catch (Throwable $e) {
-            $this->logError('invalidateForExtensions', $e->getMessage(), ['ids' => $ids]);
+            $this->logError('invalidateForExtensions', ErrorText::of($e), ['ids' => $ids]);
         }
     }
 
@@ -1016,7 +1422,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
     }
 
     /**
-     * An Alfa extension installed, updated, uninstalled, enabled, disabled or saved (2.2.1): the cached
+     * An Alfa extension installed, updated, uninstalled, enabled, disabled or saved: the cached
      * dashboard cards and setup verdict are dropped, so its cards and setup rows are drawn, or left out, from the next
      * page on instead of when their cache expires (5 minutes, 6 hours). Never breaks the caller.
      *
@@ -1031,15 +1437,15 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
         try {
             CardRegistry::invalidate();
         } catch (Throwable $e) {
-            $this->logError('invalidateForAlfaExtension', $e->getMessage(), ['why' => $why]);
+            $this->logError('invalidateForAlfaExtension', ErrorText::of($e), ['why' => $why]);
         }
     }
 
     /**
-     * After an Alfa extension is installed, updated or uninstalled (2.2.1): a standing notification that
-     * names the extensions not known to work with this Alfa Commerce is brought up to date, or cleared when none is
-     * left ({@see ExtensionCompatibility::notify()}); none is raised here. Not while Alfa is in maintenance. Never
-     * breaks the caller.
+     * After an Alfa extension is installed, updated or uninstalled: the notification that names the extensions
+     * not known to work with this Alfa Commerce follows the verdict ({@see ExtensionCompatibility::notify()}): raised
+     * again, unread, when an extension is newly named, brought up to date when one is no longer named,
+     * withdrawn when none is left. Not while Alfa is in maintenance. Never breaks the caller.
      *
      * @since  2.2.1
      */
@@ -1050,9 +1456,9 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
         }
 
         try {
-            ExtensionCompatibility::notify(alert: false);
+            ExtensionCompatibility::notify();
         } catch (Throwable $e) {
-            $this->logError('followCompatibility', $e->getMessage());
+            $this->logError('followCompatibility', ErrorText::of($e));
         }
     }
 
@@ -1094,15 +1500,17 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
 
         if ($context === 'com_plugins.plugin' && $pks !== [] && !$this->paused()) {
             $this->invalidateForExtensions(ids: array_map('intval', $pks), how: $value === 1 ? 'enabled' : 'disabled');
+            // A consumer plugin enabled delivers again with its topics; disabled, its row is paused and keeps what waits.
+            // Its declared background work runs again when it is enabled and waits while it is disabled.
+            PluginFollower::follow(extensionIds: array_map('intval', $pks));
         }
     }
 
     /**
      * Called before extensions are enabled or disabled from Extensions: Manage (com_installer's ManageModel::publish(),
      * context com_installer.manage, the extension ids as the subject; Joomla announces it before it stores each one).
-     * An Alfa extension among them drops the cached dashboard cards and setup verdict (2.2.1), which the next
-     * page computes from the stored state; Joomla's page cache or this plugin drops the setup verdict, as the Plugins
-     * list's switch does.
+     * An Alfa extension among them drops the cached dashboard cards and setup verdict, which the next
+     * page computes from the stored state, as the Plugins list's switch does.
      *
      * @param Event $event Joomla's BeforeChangeStateEvent.
      *
@@ -1119,6 +1527,8 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
         }
 
         $this->invalidateForExtensions(ids: array_map('intval', $pks), how: ($value === 1 ? 'enabled' : 'disabled') . ' in Extensions: Manage');
+        // The declared background work of an alfa plugin waits while it is disabled and runs again once it is enabled.
+        PluginFollower::switching(extensionIds: array_map('intval', $pks), enabled: $value === 1);
     }
 
     /**
@@ -1156,7 +1566,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
                 $this->invalidateSetup('tour state saved: ' . $uid);
             }
         } catch (Throwable $e) {
-            $this->logError('onAfterTourSaveUserState', $e->getMessage());
+            $this->logError('onAfterTourSaveUserState', ErrorText::of($e));
         }
     }
 
@@ -1173,7 +1583,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
             SetupHelper::invalidate();
             $this->logDebug('invalidateSetup', $why);
         } catch (Throwable $e) {
-            $this->logError('invalidateSetup', $e->getMessage(), ['why' => $why]);
+            $this->logError('invalidateSetup', ErrorText::of($e), ['why' => $why]);
         }
     }
 
@@ -1206,6 +1616,10 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
      * between would see them replaced or would set them on a shop that is not whole. Joomla's Options
      * save stops on a false result (com_config ComponentModel::save()).
      *
+     * It also keeps the Options as they were before the save, for the one rule of the stored guest pages
+     * ({@see ComponentOptions::followStoredPages()}) the save after it asks: Joomla's Options save writes
+     * the row itself, never through ComponentOptions::write(), which asks the rule for every other write.
+     *
      * @param Event $event The save event (Joomla's BeforeSaveEvent): context, the extension table.
      *
      * @since  2.1.0
@@ -1215,7 +1629,14 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
         $context = (string) ($event->getArgument('context') ?? $event->getArgument('0') ?? '');
         $item = $event->getArgument('subject') ?? $event->getArgument('1');
 
-        if ($context !== 'com_config.component' || !\is_object($item) || (string) ($item->element ?? '') !== 'com_alfa' || !$this->paused()) {
+        if ($context !== 'com_config.component' || !\is_object($item) || (string) ($item->element ?? '') !== 'com_alfa') {
+            return;
+        }
+
+        // The Options as they were before this save, for the rule the save after it asks.
+        $this->alfaOptionsBeforeSave = ComponentOptions::stored();
+
+        if (!$this->paused()) {
             return;
         }
 
@@ -1244,19 +1665,14 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
     {
         $extensionId = (int) ($event->getArgument('eid') ?? $event->getArgument('0') ?? 0);
 
-        // The setup checklist's PDF row reads the library (2.2.1): its verdict is recomputed on the next page.
-        if ($this->isPdfLibrary(extensionId: $extensionId)) {
-            $this->invalidateSetup('the PDF library is being uninstalled');
-        }
-
-        // An Alfa extension: remembered, so its cards and setup rows are dropped once it is gone (2.2.1); after
+        // An Alfa extension: remembered, so its cards and setup rows are dropped once it is gone; after
         // the uninstall its row no longer says whose it was.
         try {
             if ($extensionId > 0 && $this->alfaExtensions(ids: [$extensionId]) !== []) {
                 $this->uninstallingAlfa[$extensionId] = true;
             }
         } catch (Throwable $e) {
-            $this->logError(caller: 'onExtensionBeforeUninstall', message: $e->getMessage());
+            $this->logError(caller: 'onExtensionBeforeUninstall', message: ErrorText::of($e));
         }
 
         try {
@@ -1296,34 +1712,30 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
                 manifest:    $installer instanceof Installer ? $installer->getManifest() : null,
             );
         } catch (Throwable $e) {
-            $this->logError(caller: 'onExtensionAfterInstall', message: $e->getMessage());
+            $this->logError(caller: 'onExtensionAfterInstall', message: ErrorText::of($e));
         }
 
-        // The setup checklist's PDF row reads the library (2.2.1): its verdict is recomputed on the next page.
-        if ($this->isPdfLibrary(extensionId: (int) $event->getArgument('eid'))) {
-            $this->invalidateSetup('the PDF library was installed');
-        }
-
-        // An Alfa extension installed or updated (2.2.1): its cards and setup rows are drawn
-        // from the next page on, the extensions row of the checklist reads its manifest again, and a standing
-        // compatibility notice is brought up to date.
+        // An Alfa extension installed or updated: its cards and setup rows are drawn from the next page on,
+        // and the compatibility notice follows its manifest (raised again when it is newly named).
         try {
             $extensionId = (int) $event->getArgument('eid');
 
             if ($extensionId > 0 && $this->alfaExtensions(ids: [$extensionId]) !== []) {
                 $this->invalidateForAlfaExtension('installed or updated');
                 $this->followCompatibility();
+                // An alfa plugin installed or updated: its consumer row and its declared background work as it is now.
+                PluginFollower::follow(extensionIds: [$extensionId]);
             }
         } catch (Throwable $e) {
-            $this->logError(caller: 'onExtensionAfterInstall', message: $e->getMessage());
+            $this->logError(caller: 'onExtensionAfterInstall', message: ErrorText::of($e));
         }
     }
 
     /**
-     * An extension uninstalled through Joomla (2.2.1): when it was an Alfa extension
+     * An extension uninstalled through Joomla: when it was an Alfa extension
      * ({@see self::onExtensionBeforeUninstall()} remembered it) and it is gone, the cached dashboard cards and setup
-     * verdict are dropped, so its cards and setup rows are no longer drawn, and a standing compatibility notice is
-     * brought up to date. It never fails the uninstall.
+     * verdict are dropped, so its cards and setup rows are no longer drawn, and the compatibility notice follows. It
+     * never fails the uninstall.
      *
      * @param Event $event Joomla's AfterUninstallEvent: the installer, the extension's id and whether it was removed.
      *
@@ -1345,40 +1757,9 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
 
         $this->invalidateForAlfaExtension('uninstalled');
         $this->followCompatibility();
-    }
-
-    /**
-     * Whether the extension is the dompdf library (lib_dompdf) or one of the libraries it needs
-     * ({@see PdfRenderer::LIBRARIES}), which sales documents need for their PDFs and the setup checklist names. Never
-     * breaks the caller: an unreadable row is not the library.
-     *
-     * @param int $extensionId The extension's id.
-     *
-     * @since  2.2.1
-     */
-    private function isPdfLibrary(int $extensionId): bool
-    {
-        if ($extensionId <= 0) {
-            return false;
-        }
-
-        try {
-            $db = $this->getDatabase();
-
-            return (int) $db->setQuery(
-                $db->getQuery(true)
-                    ->select('COUNT(*)')
-                    ->from($db->quoteName('#__extensions'))
-                    ->where($db->quoteName('extension_id') . ' = :eid')
-                    ->where($db->quoteName('type') . ' = ' . $db->quote('library'))
-                    ->whereIn($db->quoteName('element'), array_keys(PdfRenderer::LIBRARIES), ParameterType::STRING)
-                    ->bind(':eid', $extensionId, ParameterType::INTEGER),
-            )->loadResult() > 0;
-        } catch (Throwable $e) {
-            $this->logError(caller: 'isPdfLibrary', message: $e->getMessage());
-
-            return false;
-        }
+        // A consumer plugin removed takes its consumer row and what it was owed with it; a plugin's declared work is
+        // closed: what waits is cancelled, what failed or is held stays for staff.
+        PluginFollower::forgetMissing();
     }
 
     /**
@@ -1459,8 +1840,8 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
     // Admin menu handlers
 
     /**
-     * Hide the com_alfa "Tools" admin menu item from users without `alfa.tools`.
-     * Cosmetic only: the Tools view + its controller enforce the same permission.
+     * Hide the com_alfa "Tools" and "Background" admin menu items from users without `alfa.tools`.
+     * Cosmetic only: the views and their controllers enforce the same permission.
      *
      * Flagging an item with menu_show=0 makes Joomla's CssMenu drop it.
      *
@@ -1483,28 +1864,14 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
         }
 
         foreach ($event->getItems() as $item) {
-            $link = (string) ($item->link ?? '');
-            $isToolsMenuItem = str_contains($link, 'option=com_alfa') && str_contains($link, 'view=tools');
+            $link = (string) $item->link;
+            $isToolsMenuItem = str_contains($link, 'option=com_alfa') && (str_contains($link, 'view=tools') || str_contains($link, 'view=tasks'));
 
             if ($isToolsMenuItem) {
                 $item->getParams()->set('menu_show', 0);
             }
         }
     }
-
-    // Custom Alfa event handlers: uncomment in getSubscribedEvents() to activate
-
-    // public function onAlfaProductAfterSave(Event $event): void
-    // {
-    //     $data  = $event->getArgument('data')  ?? [];
-    //     $isNew = (bool) ($event->getArgument('isNew') ?? false);
-    //
-    //     if (empty($data['id'])) {
-    //         return;
-    //     }
-    //
-    //     // Add SyncHelper::insertAlfaProduct() and call it here.
-    // }
 
     // Argument extraction helpers
 
@@ -1558,7 +1925,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
      */
     private function getDatabase()
     {
-        if (isset($this->db) && $this->db !== null) {
+        if (isset($this->db)) {
             return $this->db;
         }
 
@@ -1587,5 +1954,53 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
 
         $ctx = empty($context) ? '' : ' | ' . json_encode($context);
         Log::add('[' . $caller . '] ' . $message . $ctx, $level, 'alfa_sync');
+    }
+
+    /**
+     * A server error of the request (an uncaught throwable that is not a 4xx; on the REST API one answered 500): one
+     * line in Alfa Commerce's error log ({@see ErrorRecorder}), the reference in a response header, and the error the
+     * page shows replaced by a sentence with that reference, the original chained to it as its cause; a Super User
+     * reads the failure's own text under the reference (cleaned by {@see ErrorText}), because the person who can fix
+     * the shop should not have to open the log for the reason, while a visitor is told nothing of the inside. The
+     * status stays the error's own 5xx (500 for any other code). A REST API answer Joomla's JSON:API handlers give keeps its own
+     * sentence and status, with the header ({@see ErrorRecorder::keepsAnswer()}). A 4xx is Joomla's own and is left as
+     * it is. Nothing is retried and nothing is held back from the log; a failure here never changes the page.
+     *
+     * @param ErrorEvent $event The application's error event.
+     *
+     * @since  3.0.0
+     */
+    public function onError(ErrorEvent $event): void
+    {
+        try {
+            $error = $event->getError();
+            $app = $event->getApplication();
+
+            if (!$app instanceof CMSApplicationInterface || !ErrorRecorder::isServerError(error: $error, app: $app)) {
+                return;
+            }
+
+            $reference = ErrorRecorder::reference();
+            ErrorRecorder::record(error: $error, app: $app, reference: $reference);
+
+            if ($app instanceof WebApplicationInterface) {
+                $app->setHeader(ErrorRecorder::HEADER, $reference, true);
+            }
+
+            if (ErrorRecorder::keepsAnswer(error: $error, app: $app)) {
+                return;
+            }
+
+            $this->loadLanguage();
+
+            $identity = $app->getIdentity();
+            $sentence = $identity !== null && $identity->authorise('core.admin')
+                ? Text::sprintf('PLG_SYSTEM_ALFASYNC_ERROR_REFERENCE_REASON', $reference, ErrorText::of($error))
+                : Text::sprintf('PLG_SYSTEM_ALFASYNC_ERROR_REFERENCE', $reference);
+
+            $event->setError(new RuntimeException($sentence, ErrorRecorder::status(error: $error), $error));
+        } catch (Throwable) {
+            // The error page is Joomla's own, as if this listener were not there.
+        }
     }
 }

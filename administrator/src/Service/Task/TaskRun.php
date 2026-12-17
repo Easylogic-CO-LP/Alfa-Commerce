@@ -26,6 +26,13 @@ use Joomla\Database\ParameterType;
 final class TaskRun
 {
     /**
+     * What the work reported, as JSON, or null.
+     *
+     * @since  3.0.0
+     */
+    private ?string $result = null;
+
+    /**
      * Outcome of a unit: it took effect.
      *
      * @since  2.1.4
@@ -76,6 +83,16 @@ final class TaskRun
     public function id(): int
     {
         return (int) $this->row['id'];
+    }
+
+    /**
+     * Whose work it is: com_alfa, or the plugin that declared it.
+     *
+     * @since  3.0.0
+     */
+    public function owner(): string
+    {
+        return (string) ($this->row['owner'] ?? '');
     }
 
     /**
@@ -158,6 +175,46 @@ final class TaskRun
     }
 
     /**
+     * Whether a unit was recorded done, by this task or by the one it resends or runs again: a part never repeated.
+     *
+     * @param string $unit The unit.
+     *
+     * @since  3.0.0
+     */
+    public function isDone(string $unit): bool
+    {
+        foreach ([...$this->history, ...$this->earlier] as $entry) {
+            if (($entry['unit'] ?? null) === $unit && ($entry['outcome'] ?? '') === self::DONE) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Keep what the work reports, as JSON, for the settle that records it done.
+     *
+     * @param string $json The result.
+     *
+     * @since  3.0.0
+     */
+    public function keepResult(string $json): void
+    {
+        $this->result = $json;
+    }
+
+    /**
+     * What the work reported, as JSON; null when it reported nothing.
+     *
+     * @since  3.0.0
+     */
+    public function result(): ?string
+    {
+        return $this->result;
+    }
+
+    /**
      * Record a unit's outcome in the task's history now, renewing the claim and the reservation of the rest of its batch.
      *
      * Never catch around it: when the claim was lost the run must stop, and the {@see TaskFailure} it throws tells the
@@ -195,6 +252,19 @@ final class TaskRun
         }
 
         Tasks::renewReservation(db: $db, batch: (string) ($this->row['batch'] ?? ''), lease: $lease);
+    }
+
+    /**
+     * Record in the task's history why this run did what it did, e.g. that it ended without its work because its
+     * subject is gone. The line is written with the run's settle; a run whose claim was lost writes nothing.
+     *
+     * @param string $outcome The line's code, said where the history is read by COM_ALFA_TASKS_OUTCOME_ and the code.
+     *
+     * @since  3.0.0
+     */
+    public function note(string $outcome): void
+    {
+        $this->history[] = Tasks::entry(trigger: $this->trigger, userId: $this->userId, outcome: $outcome);
     }
 
     /**

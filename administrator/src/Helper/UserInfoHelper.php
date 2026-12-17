@@ -11,9 +11,11 @@ namespace Alfa\Component\Alfa\Administrator\Helper;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Site\Service\ShowOn\SubmitAuthority;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\Database\ParameterType;
+use Throwable;
 
 /**
  * Helper for #__alfa_user_info operations.
@@ -130,29 +132,6 @@ class UserInfoHelper
     }
 
     /**
-     * Returns the #__alfa_user_info.id to reference for the given field values.
-     *
-     * Decision order (logged-in users):
-     *   1. An identical row already exists -> reuse it (no write).
-     *   2. The caller EXPLICITLY named an owned row ($existingId, the
-     *      User Info edit screen) and it is not frozen by an order ->
-     *      UPDATE it (partial/merge: absent columns are preserved).
-     *      Nothing is ever updated implicitly.
-     *   3. Otherwise -> INSERT a new row: anything different from the saved
-     *      rows is NEW info (registration created the first row; every new
-     *      combination at checkout becomes another one). Rows referenced by
-     *      orders are never touched; history stays exact.
-     *
-     * Guests (id_user = 0) always INSERT.
-     *
-     * @param int $userId Owner id (0 for guests).
-     * @param array $data Raw field values keyed by field_name.
-     *
-     * @return int The id to reference (e.g. as id_address_delivery).
-     *
-     * @since   1.0.1
-     */
-    /**
      * Checkout write path: reuse, complete, or insert; never edit.
      *
      * Dedup first (identical row -> reuse). Then COMPLETION: when the data
@@ -246,6 +225,75 @@ class UserInfoHelper
         return (int) $row->id;
     }
 
+    /**
+     * A saved-info row as staff send it, validated against the same form the customer screen's User Info tab renders:
+     * the tab's save and the REST API's addresses run it.
+     *
+     * The form is built for the row's OWNER (the identity rules and per-user visibility are the customer's, not the
+     * admin's), and runs the identical authority as the storefront: fields a rule hides are pruned (so a hidden field
+     * cannot be demanded, nor smuggled in), and what remains is the FILTERED result.
+     *
+     * @param int $userId The owner's Joomla user id.
+     * @param array $posted The row as the tab posts it (uinfo): its fields under FieldsHelper::FIELDS_KEY.
+     * @param array $errors Filled with the validation messages, if any.
+     * @param string[] $laidBack The fields nobody sent, taken from the stored address: they stay as it holds them, the
+     *                           others are filtered ({@see StoredValues}).
+     *
+     * @return array The filtered field values; empty when validation failed.
+     *
+     * @since  3.0.0
+     */
+    public static function adminValues(int $userId, array $posted, array &$errors, array $laidBack = []): array
+    {
+        $form = self::adminForm(userId: $userId);
+        $posted[FieldsHelper::FIELDS_KEY] = SubmitAuthority::prune(
+            form: $form,
+            fields: FieldsHelper::getFields('cart.form', null, $userId),
+            values: (array) ($posted[FieldsHelper::FIELDS_KEY] ?? []),
+            group: FieldsHelper::FIELDS_KEY,
+        );
+
+        if (!$form->validate($posted)) {
+            foreach ($form->getErrors() as $error) {
+                $errors[] = $error instanceof Throwable ? ErrorText::of($error) : (string) $error;
+            }
+
+            return [];
+        }
+
+        $filtered = StoredValues::putBack(
+            form:     $form,
+            valid:    (array) $form->filter($posted),
+            stored:   $posted,
+            laidBack: array_map(static fn (string $name): string => FieldsHelper::FIELDS_KEY . '.' . $name, $laidBack),
+        );
+
+        return (array) ($filtered[FieldsHelper::FIELDS_KEY] ?? []);
+    }
+
+    /**
+     * Returns the #__alfa_user_info.id to reference for the given field values.
+     *
+     * Decision order (logged-in users):
+     *   1. An identical row already exists -> reuse it (no write).
+     *   2. The caller EXPLICITLY named an owned row ($existingId, the
+     *      User Info edit screen) and it is not frozen by an order ->
+     *      UPDATE it (partial/merge: absent columns are preserved).
+     *      Nothing is ever updated implicitly.
+     *   3. Otherwise -> INSERT a new row: anything different from the saved
+     *      rows is NEW info (registration created the first row; every new
+     *      combination at checkout becomes another one). Rows referenced by
+     *      orders are never touched; history stays exact.
+     *
+     * Guests (id_user = 0) always INSERT.
+     *
+     * @param int $userId Owner id (0 for guests).
+     * @param array $data Raw field values keyed by field_name.
+     *
+     * @return int The id to reference (e.g. as id_address_delivery).
+     *
+     * @since   1.0.1
+     */
     public static function insertData(int $userId, array $data, ?int $existingId = null): int
     {
         $db = Factory::getContainer()->get('DatabaseDriver');
@@ -335,14 +383,6 @@ class UserInfoHelper
     }
 
     /**
-     * Loads a single row, scoped to its owner (null when not found / not owned).
-     *
-     * @param int $id Row id.
-     *
-     *
-     * @since   1.0.1
-     */
-    /**
      * One address row by id alone, whoever it belongs to.
      *
      * The cart points at its addresses by id, and a guest's cart points at
@@ -370,6 +410,14 @@ class UserInfoHelper
         return $db->setQuery($query)->loadObject() ?: null;
     }
 
+    /**
+     * Loads a single row, scoped to its owner (null when not found / not owned).
+     *
+     * @param int $id Row id.
+     *
+     *
+     * @since   1.0.1
+     */
     public static function getRow(int $userId, int $id): ?object
     {
         if ($userId <= 0 || $id <= 0) {

@@ -18,8 +18,9 @@ use Joomla\CMS\User\User;
  * Who may read a task through the API, and who may process a job.
  *
  * Only a signed-in user reads a task. Its creator reads their own; anyone else needs the permission of the work: Tools
- * (alfa.tools) for a job or a single about anything but an order, and the orders view permission for an order's
- * single. A caller who may not read a task is told it does not exist, so its existence is never revealed. Processing
+ * (alfa.tools) for a job or a single about anything but an order, and the orders view permission for core's single
+ * about an order. An extension's task about an order is read with Tools: nothing may infer what an extension's work
+ * needs. A caller who may not read a task is told it does not exist, so its existence is never revealed. Processing
  * a job needs Tools, whoever created it.
  *
  * @since  2.2.0
@@ -27,9 +28,17 @@ use Joomla\CMS\User\User;
 final class TaskAccess
 {
     /**
+     * The permission that lists every task and processes a job: Tools (named once, for the check below and for
+     * the REST controller's declaration that the API routes page lists).
+     *
+     * @since  3.0.0
+     */
+    public const TOOLS_PERMISSION = 'alfa.tools';
+
+    /**
      * Whether a user may read a task.
      *
-     * @param array<string, mixed> $row The task's row: type, subject_type and created_by at least.
+     * @param array<string, mixed> $row The task's row: type, owner, subject_type and created_by at least.
      * @param User $user Who asks.
      *
      * @since  2.2.0
@@ -46,7 +55,7 @@ final class TaskAccess
             return true;
         }
 
-        if ($row['type'] === Tasks::TYPE_SINGLE && $row['subject_type'] === 'order') {
+        if ($row['type'] === Tasks::TYPE_SINGLE && $row['subject_type'] === 'order' && (string) ($row['owner'] ?? '') === DueRead::CORE_OWNER) {
             return AlfaHelper::can(section: 'orders', action: 'view', user: $user);
         }
 
@@ -62,6 +71,6 @@ final class TaskAccess
      */
     public static function canUseTools(User $user): bool
     {
-        return !$user->guest && (int) $user->id > 0 && (bool) $user->authorise('alfa.tools', 'com_alfa');
+        return !$user->guest && (int) $user->id > 0 && (bool) $user->authorise(self::TOOLS_PERMISSION, 'com_alfa');
     }
 }

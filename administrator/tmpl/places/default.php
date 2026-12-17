@@ -16,6 +16,7 @@ use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
+use Alfa\Component\Alfa\Administrator\Button\RowLock;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Actions;
 
@@ -31,6 +32,8 @@ $listOrder = $this->escape($this->state->get('list.ordering'));
 $listDirn  = $this->escape($this->state->get('list.direction'));
 $orderName = 'a.ordering';
 $saveOrder = $listOrder == $orderName;
+$treeOrder = $this->treeOrder;
+$hasFilters = !empty($this->activeFilters);
 
 if ($saveOrder && !empty($this->items)) {
 	$saveOrderingUrl = 'index.php?option=com_alfa&task=places.saveOrderAjax&tmpl=component&' . Session::getFormToken() . '=1';
@@ -46,6 +49,8 @@ if ($saveOrder && !empty($this->items)) {
 			<div id="j-main-container" class="j-main-container">
 			<?php echo LayoutHelper::render('joomla.searchtools.default', array('view' => $this)); ?>
 
+			<?php echo LayoutHelper::render('places.tip', $this->placesTip, null, ['component' => 'com_alfa', 'client' => 1]); ?>
+
 				<div class="clearfix"></div>
 				<?php if (empty($this->items)) : ?>
 					<div class="alert alert-info">
@@ -57,12 +62,14 @@ if ($saveOrder && !empty($this->items)) {
 // Plugin-contributed columns. No anchors are declared for this grid yet, so every
 // contribution folds into Columns::END and renders after the last core column.
 $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
-?><?php echo $this->renderSlot('before-grid'); ?><?php echo Actions::bulkBar($this->pluginBulkActions ?? []); ?>				<table class="table table-striped" id="placeList">
+?><?php echo $this->renderSlot('before-grid'); ?><?php echo Actions::bulkBar($this->pluginBulkActions ?? []); ?>
+				<div class="table-responsive">
+				<table class="table table-striped" id="placeList" data-name="com_alfa.places">
 					<thead>
 					<tr>
-						<th class="w-1 text-center">
+						<td class="w-1 text-center">
                             <?php echo HTMLHelper::_('grid.checkall'); ?>
-						</th>
+						</td>
 						
 					<?php if (isset($this->items[0]->ordering)): ?>
 					<th scope="col" class="w-1 text-center d-none d-md-table-cell">
@@ -78,10 +85,10 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 					</th>
 						
 						<th class='left'>
-							<?php echo HTMLHelper::_('searchtools.sort',  'COM_ALFA_PLACES_NAME', 'a.name', $listDirn, $listOrder); ?>
+							<?php echo HTMLHelper::_('searchtools.sort',  'COM_ALFA_PLACES_NAME', 'name', $listDirn, $listOrder); ?>
 						</th>
 						<th class='left'>
-							<?php echo HTMLHelper::_('searchtools.sort',  'COM_ALFA_PLACES_CODE2', 'a.code2', $listDirn, $listOrder); ?>
+							<?php echo HTMLHelper::_('searchtools.sort',  'COM_ALFA_PLACES_ISO_CODE', 'a.code2', $listDirn, $listOrder); ?>
 						</th>
 						<th class='left'>
 							<?php echo HTMLHelper::_('searchtools.sort',  'COM_ALFA_PLACES_CODE3', 'a.code3', $listDirn, $listOrder); ?>
@@ -99,8 +106,8 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 					<?php foreach ($this->items as $i => $item) :
 						$ordering   = ($listOrder == 'a.ordering');
 						$canEdit    = AlfaHelper::can(section: 'places', action: 'edit', user: $user);
-						$canCheckin = $canEdit; // check-in is part of editing
 						$canChange  = AlfaHelper::can(section: 'places', action: 'edit.state', user: $user);
+						$canCreate  = AlfaHelper::can(section: 'places', action: 'create', user: $user);
 						?>
 						<tr class="row<?php echo $i % 2; ?>" data-draggable-group='1' data-transition>
 							<td class="text-center">
@@ -130,27 +137,41 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 								<?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'places.', $canChange, 'cb'); ?>
 							</td>
 							
-							<td>
+							<?php // In the tree order a place sits under its parent, one step in a level; in any other, or found by a search or a filter, its trail says where it is. ?>
+							<td class="has-context"<?php echo $treeOrder && (int) $item->depth > 0 ? ' style="padding-inline-start: ' . (0.5 + 1.5 * min(8, (int) $item->depth)) . 'rem;"' : ''; ?> data-places-depth="<?php echo (int) $item->depth; ?>">
 								<?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-									<?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'places.', $canCheckin); ?>
+									<?php echo RowLock::icon(index: $i, row: $item, list: 'places', user: $user); ?>
 								<?php endif; ?>
 								<?php if ($canEdit) : ?>
-									<a href="<?php echo Route::_('index.php?option=com_alfa&task=place.edit&id='.(int) $item->id); ?>">
-									<?php echo str_repeat('-',$item->depth) . ' ' . $this->escape($item->name); ?>
-									</a>
+									<a href="<?php echo Route::_('index.php?option=com_alfa&task=place.edit&id='.(int) $item->id); ?>"><?php echo $this->escape($item->name); ?></a>
 								<?php else : ?>
-												<?php echo str_repeat('-',$item->depth) . ' ' . $this->escape($item->name); ?>
+									<?php echo $this->escape($item->name); ?>
+								<?php endif; ?>
+								<?php if (!empty($item->source_retired)) : ?>
+									<span class="badge bg-warning text-dark" title="<?php echo $this->escape(Text::sprintf('COM_ALFA_PLACES_RETIRED_SINCE', $item->source_retired)); ?>"><?php echo Text::_('COM_ALFA_PLACES_RETIRED'); ?></span>
+								<?php elseif (empty($item->source_key)) : ?>
+									<span class="badge bg-secondary"><?php echo Text::_('COM_ALFA_PLACES_OWN'); ?></span>
+								<?php endif; ?>
+								<?php if (isset($this->countryRows[(int) $item->id])) : ?>
+									<?php echo LayoutHelper::render('places.country', ['id' => (int) $item->id, 'i' => $i, 'canLoad' => $canCreate] + $this->countryRows[(int) $item->id], null, ['component' => 'com_alfa', 'client' => 1]); ?>
+								<?php endif; ?>
+								<?php if ((string) ($item->trail ?? '') !== '' && (!$treeOrder || $hasFilters)) : ?>
+									<div class="small text-muted" data-places-trail><?php echo $this->escape((string) $item->trail); ?></div>
 								<?php endif; ?>
 
 							</td>
 							<td>
-								<?php echo $item->code2; ?>
+								<?php echo $this->escape((string) ($item->code2 !== '' ? $item->code2 : ($item->subdivision_code ?? ''))); ?>
 							</td>
 							<td>
 								<?php echo $item->code3; ?>
 							</td>
 							<td>
-								<?php echo $this->escape($item->currency_name ?? ''); ?>
+								<?php if ((string) ($item->currency_name ?? '') !== '') : ?>
+									<?php echo $this->escape((string) $item->currency_name); ?>
+								<?php elseif ((string) ($item->currency_inherited ?? '') !== '') : ?>
+									<span class="text-muted" data-places-currency="inherited"><?php echo $this->escape(Text::sprintf('COM_ALFA_PLACES_CURRENCY_INHERITED', (string) $item->currency_inherited)); ?></span>
+								<?php endif; ?>
 							</td>
 
 							<td class="d-none d-lg-table-cell">
@@ -163,6 +184,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
 					<?php endforeach; ?>
 					</tbody>
 				</table>
+				</div>
 
 				<?php echo $this->pagination->getListFooter(); ?>
 				<?php endif; ?>

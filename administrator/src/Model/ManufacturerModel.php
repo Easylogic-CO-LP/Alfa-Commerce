@@ -13,22 +13,26 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Event\Catalog\PricesChangedEvent;
-use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualAliasConfig;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Model\Traits\HasFeaturedTrait;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogueFacts;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\EntityChangeNotifier;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\RuleScopeGuard;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ScopeDeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Projection\ProjectionManager;
+use Alfa\Component\Alfa\Administrator\Service\Search\SearchScope;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Table\Table;
+use Joomla\Database\DatabaseInterface;
 use RuntimeException;
 use Throwable;
 
@@ -39,11 +43,29 @@ use Throwable;
  */
 class ManufacturerModel extends AlfaAdminModel
 {
+    use HasFeaturedTrait;
+
+    /**
+     * The records carry an edit lock: their form takes it and the list's Check-in releases it.
+     *
+     * @var bool
+     * @since  3.0.0
+     */
+    protected $checks_out = true;
+
     /**
      * @var string The entity a plugin targets with $context->targets('manufacturer').
      * @since  2.0.0
      */
     protected string $alfaEntity = 'manufacturer';
+
+    /**
+     * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
+     *
+     * @var list<int>
+     * @since  3.0.0
+     */
+    protected array $listStates = [1, 0, 2, -2];
 
     /**
      * @var string The prefix to use with controller messages.
@@ -149,21 +171,21 @@ class ManufacturerModel extends AlfaAdminModel
         );
 
         if ($aliasClashes['refuse'] !== []) {
-            $this->setError(implode(' ', $aliasClashes['refuse']));
-
-            return false;
+            return $this->refuseField(pointer: $aliasClashes['at'], sentence: implode(' ', $aliasClashes['refuse']), code: 'taken', escaped: true);
         }
 
-        // A thumbnail the gallery names must be an image file of the media folders (2.2.1, MediaHelper::thumbnailRefusals()):
+        // A thumbnail the gallery names must be an image file of the media folders (MediaHelper::thumbnailRefusals()):
         // a save naming any other is refused before anything is written, from the form and the API alike, so the
         // gallery keeps the thumbnails it stores.
         $thumbnailRefusals = MediaHelper::thumbnailRefusals(mediaData: (array) ($data['media'] ?? []));
 
         if ($thumbnailRefusals !== []) {
-            $this->setError(implode(' ', $thumbnailRefusals));
-
-            return false;
+            return $this->refuseField(pointer: '/media', sentence: implode(' ', $thumbnailRefusals), escaped: true);
         }
+
+        // What the products' catalogue data hold of the manufacturer (its state, its name and alias in each language),
+        // as it is before the save: they are rebuilt below only when the save changes it (CatalogueFacts).
+        $factsBefore = $isNew ? null : CatalogueFacts::linked(db: $this->getDatabase(), table: '#__alfa_manufacturers', languageKey: 'id_manufacturer', id: (int) $pk);
 
         if (!parent::save($data)) {
             return false;
@@ -195,10 +217,17 @@ class ManufacturerModel extends AlfaAdminModel
                 itemId:         $currentId,
                 mediaOrigin:    $this->name,
                 customFileName: $data['alias_' . $defaultLangTag] ?? '',
+                // A copy (the form's Save as Copy posts task save2copy with the original's id) takes the original's
+                // images as its own rows.
+                copiedFrom:     RequestScalar::cmd($input, 'task') === 'save2copy' ? RequestScalar::int($input, 'id') : 0,
             );
         }
 
-        $this->resyncLinkedItems($currentId);
+        // Its products' catalogue data, rebuilt when the save changed what they hold of it: a description, a picture or a
+        // meta text is read live by the pages that show it, so a save of those alone queues nothing.
+        if ($factsBefore === null || $factsBefore !== CatalogueFacts::linked(db: $this->getDatabase(), table: '#__alfa_manufacturers', languageKey: 'id_manufacturer', id: (int) $currentId)) {
+            $this->resyncLinkedItems($currentId);
+        }
 
         // AFTER the per-language rows are written (saveMultilingualData above): a
         // listener materialising this manufacturer re-reads names/descriptions, so
@@ -212,13 +241,18 @@ class ManufacturerModel extends AlfaAdminModel
      * Re-sync the search documents of every item carrying this manufacturer.
      *
      * The brand's name and publication state are both copied into each linked item's
-     * stored document, so one edit here changes many documents. Run unconditionally,
+     * stored document, so one edit here changes many documents. A save asks it only when it
+     * changed one of those (CatalogueFacts::linked()). Run whatever the search setting,
      * not only when brand names are searchable: with the setting off the projected
      * text is identical and the indexer's hash comparison makes the sweep write-free,
      * whereas skipping it would leave a stale index the day the setting is enabled.
      *
      * Never fatal: a search index is downstream of the catalogue and must not be
      * able to fail a save or a state change.
+     *
+     * By the work policy (ProjectionManager::syncWhere()): the items are read with
+     * its LIMIT and rebuilt now when few enough, otherwise marked and left to the
+     * background work, which the operator is told.
      *
      * @param int ...$manufacturerIds The saved or state-changed manufacturer ids.
      *
@@ -234,26 +268,42 @@ class ManufacturerModel extends AlfaAdminModel
         }
 
         try {
-            $db = $this->getDatabase();
+            $done = (new ProjectionManager())->syncWhere(
+                condition: self::linkedCondition(db: $this->getDatabase(), manufacturerIds: $manufacturerIds),
+                cause:     PricesChangedEvent::CAUSE_MANUFACTURER,
+                causeId:   \count($manufacturerIds) === 1 ? (int) $manufacturerIds[0] : 0,
+                // A brand's name is in its products' search words only when the shop's search covers brand names.
+                words:     SearchScope::fromConfig()->manufacturers,
+            );
 
-            $affectedItems = array_map('intval', (array) $db->setQuery(
-                $db->getQuery(true)
-                    ->select('DISTINCT ' . $db->quoteName('item_id'))
-                    ->from($db->quoteName('#__alfa_items_manufacturers'))
-                    ->whereIn($db->quoteName('manufacturer_id'), $manufacturerIds),
-            )->loadColumn());
-
-            if ($affectedItems !== []) {
-                (new ProjectionManager())->syncItems($affectedItems, cause: PricesChangedEvent::CAUSE_MANUFACTURER, causeId: \count($manufacturerIds) === 1 ? (int) $manufacturerIds[0] : 0);
+            if (!$done) {
+                $this->alfaSayCatalogueFollows();
             }
         } catch (Throwable $e) {
             Log::add(
                 '[ManufacturerModel] Search re-sync failed for manufacturer(s) '
-                . implode(', ', $manufacturerIds) . ': ' . $e->getMessage(),
+                . implode(', ', $manufacturerIds) . ': ' . ErrorText::of($e),
                 Log::WARNING,
                 'com_alfa',
             );
         }
+    }
+
+    /**
+     * The items carrying some manufacturers, as a condition on #__alfa_items (the work policy reads and marks by it):
+     * the model's saves and deletes and the list's inline rename name them alike.
+     *
+     * @param DatabaseInterface $db The database.
+     * @param int[] $manufacturerIds The manufacturers.
+     *
+     * @since  3.0.0
+     */
+    public static function linkedCondition(DatabaseInterface $db, array $manufacturerIds): string
+    {
+        $manufacturerIds = array_values(array_filter(array_map('intval', $manufacturerIds), static fn (int $id): bool => $id > 0));
+
+        return $manufacturerIds === [] ? '0 = 1' : $db->quoteName('id') . ' IN (SELECT ' . $db->quoteName('item_id') . ' FROM ' . $db->quoteName('#__alfa_items_manufacturers')
+            . ' WHERE ' . $db->quoteName('manufacturer_id') . ' IN (' . implode(',', $manufacturerIds) . '))';
     }
 
     /**
@@ -279,16 +329,14 @@ class ManufacturerModel extends AlfaAdminModel
 
         // Permission first: the linked-item read below is work a user who may not delete
         // manufacturers must not trigger.
-        if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 
-        $db = $this->getDatabase();
+        $db = $this->alfaDriver();
 
-        $affectedItems = [];
+        $reached = [];
+        $projections = new ProjectionManager();
 
         // ONE TRANSACTION: the rule-scope judgement, the rows and every pivot that
         // names them. The judgement locks the rule pivots it reads, so no rule editor
@@ -296,7 +344,7 @@ class ManufacturerModel extends AlfaAdminModel
         // leaves every row where it was.
         $requested = $pks;
 
-        // Every delete veto, Alfa's and Joomla's, before the transaction and its locks (2.1.4, design 0.2): no plugin code
+        // Every delete veto, Alfa's and Joomla's, before the transaction and its locks: no plugin code
         // runs under them.
         if (!$this->alfaAskBeforeDelete(pks: (array) $pks)) {
             return false;
@@ -318,12 +366,10 @@ class ManufacturerModel extends AlfaAdminModel
 
                 // Read BEFORE the pivot is emptied below: every one of these items carries
                 // this manufacturer's id and per-language name inside its search document.
-                $affectedItems = array_map('intval', (array) $db->setQuery(
-                    $db->getQuery(true)
-                        ->select('DISTINCT ' . $db->quoteName('item_id'))
-                        ->from($db->quoteName('#__alfa_items_manufacturers'))
-                        ->whereIn($db->quoteName('manufacturer_id'), $pks),
-                )->loadColumn());
+                // Read by the work policy: few enough are rebuilt after the commit, more
+                // are marked here, in this transaction, and left to the background work.
+                // Their search words lose the brand's name when the shop's search covers brand names.
+                $reached = $projections->reachBefore(condition: self::linkedCondition(db: $db, manufacturerIds: $pks), words: SearchScope::fromConfig()->manufacturers);
 
                 $this->alfaDeleteAsked = true;
 
@@ -383,8 +429,8 @@ class ManufacturerModel extends AlfaAdminModel
                 tableName:         '#__alfa_manufacturers',
             );
 
-            if ($affectedItems !== []) {
-                (new ProjectionManager())->syncItems($affectedItems, cause: PricesChangedEvent::CAUSE_MANUFACTURER, causeId: \count($pks) === 1 ? (int) reset($pks) : 0);
+            if ($reached !== [] && !$projections->syncReached(itemIds: $reached, cause: PricesChangedEvent::CAUSE_MANUFACTURER, causeId: \count($pks) === 1 ? (int) reset($pks) : 0)) {
+                $this->alfaSayCatalogueFollows();
             }
 
             // Remove the manufacturers' media (rows; files when media_full_deletion is on).
@@ -502,6 +548,9 @@ class ManufacturerModel extends AlfaAdminModel
     {
         $table->modified = Factory::getDate()->toSql();
 
+        // Featured or not: a REST write of false or null is not featured, never an empty value the column refuses.
+        $table->featured = (int) (bool) ($table->featured ?? 0);
+
         if (empty($table->publish_up)) {
             $table->publish_up = null;
         }
@@ -510,6 +559,6 @@ class ManufacturerModel extends AlfaAdminModel
             $table->publish_down = null;
         }
 
-        return parent::prepareTable($table);
+        parent::prepareTable($table);
     }
 }

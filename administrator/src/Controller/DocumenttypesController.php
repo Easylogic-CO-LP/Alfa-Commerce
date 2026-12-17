@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Controller\Traits\AnswersListTasks;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Service\DocumentTypes\DocumentTypeRegistry;
 use Joomla\CMS\Language\Text;
@@ -26,6 +27,8 @@ use Joomla\CMS\Router\Route;
  */
 class DocumenttypesController extends AdminController
 {
+    use AnswersListTasks;
+
     /**
      * Proxy to the edit model.
      *

@@ -16,6 +16,7 @@ use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Alfa\Component\Alfa\Administrator\Helper\Actions;
+use Alfa\Component\Alfa\Administrator\Button\RowLock;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
 
@@ -64,12 +65,13 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
             		<?php echo \Joomla\CMS\Language\Text::_("JGLOBAL_NO_MATCHING_RESULTS"); ?>
             	</div>
             <?php else : ?>
-            <table class="table table-striped" id="orderStatusesList">
+            <div class="table-responsive">
+            <table class="table table-striped" id="orderStatusesList" data-name="com_alfa.orderstatuses">
                 <thead>
                 <tr>
-                    <th class="w-1 text-center">
+                    <td class="w-1 text-center">
                         <?php echo HTMLHelper::_('grid.checkall'); ?>
-                    </th>
+                    </td>
 
                     <?php if (isset($this->items[0]->ordering)): ?>
                         <th scope="col" class="w-1 text-center d-none d-md-table-cell">
@@ -84,7 +86,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                     </th>
 
                     <th scope="col">
-                        <?php echo HTMLHelper::_('searchtools.sort','Name','a.name', $listDirn, $listOrder); ?>
+                        <?php echo HTMLHelper::_('searchtools.sort', 'COM_ALFA_ORDERSTATUSES_NAME', 'name', $listDirn, $listOrder); ?>
                     </th>
 
                     <th scope="col">
@@ -92,7 +94,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                     </th>
 
                     <th scope="col">
-                        <?php echo HTMLHelper::_('searchtools.sort','Operation','a.stock_operation', $listDirn, $listOrder); ?>
+                        <?php echo HTMLHelper::_('searchtools.sort', 'COM_ALFA_FORM_LBL_STOCK_OPERATION', 'a.stock_operation', $listDirn, $listOrder); ?>
                     </th>
 
                     <th scope="col" class="w-3 d-none d-lg-table-cell" >
@@ -106,7 +108,6 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                 <?php foreach ($this->items as $i => $item) :
                     $ordering   = ($listOrder == 'a.ordering');
                     $canEdit    = AlfaHelper::can(section: 'orderstatuses', action: 'edit', user: $user);
-                    $canCheckin = $canEdit;
                     $canChange  = AlfaHelper::can(section: 'orderstatuses', action: 'edit.state', user: $user);
                     ?>
 
@@ -139,9 +140,9 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                             <?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'orderstatuses.', $canChange, 'cb'); ?>
                         </td>
 
-                        <td>
+                        <td class="has-context">
                             <?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-                                <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'orderstatuses.', $canCheckin); ?>
+                                <?php echo RowLock::icon(index: $i, row: $item, list: 'orderstatuses', user: $user); ?>
                             <?php endif; ?>
                             <?php if ($canEdit) : ?>
                                 <a 
@@ -163,12 +164,13 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                             <?php
                             echo $flagBadge((bool) ($item->is_initial ?? 0),   Text::_('COM_ALFA_ORDERSTATUSES_BADGE_INITIAL'))
                                 . ' ' . $flagBadge((bool) ($item->is_cancelled ?? 0), Text::_('COM_ALFA_ORDERSTATUSES_BADGE_CANCELLED'))
+                                . ' ' . $flagBadge((bool) ($item->is_customer_cancel ?? 0), Text::_('COM_ALFA_ORDERSTATUSES_BADGE_CUSTOMER_CANCEL'))
                                 . ' ' . $flagBadge((bool) ($item->is_completed ?? 0), Text::_('COM_ALFA_ORDERSTATUSES_BADGE_COMPLETED'));
                             ?>
                         </td>
 
                         <td>
-                            <?php echo $item->stock_operation?'Keep in stock':'Remove from stock'; ?>
+                            <?php echo Text::_($item->stock_operation ? 'COM_ALFA_ORDERSTATUS_STOCK_KEEP' : 'COM_ALFA_ORDERSTATUS_STOCK_REMOVE'); ?>
                         </td>
 
                         <td class="d-none d-lg-table-cell text-center">
@@ -180,6 +182,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                 <?php endforeach; ?>
                 </tbody>
             </table>
+            </div>
 
             <?php echo $this->pagination->getListFooter(); ?>
             <?php endif; ?>

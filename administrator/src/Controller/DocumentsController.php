@@ -13,9 +13,11 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentIssuer;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentRenderer;
+use Alfa\Component\Alfa\Administrator\Service\Document\DocumentWords;
 use Alfa\Component\Alfa\Administrator\Service\Document\PdfLibraryMissingException;
 use Alfa\Component\Alfa\Administrator\Service\Document\PdfRenderer;
 use Joomla\CMS\Language\Text;
@@ -59,7 +61,7 @@ class DocumentsController extends BaseController
      * stored it (read as text, so markup is dropped): it is kept
      * under the document's own user-state key and the redirect carries
      * `kept=1`, the one open of the form that reads it back, the pattern the
-     * issue and replacement modals follow (since 2.0.0).
+     * issue and replacement modals follow.
      *
      *
      * @since  2.0.0
@@ -68,7 +70,7 @@ class DocumentsController extends BaseController
     {
         $this->checkToken();
 
-        $app = $this->app;
+        $app = WebApp::of($this->app);
         $id = RequestScalar::int($this->input, 'id');
         $stateKey = 'com_alfa.edit.documents.void.' . $id;
 
@@ -88,7 +90,7 @@ class DocumentsController extends BaseController
             $app->enqueueMessage(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 'error');
             // Back to the form, which asks the same permission and refuses
             // inside the modal, never the Documents list loaded into the
-            // dialog (F-35).
+            // dialog.
             $this->setRedirect(Route::_($formUrl, false));
 
             return;
@@ -111,17 +113,14 @@ class DocumentsController extends BaseController
             $success = true;
             $app->setUserState($stateKey, null);
             $app->enqueueMessage(
-                Text::sprintf('COM_ALFA_DOCUMENTS_VOIDED_OK', (string) $document->number_formatted),
+                Text::sprintf('COM_ALFA_DOCUMENTS_VOIDED_OK', htmlspecialchars((string) $document->number_formatted, ENT_QUOTES, 'UTF-8')),
                 'success',
             );
         } catch (Throwable $e) {
             // Kept for the redisplay, so the operator corrects rather than
-            // retypes it (F-26). Escaped: the refusal's words are not ours,
-            // and the message queue renders HTML (F-14). A refusal the issuer
-            // can put in the operator's words is shown in them; its technical
-            // message stays the exception's and the log's.
+            // retypes it. Escaped: the message queue renders HTML.
             $app->setUserState($stateKey, ['reason' => $reason]);
-            $app->enqueueMessage(htmlspecialchars(DocumentRefusedException::in($e)?->operatorText() ?? $e->getMessage(), ENT_QUOTES, 'UTF-8'), 'error');
+            $app->enqueueMessage(htmlspecialchars(DocumentWords::said($e), ENT_QUOTES, 'UTF-8'), 'error');
         }
 
         $this->setRedirect(Route::_($success ? $returnUrl : $formUrl . '&kept=1', false));
@@ -138,9 +137,11 @@ class DocumentsController extends BaseController
      */
     public function cancelVoid(): void
     {
+        $app = WebApp::of($this->app);
+
         $id = RequestScalar::int($this->input, 'id');
 
-        $this->app->setUserState('com_alfa.edit.documents.void.' . $id, null);
+        $app->setUserState('com_alfa.edit.documents.void.' . $id, null);
 
         $this->setRedirect(Route::_(
             "index.php?option={$this->option}"
@@ -163,7 +164,9 @@ class DocumentsController extends BaseController
      */
     public function printDocument(): void
     {
-        if (!AlfaHelper::can(section: 'documents', action: 'view', user: $this->app->getIdentity())) {
+        $app = WebApp::of($this->app);
+
+        if (!AlfaHelper::can(section: 'documents', action: 'view', user: $app->getIdentity())) {
             throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
         }
 
@@ -172,26 +175,32 @@ class DocumentsController extends BaseController
         try {
             $html = DocumentRenderer::render(documentId: $id);
         } catch (Throwable $e) {
-            throw new RuntimeException($e->getMessage(), 404);
+            // Joomla's error page shows the reason in staff's words.
+            throw new RuntimeException(DocumentWords::said($e), 404);
         }
 
         // Raw standalone page: bypass the admin template entirely.
-        $this->app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
-        $this->app->sendHeaders();
+        $app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
+        $app->sendHeaders();
         echo $html;
-        $this->app->close();
+        $app->close();
     }
 
     /**
      * Serve the document's PDF, rendered on demand from the frozen entity
      * (nothing is stored). GET, opened in a tab.
      *
+     * While the PDF library, or a library it needs, is missing or disabled the
+     * PDF is refused with a plain message on the documents list: the
+     * print view still shows the document.
      *
      * @since  2.0.0
      */
     public function downloadPdf(): void
     {
-        if (!AlfaHelper::can(section: 'documents', action: 'view', user: $this->app->getIdentity())) {
+        $app = WebApp::of($this->app);
+
+        if (!AlfaHelper::can(section: 'documents', action: 'view', user: $app->getIdentity())) {
             throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
         }
 
@@ -208,22 +217,25 @@ class DocumentsController extends BaseController
             $document = $db->loadObject();
 
             if ($document === null) {
-                throw new RuntimeException("Document #{$id} does not exist.", 404);
+                throw DocumentRefusedException::gone(documentId: $id);
             }
 
             $bytes = PdfRenderer::pdfBytes(documentId: $id);
         } catch (PdfLibraryMissingException $e) {
-            // The PDF library, which ships with the package, was removed: 503 with the sentence that names it (2.2.1).
-            throw new RuntimeException(Text::_('COM_ALFA_DOCUMENT_PDF_LIBRARY_MISSING'), 503, $e);
+            $this->setRedirect(Route::_('index.php?option=com_alfa&view=documents', false), PdfRenderer::refusalText($e), 'error');
+
+            return;
         } catch (Throwable $e) {
-            throw new RuntimeException($e->getMessage(), 500);
+            // A document that is gone answers 404; any other failure is the site's (500). Joomla's error page shows the
+            // reason in staff's words.
+            throw new RuntimeException(PdfRenderer::refusalText($e), DocumentRefusedException::in($e) !== null ? 404 : 500);
         }
 
-        $this->app->setHeader('Content-Type', 'application/pdf', true);
-        $this->app->setHeader('Content-Disposition', 'inline; filename="' . PdfRenderer::filename($document) . '"', true);
-        $this->app->setHeader('Content-Length', (string) \strlen($bytes), true);
-        $this->app->sendHeaders();
+        $app->setHeader('Content-Type', 'application/pdf', true);
+        $app->setHeader('Content-Disposition', 'inline; filename="' . PdfRenderer::filename($document) . '"', true);
+        $app->setHeader('Content-Length', (string) \strlen($bytes), true);
+        $app->sendHeaders();
         echo $bytes;
-        $this->app->close();
+        $app->close();
     }
 }

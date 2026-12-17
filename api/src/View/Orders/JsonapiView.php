@@ -12,15 +12,21 @@ namespace Alfa\Component\Alfa\Api\View\Orders;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
+use Alfa\Component\Alfa\Administrator\Service\Order\WriteWarnings;
+use Alfa\Component\Alfa\Api\Helper\ApiDocument;
 use Alfa\Component\Alfa\Api\View\ListsRequestTasks;
 use Joomla\CMS\MVC\View\JsonApiView as BaseApiView;
 
 /**
  * The Orders view
  *
- * Never render: secure_key (guest-tracking token), ip_address (PII), note
- * (internal), the _items/_shipments/_payments/_discounts/_contributions raw
- * arrays or any Money/Currency object properties.
+ * Never render: secure_key (guest-tracking token), ip_address (PII), the
+ * _items/_shipments/_payments/_discounts/_contributions raw arrays or any
+ * Money/Currency object properties. One order's read carries its internal note
+ * (note), staff's own, as the order screen shows it to staff with Orders: View;
+ * the list does not. history is the customer's view of the timeline (status
+ * changes with their notes to the customer, and the status e-mails sent again),
+ * never the internal note's saves or staff's records.
  *
  * @since  1.0.0
  */
@@ -53,7 +59,7 @@ class JsonApiView extends BaseApiView
         'id_order_status',
         'status_name',
         'payment_status',
-        // How far the order has gone out, as the list route says it (2.2.1).
+        // How far the order has gone out, as the list route says it.
         'fulfillment_status',
         'fulfillment_percentage',
         // The payment facts the item MODEL already computes. They were derived
@@ -75,12 +81,19 @@ class JsonApiView extends BaseApiView
         'total_paid_real',
         'total_refunded_real',
         'customer_note',
+        // The internal note, staff's own: read and written as the order screen does.
+        'note',
         'source',
+        // The other system's name and its id of the order, both or neither.
+        'external_source',
+        'external_reference',
         'state',
         'created',
         'modified',
         'lines',
         'payments',
+        'disputes',
+        'coupons',
         'shipments',
         'contributions',
         'history',
@@ -124,6 +137,8 @@ class JsonApiView extends BaseApiView
         'id_currency',
         'currency',
         'source',
+        'external_source',
+        'external_reference',
         'state',
         'created',
         'modified',
@@ -148,7 +163,7 @@ class JsonApiView extends BaseApiView
             $model = $this->getModel();
 
             try {
-                $item = $this->prepareItem($model->getItem());
+                $item = $this->prepareItem($model->getApiItem());
             } catch (OrderCurrencyException $e) {
                 $item = $this->prepareItem($model->getItemWithoutCurrency(orderId: $e->orderId()));
             }
@@ -157,6 +172,49 @@ class JsonApiView extends BaseApiView
         // The request's singles about this order too: an integration sees an e-mail held without asking again.
         $this->addRequestTasks(subjectType: 'order', subjectId: (int) ($item->id ?? 0));
 
+        // What the write that answers with this order changed or left out on its own: each {code, detail,
+        // pointer}, for example a second parcel's charge set to 0 (shipping_charged_once) or a detail field the shop's
+        // display rule hides (hidden_by_rule).
+        $warnings = WriteWarnings::take();
+
+        if ($warnings !== []) {
+            ApiDocument::of($this->getDocument())->addMeta('warnings', $warnings);
+        }
+
         return parent::displayItem($item);
+    }
+
+    /**
+     * Answer a page of orders, with meta.reconciliation when filter[reconciliation] or filter[overpaid] narrowed it.
+     *
+     * Those two filters answer from the reconciliation check the shop keeps, a background job that runs daily and a
+     * few minutes after an order's payments, documents, lines or coupons change, so the answer says where that check
+     * stands: {state, checked_at, stale_since}. state is never (not checked yet, so the filters list no order), running
+     * (a check is on, and the orders listed are those of the check before it), complete, stale (an order changed after
+     * the check, since stale_since) or failed (the last check failed, and the orders listed are those of the check
+     * before it). checked_at is when the check the list answers from finished, null when none has. Times are UTC, as
+     * every time the API publishes.
+     *
+     * @param array|null $items The items, prepared; read from the model when null.
+     *
+     * @return string The document.
+     *
+     * @since  3.0.0
+     */
+    public function displayList(?array $items = null)
+    {
+        /** @var \Alfa\Component\Alfa\Api\Model\OrdersModel $model */
+        $model = $this->getModel();
+        $status = $model->getReconciliationStatus();
+
+        if ($status !== null) {
+            ApiDocument::of($this->getDocument())->addMeta('reconciliation', [
+                'state' => (string) $status['state'],
+                'checked_at' => isset($status['summary']['finished_at']) ? (string) $status['summary']['finished_at'] : null,
+                'stale_since' => $status['stale_since'] === null ? null : (string) $status['stale_since'],
+            ]);
+        }
+
+        return parent::displayList($items);
     }
 }

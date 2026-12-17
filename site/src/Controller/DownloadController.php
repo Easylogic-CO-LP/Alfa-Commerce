@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Site\Controller;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Download\Entitlements;
 use Alfa\Component\Alfa\Administrator\Service\Download\Storage;
 use Joomla\CMS\Factory;
@@ -57,7 +58,7 @@ class DownloadController extends BaseController
      */
     public function serve()
     {
-        $app = $this->app;
+        $app = WebApp::of($this->app);
         $input = $app->getInput();
 
         $token = (string) RequestScalar::read($input, 'token', '', 'alnum');
@@ -241,7 +242,8 @@ class DownloadController extends BaseController
     }
 
     /**
-     * Minimal order row for the gates (status, owner, guest key).
+     * Minimal order row for the gates (status, owner, guest key); none for an order in the trash, whose files are no
+     * longer served.
      *
      * @param int $orderId Order PK.
      *
@@ -255,6 +257,7 @@ class DownloadController extends BaseController
             ->select($db->quoteName(['id', 'id_user', 'id_order_status', 'secure_key']))
             ->from($db->quoteName('#__alfa_orders'))
             ->where($db->quoteName('id') . ' = :id')
+            ->where($db->quoteName('state') . ' != -2')
             ->bind(':id', $orderId);
 
         $db->setQuery(query: $query);
@@ -279,7 +282,9 @@ class DownloadController extends BaseController
      */
     protected function deny(string $message): void
     {
-        $this->app->enqueueMessage($message, 'warning');
-        $this->app->redirect(Uri::root());
+        $app = WebApp::of($this->app);
+
+        $app->enqueueMessage($message, 'warning');
+        $app->redirect(Uri::root());
     }
 }

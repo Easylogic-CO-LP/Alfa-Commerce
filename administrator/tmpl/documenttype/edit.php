@@ -12,6 +12,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Router\Route;
 
 $wa = $this->getDocument()->getWebAssetManager();
@@ -30,7 +31,8 @@ $semantics = [
     'COM_ALFA_DOCUMENTTYPE_HEADING_POOL' => Text::_('COM_ALFA_DOCTYPE_POOL_' . strtoupper((string) $item->quantity_pool)),
     'COM_ALFA_DOCUMENTTYPE_SEM_SHOWS_PRICES' => Text::_((int) $item->shows_prices === 1 ? 'JYES' : 'JNO'),
     'COM_ALFA_DOCUMENTTYPE_SEM_MOVEMENT_MODE' => Text::_('COM_ALFA_DOCUMENTTYPE_MOVEMENT_' . strtoupper((string) $item->movement_mode)),
-    'COM_ALFA_DOCUMENTTYPE_SEM_REQUIRES_ORIGINAL' => Text::_('COM_ALFA_DOCUMENTTYPE_REQORIG_' . strtoupper((string) $item->requires_original)),
+    // Whether its documents name the document they correct: its family's rule, a credit's alone.
+    'COM_ALFA_DOCUMENTTYPE_SEM_REQUIRES_ORIGINAL' => Text::_((string) $item->family === DocumentHelper::FAMILY_CREDIT ? 'COM_ALFA_DOCUMENTTYPE_REQORIG_REQUIRED' : 'COM_ALFA_DOCUMENTTYPE_REQORIG_NO'),
     'COM_ALFA_DOCUMENTTYPE_SEM_REQUIRES_TAX_ID' => Text::_((int) $item->requires_buyer_tax_id === 1 ? 'JYES' : 'JNO'),
     'COM_ALFA_DOCUMENTTYPE_HEADING_ORIGIN' => Text::_((int) $item->is_core === 1 ? 'COM_ALFA_DOCUMENTTYPE_BADGE_CORE' : 'COM_ALFA_DOCUMENTTYPE_BADGE_PACKAGE'),
 ];
@@ -57,7 +59,7 @@ $semantics = [
                     ));
                     $provider = (int) $item->is_core === 1 ? Text::_('COM_ALFA_DOCUMENTTYPE_BADGE_CORE') : (string) $item->provider;
                     ?>
-                    <div class="control-group" data-alfa-corrects-declared>
+                    <div class="control-group" data-corrects-declared>
                         <div class="control-label"><?php echo Text::_('COM_ALFA_DOCUMENTTYPE_FIELD_CORRECTS'); ?></div>
                         <div class="controls">
                             <p class="mb-1"><?php echo $this->escape($corrected !== '' ? $corrected : Text::_('COM_ALFA_DOCUMENTTYPE_CORRECTS_NONE')); ?></p>
@@ -79,6 +81,7 @@ $semantics = [
                 </div>
                 <div class="card-body">
                     <p class="small text-muted mb-3"><?php echo Text::_('COM_ALFA_DOCUMENTTYPE_SEMANTICS_HINT'); ?></p>
+                    <div class="table-responsive">
                     <table class="table table-sm mb-0">
                         <tbody>
                         <?php foreach ($semantics as $label => $value) : ?>
@@ -89,6 +92,7 @@ $semantics = [
                         <?php endforeach; ?>
                         </tbody>
                     </table>
+                    </div>
                 </div>
             </div>
         </div>
@@ -97,4 +101,5 @@ $semantics = [
     <input type="hidden" name="task" value=""/>
     <?php echo $this->form->getInput('id'); ?>
     <?php echo HTMLHelper::_('form.token'); ?>
+    <?php echo LayoutHelper::render('form.return', [], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 </form>

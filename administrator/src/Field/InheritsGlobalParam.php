@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Service\Setup\ComponentOptions;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
@@ -67,9 +68,9 @@ trait InheritsGlobalParam
      * `globalparam`, which is the chain's floor.
      *
      * A shop that never SAVED its Options has no stored param, but the value
-     * that actually applies is the config form's declared default (the same
-     * one com_config bakes into the params on first save), so the hint shows
-     * that rather than pretending nothing is inherited.
+     * that actually applies is the Options form's default
+     * (ComponentOptions::defaults(), the one every read of it falls back to),
+     * so the hint shows that rather than pretending nothing is inherited.
      *
      * @return string The effective inherited value, '' when the param has no
      *                stored value AND no declared default
@@ -78,36 +79,9 @@ trait InheritsGlobalParam
     protected function inheritedValue(): string
     {
         $name = (string) $this->element['globalparam'];
-        $value = ComponentHelper::getParams('com_alfa')->get($name);
+        $value = ComponentHelper::getParams('com_alfa')->get($name, ComponentOptions::defaults()[$name] ?? null);
 
-        if ($value !== null && $value !== '') {
-            return (string) $value;
-        }
-
-        return self::configDeclaredDefault($name);
-    }
-
-    /**
-     * The `default` attribute config.xml declares for a param, '' when none.
-     *
-     * @param string $name The config param name
-     *
-     * @since  2.0.0
-     */
-    private static function configDeclaredDefault(string $name): string
-    {
-        static $defaults = null;
-
-        if ($defaults === null) {
-            $defaults = [];
-            $xml = @simplexml_load_file(JPATH_ADMINISTRATOR . '/components/com_alfa/config.xml');
-
-            foreach ($xml ? $xml->xpath('//field[@default]') : [] as $field) {
-                $defaults[(string) $field['name']] = (string) $field['default'];
-            }
-        }
-
-        return $defaults[$name] ?? '';
+        return \is_scalar($value) ? (string) $value : '';
     }
 
     /**

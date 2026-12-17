@@ -52,7 +52,8 @@
                     layout="joomla.form.field.radio.switcher"
                     required="false"
                     default="1"
-                    label="COM_ALFA_PAYMENTS_FORM_LBL_SHOW_ON_PRODUCT">
+                    label="COM_ALFA_PAYMENTS_FORM_LBL_SHOW_ON_PRODUCT"
+                    description="COM_ALFA_PAYMENTS_FORM_DESC_SHOW_ON_PRODUCT">
                 <option value="0">JNO</option>
                 <option value="1">JYES</option>
             </field>
@@ -80,12 +81,8 @@
             </field>
 
             <field name="places"
-                   type="categories"
-                   model="places"
+                   type="places"
                    multiple="true"
-                   showPath="false"
-                   orderBy="id"
-                   orderDir="desc"
                    default="0"
                    layout="joomla.form.field.list-fancy-select"
                    label="COM_ALFA_FORM_CATEGORY_PLACE_LBL">
@@ -94,7 +91,7 @@
 
             <field
                     name="usergroups"
-                    type="usergrouplist"
+                    type="scopeusergroups"
                     label="COM_ALFA_FORM_CATEGORY_ALLOWEDUSERGROUPS_LBL"
                     description="COM_ALFA_FORM_CATEGORY_ALLOWEDUSERGROUPS_DESC"
                     layout="joomla.form.field.list-fancy-select"
@@ -106,15 +103,13 @@
             </field>
 
             <field
-                    name="users" type="sql"
+                    name="users" type="scopeusers"
                     input_type="list"
                     required="false"
                     multiple="true"
                     default="0"
                     label="COM_ALFA_FORM_CATEGORY_ALLOWEDUSERS_LBL"
                     description="COM_ALFA_FORM_CATEGORY_ALLOWEDUSERS_DESC"
-                    layout="joomla.form.field.list-fancy-select"
-                    query="SELECT `id`, `name` FROM `#__users`" key_field="id" value_field="name"
             >
                 <option value="0">COM_ALFA_FORM_USER_ALL</option>
             </field>
@@ -140,6 +135,62 @@
 
         <!-- TODO: currency -->
 
+        <!-- The method's fee: a fixed amount and a percentage of the order total before the fee, summed; both 0 for
+             none. What the figures mean and the tax rules the fee carries are the method's own, as a shipping
+             method's price entry mode and taxes are. A method with no fee needs neither: the entry mode left out is
+             tax included, or the one the method keeps (PaymentModel::save()). -->
+        <fieldset name="fee" label="COM_ALFA_FIELDSET_PAYMENT_FEE" description="COM_ALFA_FIELDSET_PAYMENT_FEE_DESC">
+
+            <field
+                    name="fee_amount"
+                    type="decimal"
+                    min="0"
+                    step="any"
+                    default="0"
+                    label="COM_ALFA_FORM_LBL_PAYMENT_FEE_AMOUNT"
+                    description="COM_ALFA_FORM_DESC_PAYMENT_FEE_AMOUNT"
+            />
+
+            <field
+                    name="fee_percent"
+                    type="decimal"
+                    min="0"
+                    max="100"
+                    step="any"
+                    default="0"
+                    label="COM_ALFA_FORM_LBL_PAYMENT_FEE_PERCENT"
+                    description="COM_ALFA_FORM_DESC_PAYMENT_FEE_PERCENT"
+            />
+
+            <field
+                    name="fee_entry_mode"
+                    type="radio"
+                    label="COM_ALFA_FORM_LBL_PAYMENT_FEE_ENTRY_MODE"
+                    description="COM_ALFA_FORM_DESC_PAYMENT_FEE_ENTRY_MODE"
+                    class="btn-group"
+                    default="tax_included"
+                    validate="options"
+            >
+                <option value="tax_included">COM_ALFA_PAYMENT_FEE_ENTRY_MODE_INCLUDED</option>
+                <option value="tax_excluded">COM_ALFA_PAYMENT_FEE_ENTRY_MODE_EXCLUDED</option>
+            </field>
+
+            <!-- NO default: an empty list means an untaxed fee, never a wildcard and never a shop default. -->
+            <field
+                    name="fee_taxes" type="model"
+                    model="taxes"
+                    column_value="id"
+                    column_text="name"
+                    input_type="list"
+                    required="false"
+                    multiple="true"
+                    label="COM_ALFA_FORM_LBL_PAYMENT_FEE_TAXES"
+                    description="COM_ALFA_FORM_DESC_PAYMENT_FEE_TAXES"
+                    layout="joomla.form.field.list-fancy-select"
+            />
+
+        </fieldset>
+
         <fieldset name="publish">
             <field name="state" default="1" type="list" label="JSTATUS" description="JFIELD_PUBLISHED_DESC"
                    class="inputbox" size="1">
@@ -148,6 +199,13 @@
                 <option value="2">JARCHIVED</option>
                 <option value="-2">JTRASHED</option>
             </field>
+
+            <!-- The products this published method would leave with no published payment method if it is taken out
+                 of the published state, said before the save: shown while another status is chosen. The model writes
+                 it, or takes it off the form when there are none (HasProductMethodListsTrait::placeUnpublishWarning()),
+                 and the hidden field posts back that it was shown. -->
+            <field name="unpublish_warning" type="note" class="alert alert-warning" showon="state!:1"/>
+            <field name="unpublish_warned" type="hidden" default="0" filter="integer"/>
 
             <field
                     name="created_by"
@@ -177,7 +235,7 @@
                     filter="user_utc"
             />
 
-            <field name="id" type="text" readonly="true" class="readonly" default="0"
+            <field name="id" type="text" label="JGLOBAL_FIELD_ID_LABEL" readonly="true" class="readonly" default="0"
                    description="JGLOBAL_FIELD_ID_DESC"/>
 
         </fieldset>
@@ -186,5 +244,17 @@
         <field name="checked_out" type="hidden" filter="unset"/>
         <field name="checked_out_time" type="hidden" filter="unset"/>
 
+    </fieldset>
+
+    <!-- The method's image: one image, as a manufacturer's; drawn by core beside the method's title. -->
+    <fieldset name="Image" label="COM_ALFA_FIELDSET_IMAGE">
+        <field
+                name="medias"
+                type="MediaZone"
+                label="COM_ALFA_FORM_LBL_MEDIAS"
+                multiple="false"
+                hiddenLabel="true"
+                types="media"
+        />
     </fieldset>
 </form>

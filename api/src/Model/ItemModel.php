@@ -11,22 +11,29 @@ namespace Alfa\Component\Alfa\Api\Model;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\FieldParams;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Model\ItemModel as AdminItemModel;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
+use Alfa\Component\Alfa\Api\Helper\ApiInclude;
 use Alfa\Component\Alfa\Site\Helper\ItemFieldsHelper;
 
 /**
  * API Item model: the admin model plus resolved translations.
  *
  * Admin getItem() leaves translatable fields to the form layer (per-language
- * keys); an API item response needs them resolved in the request language.
+ * keys); an API item response needs them resolved in the request language,
+ * which getApiItem() does for the answer alone.
  *
  * @since  2.0.0
  */
-class ItemModel extends AdminItemModel
+class ItemModel extends AdminItemModel implements AnswersItem
 {
     /**
-     * Get the item with translatable fields resolved to the current language.
+     * The record as the REST API answers it (the administrator's getItem() stays the one every method reads):
+     * get the item with translatable fields resolved to the current language.
      *
      * @param int|null $pk The record id.
      *
@@ -34,12 +41,12 @@ class ItemModel extends AdminItemModel
      *
      * @since  2.0.0
      */
-    public function getItem($pk = null)
+    public function getApiItem($pk = null)
     {
-        $item = parent::getItem($pk);
+        $item = $this->getItem($pk);
 
         if ($item && !empty($item->id)) {
-            foreach (['name', 'alias', 'short_desc', 'full_desc', 'meta_title', 'meta_desc'] as $field) {
+            foreach (['name', 'alias', 'short_desc', 'full_desc', 'meta_title', 'meta_desc', 'stock_low_message', 'stock_zero_message'] as $field) {
                 $item->$field = MultilingualHelper::getTranslatedValue(
                     id:                (int) $item->id,
                     tableName:         '#__alfa_items',
@@ -51,13 +58,52 @@ class ItemModel extends AdminItemModel
             // Full per-language map ({"en_gb": {...}, "el_gr": {...}}) so API
             // clients can read every translation and PATCH back the same
             // per-language keys the admin form posts (name_el_gr, ...).
-            $item->translations = MultilingualHelper::getMultilingualData(
-                currentId:         (int) $item->id,
-                primaryColumnName: 'id_item',
-                tableName:         '#__alfa_items',
-            );
+            // Every content language's texts, only when the read asks for them (include=translations).
+            if (ApiInclude::asks(ApiInclude::TRANSLATIONS)) {
+                $item->translations = MultilingualHelper::getMultilingualData(
+                    currentId:         (int) $item->id,
+                    primaryColumnName: 'id_item',
+                    tableName:         '#__alfa_items',
+                );
+            }
 
             $this->attachFieldGraph($item);
+
+            // The product's field order (the ids of its fields, in its order) and its Required choices (field id to true
+            // or false, for each field the product pins; one left out follows the field), as its Variants tab keeps them:
+            // the shape a write sends.
+            $item->field_order = array_column($item->fields, 'id');
+            $item->field_required = [];
+
+            foreach ($item->field_order as $fieldId) {
+                $pinned = FieldParams::read(scope: FieldParams::SCOPE_ITEM, scopeId: (int) $item->id, fieldId: (int) $fieldId)->get('required');
+
+                if ($pinned !== null && (string) $pinned !== '') {
+                    $item->field_required[(string) $fieldId] = (string) $pinned === '1';
+                }
+            }
+
+            $item->field_required = (object) $item->field_required;
+
+            // The shipping and payment lists of each combination, as its window shows them: shipments_scope and
+            // payments_scope inherit (as the product), all or only, and shipments and payments, null as the product's
+            // (the item's own), [] every method, else the method ids it is shipped or paid with only. Written on the
+            // combination's own route, as the window writes them.
+            foreach (MethodKind::cases() as $kind) {
+                $scope = ItemMethods::forItems($this->getDatabase(), $kind, [(int) $item->id])[(int) $item->id] ?? null;
+
+                foreach ($item->combinations as &$combination) {
+                    $combinationId = (int) ($combination['id'] ?? 0);
+                    $combination[$kind->scopeName()] = ItemMethods::combinationChoice($scope->combinations[$combinationId] ?? null);
+                    $combination[$kind->listName()] = isset($scope->combinations[$combinationId]) ? ItemMethods::allowed($scope, $combinationId) : null;
+                }
+
+                unset($combination);
+            }
+
+            // The state of the product's own prices, which a write of its prices sends back to be refused when they
+            // changed since.
+            $item->prices_state = PricesState::ofItems(itemIds: [(int) $item->id])[(int) $item->id];
         }
 
         return $item;
@@ -95,7 +141,6 @@ class ItemModel extends AdminItemModel
         $item->fields = array_values(array_map(
             static fn ($f): array => [
                 'id' => (int) ($f->id ?? 0),
-                'field_name' => $f->field_name ?? '',
                 'name' => $f->display_name ?? '',
                 'type' => $f->type ?? '',
                 'informational' => (int) ($f->informational ?? 0),
@@ -132,6 +177,16 @@ class ItemModel extends AdminItemModel
             ],
             $data->combinations ?? [],
         ));
+
+        // Each combination's prices_state, the state of its own price rows, which a write of its prices in a batch of
+        // units sends back to be refused when they changed since.
+        $states = PricesState::ofUnits(units: [(int) $item->id => array_fill_keys(array_column($item->combinations, 'id'), true)]);
+
+        foreach ($item->combinations as &$combination) {
+            $combination['prices_state'] = $states[(int) $item->id . ':' . $combination['id']] ?? null;
+        }
+
+        unset($combination);
 
         $item->options = array_values(array_map(
             static fn ($o): array => [

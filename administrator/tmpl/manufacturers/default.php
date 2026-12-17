@@ -11,6 +11,8 @@
 
     use Joomla\CMS\HTML\HTMLHelper;
 
+    use Alfa\Component\Alfa\Administrator\Button\FeaturedButton;
+    use Alfa\Component\Alfa\Administrator\Button\RowLock;
     use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
     use Joomla\CMS\Factory;
     use Joomla\CMS\Router\Route;
@@ -69,12 +71,13 @@
                 		<?php echo \Joomla\CMS\Language\Text::_("JGLOBAL_NO_MATCHING_RESULTS"); ?>
                 	</div>
                 <?php else : ?>
-                <table class="table table-striped" id="manufacturerList">
+                <div class="table-responsive">
+                <table class="table table-striped" id="manufacturerList" data-name="com_alfa.manufacturers">
                     <thead>
                     <tr>
-                        <th class="w-1 text-center">
+                        <td class="w-1 text-center">
                             <?php echo HTMLHelper::_('grid.checkall'); ?>
-                        </th>
+                        </td>
 
                         <?php if (isset($this->items[0]->ordering)): ?>
                             <th scope="col" class="w-1 text-center d-none d-md-table-cell">
@@ -84,6 +87,9 @@
                             </th>
                         <?php endif; ?>
 
+                        <th scope="col" class="w-1 text-center d-none d-md-table-cell">
+                            <?php echo HTMLHelper::_('searchtools.sort', 'COM_ALFA_MANUFACTURERS_FEATURED', 'a.featured', $listDirn, $listOrder); ?>
+                        </th>
 
                         <th  scope="col" class="w-1 text-center">
                             <?php echo HTMLHelper::_('searchtools.sort', 'JSTATUS', 'a.state', $listDirn, $listOrder); ?>
@@ -109,7 +115,6 @@
                     <?php foreach ($this->items as $i => $item) :
                         $ordering   = ($listOrder == 'a.ordering');
                         $canEdit    = AlfaHelper::can(section: 'manufacturers', action: 'edit', user: $user);
-                        $canCheckin = $canEdit;
                         $canChange  = AlfaHelper::can(section: 'manufacturers', action: 'edit.state', user: $user);
                         ?>
                         <tr class="row<?php echo $i % 2; ?>" data-draggable-group='1' data-transition>
@@ -136,13 +141,23 @@
                                 </td>
                             <?php endif; ?>
 
+                            <td class="text-center d-none d-md-table-cell">
+                                <?php // The star: a click features the manufacturer or takes it off (manufacturers.featured,
+                                      // manufacturers.unfeatured), for those who may change its state. ?>
+                                <?php echo (new FeaturedButton())->render((int) $item->featured, $i, [
+                                    'task_prefix' => 'manufacturers.',
+                                    'disabled'    => !$canChange,
+                                    'id'          => 'featured-' . (int) $item->id,
+                                ]); ?>
+                            </td>
+
                             <td class="text-center">
                                 <?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'manufacturers.', $canChange, 'cb'); ?>
                             </td>
 
-                            <td>
+                            <td class="has-context">
                                 <?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-                                    <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'manufacturers.', $canCheckin); ?>
+                                    <?php echo RowLock::icon(index: $i, row: $item, list: 'manufacturers', user: $user); ?>
                                 <?php endif; ?>
                                 <?php echo LayoutHelper::render('inline.field', [
                                     'view'     => 'manufacturer',
@@ -152,7 +167,7 @@
                                     'display'  => $item->name,
                                     'editHref' => Route::_('index.php?option=com_alfa&task=manufacturer.edit&id=' . (int) $item->id, false),
                                     'canEdit'  => $canEdit,
-                                ]); ?>
+                                ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                             </td>
 
                             <td class="text-center d-none d-md-table-cell">
@@ -166,7 +181,7 @@
                                        title="<?php echo $this->escape(Text::_('COM_ALFA_MANUFACTURERS_ITEM_COUNT_VIEW')); ?>"><?php echo $itemCount; ?></a>
                                 <?php else : ?>
                                     <span class="text-muted"
-                                          title="<?php echo $this->escape(Text::_('COM_ALFA_MANUFACTURERS_ITEM_COUNT_EMPTY')); ?>">&ndash;</span>
+                                          title="<?php echo $this->escape(Text::_('COM_ALFA_MANUFACTURERS_ITEM_COUNT_EMPTY')); ?>">-</span>
                                 <?php endif; ?>
                             </td>
 
@@ -182,6 +197,7 @@
                     <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
 
                 <?php echo $this->pagination->getListFooter(); ?>
                 <?php endif; ?>

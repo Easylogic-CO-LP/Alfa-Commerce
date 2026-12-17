@@ -11,8 +11,10 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
 use Alfa\Component\Alfa\Administrator\Model\Traits\HasFormDerivedFiltersTrait;
+use Alfa\Component\Alfa\Administrator\Model\Traits\ResetsPageOnFilterChangeTrait;
 use Joomla\CMS\MVC\Model\ListModel;
 
 /**
@@ -34,6 +36,10 @@ class ToolsmediaModel extends ListModel
     // a filtered page (status=orphan), because core derives "is anything filtered" from
     // filter_fields, which is really the ordering whitelist.
     use HasFormDerivedFiltersTrait;
+
+    // Not inherited either, for the same reason: a new search or a changed filter starts
+    // the list on its first page.
+    use ResetsPageOnFilterChangeTrait;
 
     /**
      * Cached untracked-file scan for the current request (filtered + sorted).
@@ -84,7 +90,8 @@ class ToolsmediaModel extends ListModel
 
     /**
      * Filter and ordering state is read from the searchtools filter form
-     * (filter_toolsmedia.xml) by the parent ListModel.
+     * (filter_toolsmedia.xml) by the parent ListModel; a new search or a changed
+     * filter starts the list on its first page.
      *
      * @param string $ordering
      * @param string $direction
@@ -95,7 +102,13 @@ class ToolsmediaModel extends ListModel
      */
     protected function populateState($ordering = 'a.id', $direction = 'DESC')
     {
+        $newFilters = $this->requestChangesFilters();
+
         parent::populateState($ordering, $direction);
+
+        if ($newFilters) {
+            $this->startOnFirstPage();
+        }
     }
 
     /**
@@ -109,15 +122,12 @@ class ToolsmediaModel extends ListModel
      */
     protected function getStoreId($id = '')
     {
-        $id .= ':' . $this->getState('filter.source');
-        $id .= ':' . $this->getState('filter.search');
-        $id .= ':' . $this->getState('filter.status');
-
-        return parent::getStoreId($id);
+        // Every filter of the state goes into the identity, nested ones as JSON.
+        return parent::getStoreId(AlfaHelper::listStoreId($id, $this->getState()->toArray()));
     }
 
     /**
-     * @return \Joomla\Database\DatabaseQuery
+     * @return \Joomla\Database\QueryInterface
      *
      * @since  1.0.0
      */
@@ -133,6 +143,9 @@ class ToolsmediaModel extends ListModel
                 . ' WHEN ' . $db->quote('item') . ' THEN (i.id IS NOT NULL)'
                 . ' WHEN ' . $db->quote('category') . ' THEN (c.id IS NOT NULL)'
                 . ' WHEN ' . $db->quote('manufacturer') . ' THEN (m.id IS NOT NULL)'
+                . ' WHEN ' . $db->quote('combination') . ' THEN (co.id IS NOT NULL)'
+                . ' WHEN ' . $db->quote('payment') . ' THEN (pm.id IS NOT NULL)'
+                . ' WHEN ' . $db->quote('shipment') . ' THEN (sm.id IS NOT NULL)'
                 . ' ELSE 1 END) AS has_parent',
             )
             ->from($db->quoteName('#__alfa_media', 'a'))
@@ -141,7 +154,13 @@ class ToolsmediaModel extends ListModel
             ->join('LEFT', $db->quoteName('#__alfa_categories', 'c')
                 . ' ON a.origin = ' . $db->quote('category') . ' AND c.id = a.item_id')
             ->join('LEFT', $db->quoteName('#__alfa_manufacturers', 'm')
-                . ' ON a.origin = ' . $db->quote('manufacturer') . ' AND m.id = a.item_id');
+                . ' ON a.origin = ' . $db->quote('manufacturer') . ' AND m.id = a.item_id')
+            ->join('LEFT', $db->quoteName('#__alfa_item_combinations', 'co')
+                . ' ON a.origin = ' . $db->quote('combination') . ' AND co.id = a.item_id')
+            ->join('LEFT', $db->quoteName('#__alfa_payments', 'pm')
+                . ' ON a.origin = ' . $db->quote('payment') . ' AND pm.id = a.item_id')
+            ->join('LEFT', $db->quoteName('#__alfa_shipments', 'sm')
+                . ' ON a.origin = ' . $db->quote('shipment') . ' AND sm.id = a.item_id');
 
         // Status filter. "orphan" is pure SQL (has_parent). "missing" depends on
         // a disk check that SQL can't express, so it resolves to an explicit id
@@ -198,8 +217,9 @@ class ToolsmediaModel extends ListModel
         }
 
         foreach ($items as $row) {
-            $row->url = MediaHelper::toUrl($row->path);
-            $row->thumbnail_url = MediaHelper::toUrl($row->thumbnail);
+            // The files' versioned addresses: a file written again is never shown from the browser's cache.
+            $row->url = MediaHelper::displayUrl(MediaHelper::toUrl($row->path));
+            $row->thumbnail_url = MediaHelper::displayUrl(MediaHelper::toUrl($row->thumbnail));
             $row->is_orphan = !(int) ($row->has_parent ?? 1);
 
             // External (type=url) media has no local file; never "missing".

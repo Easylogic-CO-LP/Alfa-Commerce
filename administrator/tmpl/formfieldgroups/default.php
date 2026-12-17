@@ -10,6 +10,7 @@
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\Actions;
+use Alfa\Component\Alfa\Administrator\Button\RowLock;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper as FrontendAlfaHelper;
@@ -57,12 +58,13 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                         <?php echo Text::_('COM_ALFA_FORMFIELDGROUPS_EMPTY'); ?>
                     </div>
                 <?php else: ?>
-                <table class="table table-striped" id="formfieldgroupList">
+                <div class="table-responsive">
+                <table class="table table-striped" id="formfieldgroupList" data-name="com_alfa.formfieldgroups">
                     <thead>
                         <tr>
-                            <th class="w-1 text-center">
+                            <td class="w-1 text-center">
                                 <?php echo HTMLHelper::_('grid.checkall'); ?>
-                            </th>
+                            </td>
                             <th scope="col" class="w-1 text-center d-none d-md-table-cell">
                                 <?php echo HTMLHelper::_('searchtools.sort', '', 'a.ordering', $listDirn, $listOrder, null, 'asc', 'JGRID_HEADING_ORDERING', 'icon-menu-2'); ?>
                             </th>
@@ -115,7 +117,10 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                                     <?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'formfieldgroups.', $canChange, 'cb'); ?>
                                 </td>
 
-                                <td>
+                                <td class="has-context">
+                                    <?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
+                                        <?php echo RowLock::icon(index: $i, row: $item, list: 'formfieldgroups', user: $user); ?>
+                                    <?php endif; ?>
                                     <?php if ($canEdit): ?>
                                         <a href="<?php echo Route::_('index.php?option=com_alfa&task=formfieldgroup.edit&id=' . (int) $item->id); ?>">
                                             <?php echo $this->escape($item->title); ?>
@@ -137,7 +142,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                                     <?php if ($desc !== ''): ?>
                                         <span class="text-muted small"><?php echo $this->escape(mb_strlen($desc) > 120 ? mb_substr($desc, 0, 120) . '...' : $desc); ?></span>
                                     <?php else: ?>
-                                        <span class="text-muted">&mdash;</span>
+                                        <span class="text-muted">-</span>
                                     <?php endif; ?>
                                 </td>
 
@@ -167,6 +172,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);
                         <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
 
                 <?php echo $this->pagination->getListFooter(); ?>
                 <?php endif; ?>

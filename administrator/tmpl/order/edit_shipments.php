@@ -30,6 +30,9 @@ use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\OrderLabels;
 use Alfa\Component\Alfa\Administrator\Helper\PluginLayoutHelper;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
+use Alfa\Component\Alfa\Site\Service\Pricing\Money;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxMode;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxPart;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
@@ -60,9 +63,9 @@ $shipmentFields    = $shipments_subform->getFieldset();
 //                   [Shipped]   <- badge below
 //
 //    'added' => ['shipped', 'delivered']
-//    -> Cell shows:  2026-03-04 17:55
-//                   Shipped: 2026-03-05 10:45   <- blue
-//                   Delivered: 2026-03-05 14:30 <- green bold
+//    -> Cell shows:  the date it was added
+//                   Shipped: its date       <- blue
+//                   Delivered: its date     <- green bold
 $mergeMap = [
 	'id_shipment_method'     => ['status'],                     // Method name + status badge
 	'shipping_cost_tax_incl' => ['shipping_cost_tax_excl', 'shipping_tax_rate'], // Cost incl, excl and VAT rate below
@@ -86,7 +89,7 @@ $mergeMap = [
 // Badge class lookups for shipment status values
 $statusBadges = [
 	'pending'   => 'bg-warning text-dark',
-	'shipped'   => 'bg-info text-dark',
+	'shipped'   => 'text-bg-info',
 	'delivered' => 'bg-success',
 	'cancelled' => 'bg-danger',
 ];
@@ -133,9 +136,35 @@ $renderMap = [
 		return '<small>' . htmlspecialchars(OrderCurrency::notice(), ENT_QUOTES, 'UTF-8') . '</small>';
 	},
 
-	// VAT rate the charge was taxed at
-	'shipping_tax_rate' => function ($value) {
-		return '<small>' . Text::sprintf('COM_ALFA_SHIPPING_TAX_RATE_SHORT', htmlspecialchars(AlfaHelper::percentDisplay(value: $value ?? 0), ENT_QUOTES, 'UTF-8')) . '</small>';
+	// VAT rate the charge was taxed at. A charge split over several rates
+	// (shipping_tax_parts) shows each part, its net and tax at its rate; a
+	// charge whose tax followed the items names how.
+	'shipping_tax_rate' => function ($value, $shipment) {
+		$mode  = ShippingTaxMode::tryFrom((string) ($shipment->shipping_tax_mode ?? '')) ?? ShippingTaxMode::Fixed;
+		$cost  = $shipment->shipping_cost_tax_incl ?? null;
+		$parts = $cost instanceof Money
+			? (ShippingTaxPart::listOf(value: (string) ($shipment->shipping_tax_parts ?? '[]'), currency: $cost->getCurrency()) ?? [])
+			: [];
+		$html  = [];
+
+		if ($parts === []) {
+			$html[] = '<small>' . Text::sprintf('COM_ALFA_SHIPPING_TAX_RATE_SHORT', htmlspecialchars(AlfaHelper::percentDisplay(value: $value ?? 0), ENT_QUOTES, 'UTF-8')) . '</small>';
+		}
+
+		foreach ($parts as $part) {
+			$html[] = '<small class="d-block">' . htmlspecialchars(Text::sprintf(
+				'COM_ALFA_SHIPPING_TAX_PART_LINE',
+				AlfaHelper::percentDisplay(value: $part->rate),
+				$part->net->format(),
+				$part->tax->format(),
+			), ENT_QUOTES, 'UTF-8') . '</small>';
+		}
+
+		if ($mode->followsItems()) {
+			$html[] = '<small class="d-block text-muted">' . htmlspecialchars(Text::_($mode->label()), ENT_QUOTES, 'UTF-8') . '</small>';
+		}
+
+		return implode('', $html);
 	},
 
 	// Tracking number: monospace code styling
@@ -250,10 +279,12 @@ foreach ($mergeMap as $primary => $children) {
 </div>
 
 <!--  SHIPMENTS TABLE                                               -->
-<?php // Below 480 px a row folds (alfa-fold, 2.2.1 A4): its cells wrap, each named by its column, the actions on a line
+<?php // Below 480 px a row folds (fold): its cells wrap, each named by its column, the actions on a line
       // of their own. ?>
 <?php if (!empty($shipments)): ?>
-    <table class="table table-striped table-bordered alfa-fold">
+    <?php // Wider than the screen (from 480 px up, where it no longer folds), it scrolls in its own box. ?>
+    <div class="table-responsive">
+    <table class="table table-striped table-bordered fold">
 
         <!-- Table header -->
         <!-- Auto-generated from XML fields.                        -->
@@ -308,7 +339,7 @@ foreach ($mergeMap as $primary => $children) {
 					// Get the field value from the shipment object
 					$value = $shipment->{$fieldName} ?? '';
 					?>
-                    <td data-alfa-label="<?php echo $this->escape(Text::_((string) $field->getAttribute('label'))); ?>">
+                    <td data-cell-label="<?php echo $this->escape(Text::_((string) $field->getAttribute('label'))); ?>">
 						<?php
 						// STEP 1: Render the primary field
 						// Check renderMap for custom rendering, otherwise
@@ -348,7 +379,7 @@ foreach ($mergeMap as $primary => $children) {
 				<?php endforeach; ?>
 
                 <!-- Actions cell -->
-                <td class="alfa-fold-line">
+                <td class="fold-line">
                     <!-- Edit button (icon-only to save space) -->
                     <?php if ($canEditOrder) : ?>
                     <div class="btn-group me-1" role="group">
@@ -377,10 +408,10 @@ foreach ($mergeMap as $primary => $children) {
 							endforeach; ?>
                         </div>
 					<?php endif; ?>
-					<?php // Where its buttons would be: why this shipment's plugin offers none (UX-35). ?>
+					<?php // Where its buttons would be: why this shipment's plugin offers none. ?>
 					<?php $refusal = $canEditOrder ? ActionRegistry::refusal($shipment, 'alfa-shipments') : ''; ?>
 					<?php if ($refusal !== '') : ?>
-                        <p class="small text-muted mt-1 mb-0" data-alfa-plugin-refusal><?php echo $this->escape($refusal); ?></p>
+                        <p class="small text-muted mt-1 mb-0" data-plugin-refusal><?php echo $this->escape($refusal); ?></p>
 					<?php endif; ?>
 
                     <!-- Bootstrap modal for the Edit popup (iframe-based) -->
@@ -400,6 +431,7 @@ foreach ($mergeMap as $primary => $children) {
 		<?php endforeach; ?>
         </tbody>
     </table>
+    </div>
 <?php else: ?>
     <div class="alert alert-info">
 		<?php echo Text::_('COM_ALFA_NO_SHIPMENTS_YET'); ?>

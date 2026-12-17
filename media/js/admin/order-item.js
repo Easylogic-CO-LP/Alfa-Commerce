@@ -121,9 +121,20 @@
 
         const fetchProducts = (query) => {
             fetch(searchUrl + '&q=' + encodeURIComponent(query))
-                .then((response) => response.json())
+                .then(Alfa.refusal.read)
                 .then((data) => {
                     searchSpinner.classList.remove('show');
+
+                    // Refused (the page outlived the session, a right taken away): the list says why, not that
+                    // nothing was found.
+                    if (data.success === false) {
+                        searchResults.textContent = '';
+                        Alfa.refusal.show(searchResults, data.message);
+                        searchResults.classList.add('show');
+
+                        return;
+                    }
+
                     renderResults(data.results || []);
                 })
                 .catch(() => {

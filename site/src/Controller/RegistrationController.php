@@ -12,7 +12,9 @@ namespace Alfa\Component\Alfa\Site\Controller;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\FormErrors;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
+use Alfa\Component\Alfa\Site\Model\RegistrationModel;
 use Exception;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Language\Text;
@@ -24,7 +26,7 @@ use Joomla\CMS\Router\Route;
  * Registration controller for com_alfa.
  *
  * Wraps the core com_users registration flow (token check, form validation,
- * user creation, activation emails) while rendering alfa-fields through the
+ * user creation, activation emails) while rendering Alfa fields through the
  * alfa pipeline (showon, custom layouts).
  *
  * @since  1.0.1
@@ -115,7 +117,7 @@ class RegistrationController extends FormController
         $this->checkToken();
 
         $app = $this->app;
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), RegistrationModel::class);
 
         // Guard: respect com_users allowUserRegistration param.
         if (!$model->registrationAllowed()) {

@@ -9,15 +9,12 @@
 // No direct access
 defined('_JEXEC') or die;
 
-use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Form;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\FileLayout;
-use Joomla\CMS\Router\Route;
 use Alfa\Component\Alfa\Administrator\Helper\ItemFieldsAdminHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
-use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 
 /**
  * The Combination Studio as an INDEPENDENT popup (order-edit pattern):
@@ -35,6 +32,7 @@ use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 $wa = $this->getDocument()->getWebAssetManager();
 $wa->useStyle('com_alfa.combinations')
     ->useScript('com_alfa.combinations')
+    ->useScript('com_alfa.admin.refusal')
     ->useScript('com_alfa.actions')
     ->useScript('keepalive')
     ->useScript('form.validate')
@@ -42,10 +40,9 @@ $wa->useStyle('com_alfa.combinations')
     ->useStyle('com_alfa.validate');
 
 $combination = $this->studioCombination ?? null;
-$input = Factory::getApplication()->getInput();
 $itemId = (int) ($this->item->id ?? 0);
-$alfaSaved = RequestScalar::int($input, 'alfasaved', -1);
-$closeAfter = RequestScalar::int($input, 'close_after');
+// The outcome of the save this window is drawn after, read once by the view; null when it was opened, not saved.
+$outcome = $this->studioOutcome;
 
 if (!$combination) : ?>
     <div class="alert alert-warning m-3"><?php echo Text::_('COM_ALFA_COMBINATION_NOT_FOUND'); ?></div>
@@ -61,13 +58,10 @@ $this->getDocument()->addScriptOptions('com_alfa.combinations.priceCoef', [
     'baseNet' => \Alfa\Component\Alfa\Administrator\Field\AlfapricesField::baseNet($itemId),
 ]);
 
-$formAction = Route::_(
-    'index.php?option=com_alfa&view=item&layout=edit_combination&tmpl=component'
-    . '&id=' . $itemId . '&combination_id=' . $combinationId,
-    false,
-);
+// The address the window was opened with: its save comes back to it, so the tab it shows stays.
+$formAction = $this::studioUrl(itemId: $itemId, combinationId: $combinationId);
 
-$detailLayout = new FileLayout('combinations.detail', JPATH_ADMINISTRATOR . '/components/com_alfa/layouts');
+$detailLayout = new FileLayout('combinations.detail', null, ['component' => 'com_alfa', 'client' => 1]);
 
 // The variant's own gallery: the same MediaZone field the item uses, bound
 // to the 'combination' origin.
@@ -86,7 +80,7 @@ $galleryForm->bind([
 </div>
 
 <form action="<?php echo $formAction; ?>" method="post" enctype="multipart/form-data"
-      name="adminForm" id="combination-form" class="form-validate form-horizontal alfa-studio">
+      name="adminForm" id="combination-form" class="form-validate form-horizontal studio">
 
 
     <?php echo $detailLayout->render([
@@ -96,6 +90,7 @@ $galleryForm->bind([
         'escaper' => $this,
         'item' => $this->item,
         'galleryForm' => $galleryForm,
+        'methods' => $this->studioMethods,
     ]); ?>
 
     <input type="hidden" name="task" value="">
@@ -129,12 +124,13 @@ document.addEventListener('DOMContentLoaded', () => {
       if (token) { formData.append(token.name, '1'); }
       if (button) { button.disabled = true; }
       fetch('index.php?option=com_alfa&task=itemdownloads.' + task + '&format=json', { method: 'POST', body: formData })
-        .then((r) => r.json())
+        // The answer whatever its status; one that cannot be read, or none, says so in the site's words.
+        .then(Alfa.refusal.read)
         .then((json) => {
-          if (json && json.success) { window.location.reload(); }
-          else { alert((json && json.message) || 'Request failed'); if (button) { button.disabled = false; } }
+          if (json.success) { window.location.reload(); }
+          else { Alfa.alert(json.message || Joomla.Text._('COM_ALFA_ANSWER_UNREADABLE')); if (button) { button.disabled = false; } }
         })
-        .catch((e) => { alert(e.message || 'Request failed'); if (button) { button.disabled = false; } });
+        .catch(() => { Alfa.alert(Joomla.Text._('COM_ALFA_ANSWER_UNREADABLE')); if (button) { button.disabled = false; } });
     };
     const uploadBtn = document.getElementById('combo-download-upload');
     uploadBtn.addEventListener('click', () => {
@@ -176,13 +172,25 @@ document.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('change', markDirty, true);
   document.addEventListener('input', markDirty, true);
 
-  // Arriving back after our own save: Apply stays in the dialog (the parent
-  // only marks itself for a DEFERRED reload), Save additionally closes.
-  <?php if ($alfaSaved !== -1) : ?>
+  // The tab the window shows is the one Joomla's tab set remembers for its address, also when it was opened on a
+  // tab by the address's fragment (the previous or next variant opens on the tab the current one showed), which
+  // the tab set shows without remembering: an Apply comes back to the same address and shows the same tab.
+  customElements.whenDefined('joomla-tab').then(() => {
+    const tabset = document.getElementById('combinationStudioTabs');
+    const shown = tabset ? tabset.querySelector(':scope > joomla-tab-element[active]') : null;
+
+    if (shown && typeof tabset.saveState === 'function') {
+      tabset.saveState(shown.id);
+    }
+  });
+
+  // Drawn after a save made here: Apply stays in the dialog (the parent only marks itself for a DEFERRED reload),
+  // Save & Close closes it too.
+  <?php if ($outcome !== null) : ?>
   window.parent.postMessage({
     messageType: 'alfa:combination-action',
-    shouldClose: <?php echo $closeAfter === 1 ? 'true' : 'false'; ?>,
-    saved: <?php echo $alfaSaved === 1 ? 'true' : 'false'; ?>
+    shouldClose: <?php echo $outcome['close'] ? 'true' : 'false'; ?>,
+    saved: <?php echo $outcome['saved'] ? 'true' : 'false'; ?>
   }, window.location.origin);
   <?php endif; ?>
 });

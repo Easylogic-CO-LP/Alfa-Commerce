@@ -13,6 +13,9 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Event\Admin\AlfaAdminContext;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Model\DocumenttypeModel;
+use Alfa\Component\Alfa\Administrator\Toolbar\CloseButton;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Toolbar\ToolbarHelper;
@@ -62,7 +65,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), DocumenttypeModel::class);
 
         $this->form = $model->getForm();
         $this->item = $model->getItem();
@@ -82,7 +85,7 @@ class HtmlView extends BaseHtmlView
      */
     protected function addToolbar()
     {
-        $this->getDocument()->getToolbar();
+        $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_DOCUMENTTYPE_TITLE_EDIT'), 'generic');
 
@@ -92,6 +95,6 @@ class HtmlView extends BaseHtmlView
             ToolbarHelper::save('documenttype.save');
         }
 
-        ToolbarHelper::cancel('documenttype.cancel', 'JTOOLBAR_CLOSE');
+        CloseButton::add(toolbar: $this->htmlDocument()->getToolbar(), task: 'documenttype.cancel', isNew: false);
     }
 }

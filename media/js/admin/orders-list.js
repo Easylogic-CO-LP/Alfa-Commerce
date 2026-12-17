@@ -18,7 +18,7 @@
  *   fetch(window.location.href)         - same URL, same filters/pagination
  *   -> DOMParser                         - parse full HTML response
  *   -> surface its Joomla messages       - the fetch drains the session queue
- *   -> extract [data-alfa-list]          - just the table, not the chrome
+ *   -> extract [data-records-list]          - just the table, not the chrome
  *   -> replace the live table            - seamless, no navigation
  *   -> dispatch joomla:updated           - searchtools / list-view re-bind
  *   -> re-init tooltips + clear cache    - ready for next interaction
@@ -50,7 +50,7 @@
     //
     //  Joomla 5 loads Bootstrap as an ES module; it may not be
     //  available when DOMContentLoaded fires. We use data-tip /
-    //  alfa-tip (not data-bs-toggle="tooltip") and retry at 500ms
+    //  tip (not data-bs-toggle="tooltip") and retry at 500ms
     //  and 1500ms as fallback. Each element is only initialized once.
 
     /**
@@ -62,7 +62,7 @@
      * Each element is only initialized once (tracked via _tipInit flag).
      */
     function initTooltips() {
-        document.querySelectorAll('.alfa-tip[data-tip]').forEach(function (el) {
+        document.querySelectorAll('.tip[data-tip]').forEach(function (el) {
             if (el._tipInit) return;
             el._tipInit = true;
 
@@ -145,7 +145,7 @@
     //  #alfa-app holds stable chrome as well as volatile data. Replacing
     //  it destroys the nodes Joomla bound listeners to at page load,
     //  most damagingly the boxchecked input, which every list-selection
-    //  <joomla-toolbar-button> (Trash, Restore, Check-in, Empty Trash,
+    //  <joomla-toolbar-button> (Move to trash, Restore, Unlock,
     //  the status dropdown) caches in connectedCallback and never re-reads.
     //  The toolbar sits outside #alfa-app, so it is never reconnected and
     //  those buttons freeze: worst case still enabled over an empty cid[].
@@ -212,7 +212,7 @@
      *
      * @type {string}
      */
-    var LIST_SELECTOR = '[data-alfa-list="orders"]';
+    var LIST_SELECTOR = '[data-records-list="orders"]';
 
     /**
      * Whether a refresh fetch is already in progress.
@@ -254,6 +254,7 @@
             openPanelIds.push(panel.getAttribute('data-order-id'));
         });
 
+        // The id: the component's screen itself, dimmed while its list reloads.
         var appEl = document.getElementById('alfa-app');
         if (appEl) {
             appEl.style.opacity       = '0.5';
@@ -354,7 +355,7 @@
                 refreshInProgress = false;
 
                 if (window.Alfa && Alfa.notify) {
-                    Alfa.notify('List refresh failed; reload the page manually', 'warning');
+                    Alfa.notify(Joomla.Text._('COM_ALFA_ORDERS_REFRESH_FAILED'), 'warning');
                 }
             });
     }
@@ -364,9 +365,9 @@
     //  When admin changes the status dropdown:
     //    1. Show "saving" CSS class (opacity + cursor)
     //    2. POST to order.updateOrder with { order_id, data: { id_order_status } }
-    //    3. Parse response as text (handles PHP notices before JSON)
+    //    3. Read the answer whatever its status (Alfa.refusal.read)
     //    4. Success: update colors, flash green, show toast
-    //    5. Error: revert value, flash red, show toast
+    //    5. Error: revert value, flash red, show toast with the reason in words
     //
     //  Status changes do NOT trigger refreshOrdersList(); the dropdown
     //  already reflects the new value visually and only the one row is
@@ -441,59 +442,50 @@
                 data:     { id_order_status: newStatusId }
             })
         })
-            .then(function (response) {
-                return response.text().then(function (text) {
-                    return { text: text, ok: response.ok };
-                });
-            })
-            .then(function (raw) {
+            // The answer whatever its status (a refusal is JSON with status 403); one that cannot be read says so.
+            // No answer at all (the connection dropped) gives null.
+            .then(Alfa.refusal.read, function () { return null; })
+            .then(function (result) {
                 select.classList.remove('saving');
 
-                var result;
-                try {
-                    result = JSON.parse(raw.text);
-                } catch (e) {
-                    console.error('[Alfa Orders] Invalid JSON:', raw.text.substring(0, 500));
-                    select.value = originalStatusId;
-                    updateSelectColors(select);
-                    flashClass(select, 'error', 2000);
-                    if (window.Alfa && Alfa.notify) {
-                        var cleanMsg = raw.text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().substring(0, 200);
-                        Alfa.notify('Server error: ' + (cleanMsg || 'Invalid response'), 'error');
-                    }
-                    return;
-                }
-
-                if (result.success) {
+                if (result && result.success) {
                     updateSelectColors(select);
                     select.setAttribute('data-original', newStatusId);
                     flashClass(select, 'saved', 1500);
                     if (window.Alfa && Alfa.notify) {
                         var statusName = select.options[select.selectedIndex].text.trim();
-                        Alfa.notify('Order #' + orderId + ' -> ' + statusName, 'success', 'medium');
+                        Alfa.notify(words('COM_ALFA_ORDERS_STATUS_SAVED', [orderId, statusName]), 'success', 'medium');
                     }
                     showServerMessages(result.messages);
-                } else {
-                    console.error('[Alfa Orders] Save failed:', result.message);
-                    select.value = originalStatusId;
-                    updateSelectColors(select);
-                    flashClass(select, 'error', 2000);
-                    if (window.Alfa && Alfa.notify) {
-                        Alfa.notify(result.message || 'Failed to update status', 'error');
-                    }
-                    showServerMessages(result.messages);
+
+                    return;
                 }
-            })
-            .catch(function (error) {
-                console.error('[Alfa Orders] Network error:', error);
-                select.classList.remove('saving');
+
                 select.value = originalStatusId;
                 updateSelectColors(select);
                 flashClass(select, 'error', 2000);
                 if (window.Alfa && Alfa.notify) {
-                    Alfa.notify('Network error: status not saved', 'error');
+                    Alfa.notify(result
+                        ? result.message || Joomla.Text._('COM_ALFA_ORDERS_STATUS_NOT_SAVED')
+                        : Joomla.Text._('COM_ALFA_ORDERS_STATUS_NO_ANSWER'), 'error');
+                }
+                if (result) {
+                    showServerMessages(result.messages);
                 }
             });
+    }
+
+    /**
+     * A word of the page with its values in place: %1$s is the first value, %2$s the second.
+     *
+     * @param  {string}  key     The language key, registered by the page (Text::script)
+     * @param  {Array}   values  The values, in order
+     * @return {string}
+     */
+    function words(key, values) {
+        return values.reduce(function (sentence, value, index) {
+            return sentence.split('%' + (index + 1) + '$s').join(String(value));
+        }, Joomla.Text._(key));
     }
 
     //  PLUGIN ACTIONS: Lazy-loaded for detail panels
@@ -536,19 +528,20 @@
             });
         }
 
-        fetch(url)
-            .then(function (r) { return r.text(); })
-            .then(function (text) {
-                var result;
-                try { result = JSON.parse(text); }
-                catch (e) {
-                    console.error('[Alfa Orders] Invalid JSON from getOrderActions:', text.substring(0, 200));
-                    if (panel) panel.querySelectorAll('.dp-actions').forEach(function (el) { el.innerHTML = ''; });
-                    return;
-                }
+        // Refused (the page outlived the session, a right taken away) or not readable: each action place of the
+        // panel says why, where the buttons would be; opening the panel again asks again.
+        var said = function (message) {
+            if (panel) panel.querySelectorAll('.dp-actions').forEach(function (el) {
+                el.innerHTML = '';
+                Alfa.refusal.show(el, message);
+            });
+        };
 
+        fetch(url)
+            .then(Alfa.refusal.read)
+            .then(function (result) {
                 if (!result.success || !result.data) {
-                    if (panel) panel.querySelectorAll('.dp-actions').forEach(function (el) { el.innerHTML = ''; });
+                    said(result.message);
                     return;
                 }
 
@@ -556,9 +549,9 @@
                 renderEntityActions(panel, 'shipment', result.data.shipments || {});
                 renderEntityActions(panel, 'payment',  result.data.payments  || {});
             })
-            .catch(function (error) {
-                console.error('[Alfa Orders] Error loading actions:', error);
-                if (panel) panel.querySelectorAll('.dp-actions').forEach(function (el) { el.innerHTML = ''; });
+            .catch(function () {
+                // Not answered at all (the network).
+                said(Joomla.Text._('COM_ALFA_ANSWER_UNREADABLE'));
             });
     }
 
@@ -607,7 +600,7 @@
                     + ' data-entity="'    + esc(entityType) + '"'
                     + ' data-entity-id="' + esc(entityId)   + '"'
                     + (action.tooltip ? ' title="' + esc(action.tooltip) + '"' : '')
-                    + (action.requires_confirmation ? ' data-confirm="' + esc(action.confirmation_message || 'Are you sure?') + '"' : '')
+                    + (action.requires_confirmation ? ' data-confirm="' + esc(action.confirmation_message || action.label) + '"' : '')
                     // Fields the action posts, e.g. the figure its confirmation named.
                     + ' data-fields="' + esc(JSON.stringify(action.data || {})) + '"'
                     + '>'
@@ -633,16 +626,26 @@
         var btn = event.target.closest('button[data-action]');
         if (!btn) return;
 
-        var confirmMsg = btn.getAttribute('data-confirm');
-        if (confirmMsg && !confirm(confirmMsg)) return;
+        var open = function () {
+            Alfa.openAction({
+                context: btn.getAttribute('data-entity'),
+                id:      parseInt(btn.getAttribute('data-entity-id'), 10),
+                action:  btn.getAttribute('data-action'),
+                data:    JSON.parse(btn.getAttribute('data-fields') || '{}'),
+                title:   (btn.textContent || '').trim(),
+                mutates: btn.getAttribute('data-mutates') === '1'
+            });
+        };
 
-        Alfa.openAction({
-            context: btn.getAttribute('data-entity'),
-            id:      parseInt(btn.getAttribute('data-entity-id'), 10),
-            action:  btn.getAttribute('data-action'),
-            data:    JSON.parse(btn.getAttribute('data-fields') || '{}'),
-            title:   (btn.textContent || '').trim(),
-            mutates: btn.getAttribute('data-mutates') === '1'
+        // Asked first in the administrator's own popup; the action opens on yes.
+        var confirmMsg = btn.getAttribute('data-confirm');
+        if (!confirmMsg) {
+            open();
+            return;
+        }
+
+        Alfa.confirm(confirmMsg).then(function (yes) {
+            if (yes) open();
         });
     }
 
@@ -661,11 +664,12 @@
             Alfa.actionReload = refreshOrdersList;
         }
 
+        // The id: one listener for the whole screen, the component's own.
         var appContainer = document.getElementById('alfa-app');
 
         if (appContainer) {
             appContainer.addEventListener('change', function (event) {
-                if (event.target.classList.contains('alfa-status-select')) {
+                if (event.target.classList.contains('status-select')) {
                     handleStatusChange(event);
                 }
             });

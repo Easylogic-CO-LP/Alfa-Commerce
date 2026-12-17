@@ -25,6 +25,7 @@
                 name="field_name"
                 type="text"
                 label="COM_ALFA_FORM_LBL_FIELD_NAME"
+                description="COM_ALFA_FORM_DESC_FIELD_NAME"
                 hint="JFIELD_NAME_PLACEHOLDER"
                 required="false"
         />
@@ -101,7 +102,7 @@
 
         <field
                 name="usergroups"
-                type="usergrouplist"
+                type="scopeusergroups"
                 label="COM_ALFA_FORM_CATEGORY_ALLOWEDUSERGROUPS_LBL"
                 description="COM_ALFA_FORM_CATEGORY_ALLOWEDUSERGROUPS_DESC"
                 layout="joomla.form.field.list-fancy-select"
@@ -113,14 +114,12 @@
         </field>
 
         <field
-                name="users" type="sql"
+                name="users" type="scopeusers"
                 input_type="list"
                 required="false"
                 multiple="true"
                 label="COM_ALFA_FORM_CATEGORY_ALLOWEDUSERS_LBL"
                 description="COM_ALFA_FORM_CATEGORY_ALLOWEDUSERS_DESC"
-                layout="joomla.form.field.list-fancy-select"
-                query="SELECT `id`, `name` FROM `#__users`" key_field="id" value_field="name"
         />
 
     </fieldset>
@@ -183,7 +182,7 @@
                 filter="user_utc"
         />
 
-        <field name="id" type="text" readonly="true" class="readonly" default="0" description="JGLOBAL_FIELD_ID_DESC"/>
+        <field name="id" type="text" label="JGLOBAL_FIELD_ID_LABEL" readonly="true" class="readonly" default="0" description="JGLOBAL_FIELD_ID_DESC"/>
 
     </fieldset>
 

@@ -11,7 +11,6 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 
 defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Joomla\CMS\Factory;
@@ -19,6 +18,14 @@ use Joomla\CMS\Language\Text;
 
 class FormfieldgroupModel extends AlfaAdminModel
 {
+    /**
+     * The records carry an edit lock: their form takes it and the list's Check-in releases it.
+     *
+     * @var bool
+     * @since  3.0.0
+     */
+    protected $checks_out = true;
+
     /**
      * The admin-contract entity this model serves.
      *
@@ -28,7 +35,15 @@ class FormfieldgroupModel extends AlfaAdminModel
     protected string $alfaEntity = 'formfieldgroup';
 
     /**
-     * CONTRACT COVERAGE NOTES (decided at migration):
+     * The states its list's Change status sets: Publish, Unpublish and Trash.
+     *
+     * @var list<int>
+     * @since  3.0.0
+     */
+    protected array $listStates = [1, 0, -2];
+
+    /**
+     * CONTRACT COVERAGE NOTES:
      * - save() calls getForm() again (multilingual merge of the raw per-language keys)
      *   BEFORE parent::save(), so the main form's Form/PrepareData events fire a second
      *   time during a save request; same behavior as the other multilingual entities.
@@ -151,10 +166,7 @@ class FormfieldgroupModel extends AlfaAdminModel
     public function delete(&$pks)
     {
         // Permission first: the count below reads how many fields the groups hold.
-        if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 

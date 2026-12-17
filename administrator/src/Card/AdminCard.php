@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Card;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Joomla\CMS\Log\Log;
 use Throwable;
 
@@ -25,10 +26,11 @@ use Throwable;
  * card, exactly as nobody edits code to reorder the admin menu.
  *
  * There is no built-in card shape. Every card (core's included) names its own
- * layout through {@see self::setLayout()}, and a contributor shipping a layout
- * from its own extension passes its own base path with it. Core's shared layouts
- * (`card.metric`, `card.orders`) are offered to be reused, never imposed: a card
- * that wants a chart, a table or a form draws one.
+ * layout through {@see self::setLayout()}; a contributor ships its own in its
+ * plugin's layouts folder, which the host reads first, and core's are found as
+ * Joomla finds com_alfa's layouts (an administrator template's html/layouts/com_alfa
+ * first). Core's shared layouts (`card.metric`, `card.orders`) are offered to be
+ * reused, never imposed: a card that wants a chart, a table or a form draws one.
  *
  * Ordering is ASCENDING, like the admin menu (100 sits above 200), because a
  * position is layout, not run order. (The Tools registry sorts DESC because its
@@ -128,7 +130,7 @@ final class AdminCard
 
     /**
      * @var bool Resolved on every request, never from the screen's cache: a card whose content changes while the shop
-     *           works, such as a job's progress (2.2.0, entry 27). Set by live().
+     *           works, such as a job's progress. Set by live().
      * @since  2.2.0
      */
     public bool $live = false;
@@ -311,7 +313,7 @@ final class AdminCard
 
     /**
      * Mark the card live: the registry resolves it on every request, after the screen's cache read, so it never shows
-     * what it showed minutes ago; every other card keeps the cache (2.2.0).
+     * what it showed minutes ago; every other card keeps the cache.
      *
      * @since  2.2.0
      */
@@ -386,7 +388,7 @@ final class AdminCard
 
     /**
      * Resolve what the layout will render from, or null when there is nothing to show: its data failed (logged), or
-     * its data callback answered empty (2.2.0, entry 27). The registry places no card that resolves to null, the same
+     * its data callback answered empty. The registry places no card that resolves to null, the same
      * as a hidden card, so such a card is never drawn and its surface never warns that its layout drew nothing. A card
      * with no data callback resolves to [] and is drawn.
      *
@@ -404,7 +406,7 @@ final class AdminCard
 
             return $data === [] ? null : $data;
         } catch (Throwable $e) {
-            // Hidden as before, never in silence (2.2.0, A-C14B-17): its owner, the card and what failed, once per
+            // Hidden, never in silence: its owner, the card and what failed, once per
             // request per card.
             $key = ($this->metadata['owner_group'] ?? '') . '.' . ($this->metadata['owner_name'] ?? '') . ':' . $this->id;
 
@@ -412,7 +414,7 @@ final class AdminCard
                 self::$failureLogged[$key] = true;
                 Log::add(
                     'Card ' . $this->id . ' of ' . ($this->metadata['owner_group'] ?? '') . '.' . ($this->metadata['owner_name'] ?? '')
-                        . ' is hidden: its data failed (' . $e::class . ': ' . $e->getMessage() . ').',
+                        . ' is hidden: its data failed (' . $e::class . ': ' . ErrorText::of($e) . ').',
                     Log::WARNING,
                     'com_alfa.cards',
                 );

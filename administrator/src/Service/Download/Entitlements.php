@@ -10,9 +10,11 @@
 namespace Alfa\Component\Alfa\Administrator\Service\Download;
 
 defined('_JEXEC') or die;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderLanguage;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use DateInterval;
 use Joomla\CMS\Date\Date;
@@ -148,23 +150,13 @@ class Entitlements
             // Throwable buys nothing if the record then goes nowhere.
             AlfaLog::register();
             Log::add(
-                entry:    'Entitlements::handleStatusTransition failed for order ' . $orderId . ': ' . $e->getMessage(),
+                entry:    'Entitlements::handleStatusTransition failed for order ' . $orderId . ': ' . ErrorText::of($e),
                 priority: Log::ERROR,
                 category: 'com_alfa.downloads',
             );
         }
     }
 
-    /**
-     * Whether entering this status grants download entitlements.
-     *
-     * The flag is the whole rule: nothing is inferred from is_completed.
-     *
-     * @param int $statusId Order status id.
-     *
-     *
-     * @since  2.0.0
-     */
     /**
      * Whether an order in this status may hold live entitlements.
      *
@@ -181,6 +173,16 @@ class Entitlements
         return !OrderStatusHelper::isCancelled($statusId) && self::grantsDownloads($statusId);
     }
 
+    /**
+     * Whether entering this status grants download entitlements.
+     *
+     * The flag is the whole rule: nothing is inferred from is_completed.
+     *
+     * @param int $statusId Order status id.
+     *
+     *
+     * @since  2.0.0
+     */
     public static function grantsDownloads(int $statusId): bool
     {
         if ($statusId <= 0) {
@@ -307,7 +309,7 @@ class Entitlements
 
         // The clock as it is now, read for this grant: Factory::getDate() keeps the time of its first call for the
         // whole process, so a task run, a console command or a queue granting several orders would date every grant,
-        // and every expiry, from the first one (2.2.1).
+        // and every expiry, from the first one.
         $now = new Date('now', 'UTC');
         $granted = 0;
 
@@ -555,7 +557,7 @@ class Entitlements
             AlfaLog::register();
             Log::add(
                 'Entitlement reconciliation failed for line ' . $orderItemId . ': '
-                . $e::class . ': ' . $e->getMessage(),
+                . $e::class . ': ' . ErrorText::of($e),
                 Log::ERROR,
                 // com_alfa.downloads, matching the other two catches of this
                 // service. An operator chasing a failed entitlement should not
@@ -648,7 +650,7 @@ class Entitlements
             // Throwable buys nothing if the record then goes nowhere.
             AlfaLog::register();
             Log::add(
-                entry:    'Entitlements::handlePaymentTransition failed for order ' . $orderId . ': ' . $e->getMessage(),
+                entry:    'Entitlements::handlePaymentTransition failed for order ' . $orderId . ': ' . ErrorText::of($e),
                 priority: Log::ERROR,
                 category: 'com_alfa.downloads',
             );
@@ -888,7 +890,9 @@ class Entitlements
      * URLs need the raw token: rows granted in THIS request use the cached
      * raw token; older rows get a fresh token (rotation; see class
      * docblock). Rotation only happens here, i.e. only when someone is about
-     * to actually send/show links.
+     * to actually send/show links. Each link names the order's language
+     * (OrderLanguage), as the order's other links do, so the page it opens and
+     * what it says are in the language the order was placed in.
      *
      * @param int $orderId Order PK.
      * @param string|null $secureKey The order's secure_key to append for
@@ -902,11 +906,14 @@ class Entitlements
     {
         $db = Factory::getContainer()->get('DatabaseDriver');
         $links = [];
+        $language = null;
 
         foreach (self::getForOrder(orderId: $orderId) as $row) {
             if (!self::isServable(status: (int) $row->status)) {
                 continue;
             }
+
+            $language ??= OrderLanguage::linkSuffixOf(orderId: $orderId);
 
             $rawToken = self::$rawTokens[(int) $row->id] ?? null;
 
@@ -928,6 +935,8 @@ class Entitlements
             if ($secureKey !== null && $secureKey !== '') {
                 $url .= '&sk=' . $secureKey;
             }
+
+            $url .= $language;
 
             $links[] = (object) [
                 'title' => $row->display_filename !== '' ? $row->display_filename : 'download',

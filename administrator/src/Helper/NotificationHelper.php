@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Helper;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Event\Notifications\NotificationPushedEvent;
+use Alfa\Component\Alfa\Administrator\Model\NotificationsModel;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
@@ -19,6 +20,7 @@ use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Task\NoticeTask;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use DateInterval;
+use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Cache\CacheControllerFactoryInterface;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Date\Date;
@@ -31,6 +33,7 @@ use Joomla\CMS\Session\Session;
 use Joomla\Database\DatabaseDriver;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
+use LogicException;
 use RuntimeException;
 use Throwable;
 
@@ -46,10 +49,10 @@ use Throwable;
  * listen to {@see NotificationPushedEvent} (onAlfaNotificationPushed), which push()
  * dispatches once the row is written and no transaction of the caller's is open.
  *
- * Inside a transaction no row is written (2.1.4): push() and clear() record the write
+ * Inside a transaction no row is written: push() and clear() record the write
  * in the transaction's notice journal (a notice single, {@see Tasks::notice()}), a
  * rollback discards it, and it is written once the outermost transaction has
- * committed, before any other work, even while Alfa's named locks are held (s71);
+ * committed, before any other work, even while Alfa's named locks are held;
  * onAlfaNotificationPushed still waits for their release. Until a notice is written
  * every reader counts it ({@see self::exists()}, {@see self::isOpen()},
  * {@see self::keys()}): its own transaction, and any other request once that
@@ -60,8 +63,8 @@ use Throwable;
  * other write is raised as it is made), and a journalled write is skipped when its row
  * holds a write raised after it ({@see self::applyJournal()}).
  *
- * A title and a message are a language key and its parameters (2.1.4,
- * {@see NotificationText}): the key, the parameters and the text domain are stored as
+ * A title and a message are a language key and its parameters
+ * ({@see NotificationText}): the key, the parameters and the text domain are stored as
  * the notification, translated when shown in each reader's language; `title` and
  * `message` keep a snapshot in the shop's default administrator language, written with
  * them and never rendered again. `notify_group` holds a group key. Literal text is kept
@@ -134,8 +137,8 @@ class NotificationHelper
     private const DEFAULT_HISTORY_DAYS = 7;
 
     /**
-     * The groups core lists its notifications under: language keys, stored as they are and translated when shown
-     * (2.1.4). A third party may name a group key of its own, or literal text.
+     * The groups core lists its notifications under: language keys, stored as they are and translated when shown.
+     * A third party may name a group key of its own, or literal text.
      *
      * @var string
      * @since  2.1.4
@@ -182,7 +185,7 @@ class NotificationHelper
 
     /**
      * The operational alert for a callback refused because its plugin of record is disabled, missing or cannot be
-     * loaded (2.2.0, design 2.15.5): one notice per plugin (dedup key plugin.unavailable.<group.element>),
+     * loaded: one notice per plugin (dedup key plugin.unavailable.<group.element>),
      * critical, counting the refused deliveries with the first and the last time, seen by staff who may view payments
      * (a gateway) or shipments (a carrier), its message naming the recovery: enable or reinstall the plugin, then
      * reconcile what the provider's retries no longer cover.
@@ -192,7 +195,7 @@ class NotificationHelper
      * logged as possibly short). A refusal that arrives after staff dismissed the notice starts a new one: the count
      * from 1 and its own first time (the notice opens again). A plugin that is enabled but whose Access a provider's
      * request (a guest) does not hold, so Joomla does not load it (PluginUnavailable::NOT_LOADED), is named for that
-     * cause and its remedy, the plugin's Access (A-C14A-29).
+     * cause and its remedy, the plugin's Access.
      *
      * @param PluginId $plugin The plugin of record.
      * @param string $reason Why it could not take the callback (a PluginUnavailable reason).
@@ -209,7 +212,7 @@ class NotificationHelper
         try {
             $locked = (int) $db->setQuery('SELECT GET_LOCK(' . $lock . ', 5)')->loadResult() === 1;
         } catch (Throwable $e) {
-            Log::add('Notifications: the lock of ' . $key . ' could not be taken (' . $e->getMessage() . ').', Log::WARNING, 'com_alfa.plugins');
+            Log::add('Notifications: the lock of ' . $key . ' could not be taken (' . ErrorText::of($e) . ').', Log::WARNING, 'com_alfa.plugins');
         }
 
         if (!$locked) {
@@ -234,12 +237,11 @@ class NotificationHelper
             $previous = $open ? (NotificationText::arguments(row: $row)['message'] ?? []) : [];
             $now = self::now();
             $count = (int) ($previous[1] ?? 0) + 1;
-            // The first time as stored: a time parameter ({dt}), or the time itself in a notice raised before 2.2.0's UX
-            // round.
-            $first = (string) (\is_array($previous[2] ?? null) ? ($previous[2]['dt'] ?? $now) : ($previous[2] ?? $now));
+            // The first time as stored: the time parameter ({dt}).
+            $first = (string) ($previous[2]['dt'] ?? $now);
             $carrier = $plugin->group === 'alfa-shipments';
             // The plugin by the name Extensions: Plugins shows, the times in the reader's zone, and why it could not take
-            // the updates (UX-25 to UX-27, UX-30).
+            // the updates.
             $name = AlfaPluginHelper::get()->name($plugin);
 
             self::push(
@@ -265,7 +267,7 @@ class NotificationHelper
                 try {
                     $db->setQuery('SELECT RELEASE_LOCK(' . $lock . ')')->loadResult();
                 } catch (Throwable $e) {
-                    Log::add('Notifications: the lock of ' . $key . ' could not be released (' . $e->getMessage() . ').', Log::WARNING, 'com_alfa.plugins');
+                    Log::add('Notifications: the lock of ' . $key . ' could not be released (' . ErrorText::of($e) . ').', Log::WARNING, 'com_alfa.plugins');
                 }
 
                 PostCommit::leaveLock($db, name: $lock, stillHeld: \Alfa\Component\Alfa\Administrator\Service\Order\OrderMoneyLock::stillHeld($db, $lock));
@@ -286,9 +288,12 @@ class NotificationHelper
      * also joins the journal while notices of its key are still owed, so it is written
      * after them ({@see self::journal()}). First pushes of one key
      * at once land on one row: each later one is a push of the row the first wrote. A
-     * failure to write (the row, or the journal's single) reaches the caller, as it did
-     * before 2.1.1 (each producer decides whether its work stands without the notice); a
+     * failure to write (the row, or the journal's single) reaches the caller
+     * (each producer decides whether its work stands without the notice); a
      * listener's failure never does.
+     *
+     * @api DURABLE: a failure to write the row reaches the caller, a listener's failure never does; inside a
+     *      transaction it is written after the outermost commit and discarded on a rollback.
      *
      * @param string $dedupKey Stable identity, e.g. "order:123" or "alfa.integrity".
      * @param NotificationText|string $title Short headline: a key and its parameters, or literal text.
@@ -473,16 +478,16 @@ class NotificationHelper
                 'messageKey' => (string) ($data['message_key'] ?? ''),
                 'textArgs' => NotificationText::arguments(row: (object) ['text_args' => $data['text_args'] ?? null]),
             ]);
-            // An after phase (2.2.0, mode A): each listener isolated by the helper, its failure reported here too.
+            // An after phase (broadcast): each listener isolated by the helper, its failure reported here too.
             foreach ($plugins->dispatchIsolated($event) as $failure) {
                 $e = $failure->error;
                 self::log(entry: 'NotificationHelper: ' . $failure->listener . ' failed on '
-                    . NotificationPushedEvent::NAME . " of '{$key}' (#{$id}): " . $e::class . ': ' . $e->getMessage()
+                    . NotificationPushedEvent::NAME . " of '{$key}' (#{$id}): " . $e::class . ': ' . ErrorText::of($e)
                     . ' (' . $e->getFile() . ':' . $e->getLine() . ')', priority: Log::ERROR);
             }
         } catch (Throwable $e) {
             self::log(entry: 'NotificationHelper: ' . NotificationPushedEvent::NAME . " of '{$key}' could not be dispatched: "
-                . $e::class . ': ' . $e->getMessage(), priority: Log::ERROR);
+                . $e::class . ': ' . ErrorText::of($e), priority: Log::ERROR);
         }
     }
 
@@ -525,7 +530,7 @@ class NotificationHelper
                         'text_file' => AlfaLog::categories()['com_alfa'],
                         'text_file_path' => (string) Factory::getContainer()->get('config')->get('log_path', JPATH_ADMINISTRATOR . '/logs'),
                     ],
-                    Log::ALL,
+                    AlfaLog::priorities(),
                     ['com_alfa'],
                 );
             }
@@ -600,6 +605,9 @@ class NotificationHelper
      *
      * Inside a transaction, or while notices of its key are still owed, it joins the notice
      * journal, as a push does ({@see self::push()}).
+     *
+     * @api DURABLE: archives the notice (deletes it with $hard), joining the notice journal inside a transaction as
+     *      push() does.
      *
      * @param string $dedupKey The key passed to {@see self::push()}.
      * @param bool $hard True = delete; false = archive to history.
@@ -676,6 +684,8 @@ class NotificationHelper
      * The answer counts the notices of the key still owed ({@see self::push()}): this
      * transaction's, and those of other requests that have committed, in one statement.
      *
+     * @api READ ONLY: whether any row carries the key, an archived one included.
+     *
      * @param string $dedupKey The key passed to {@see self::push()}.
      *
      * @return bool True when a row carries the key.
@@ -695,6 +705,8 @@ class NotificationHelper
      * needs this one.
      *
      * The answer counts the notices of the key still owed, as {@see self::exists()} does.
+     *
+     * @api READ ONLY: whether a notice of the key is raised and neither dismissed nor cleared.
      *
      * @param string $dedupKey The producer's key.
      *
@@ -783,7 +795,7 @@ class NotificationHelper
      * Write notices raised inside transactions that have committed, the notice journal's singles: what the tasks
      * service runs inside its own transaction, which has deleted them first ({@see Tasks::applyJournal()}).
      *
-     * A key's notices are written only together with every older notice of the key still owed (REVIEW-C3 MAJOR-1):
+     * A key's notices are written only together with every older notice of the key still owed:
      * when the tasks table still holds one, of any request, nothing is written and those singles are answered, for the
      * caller to take them over and write again. Otherwise the writes are made in the order raised, across keys, as
      * their listeners then hear them. Each key's `modified` (when its last write was raised) is read once, before any of
@@ -800,7 +812,7 @@ class NotificationHelper
      */
     public static function applyJournal(array $ops): array
     {
-        // A single holding later writes of its key (2.2.0) is its writes one by one, each raised when it was.
+        // A single holding later writes of its key is its writes one by one, each raised when it was.
         $ops = array_merge(...array_map(
             static fn (array $entry): array => array_map(
                 static fn (array $write): array => ['task' => (int) $entry['task'], 'raised' => $write['raised'], 'op' => $write['op']],
@@ -954,7 +966,7 @@ class NotificationHelper
 
     /**
      * The writes a notice single holds, in the order raised: its own, raised when the single was written, then the later
-     * writes of its key in the same transaction, each raised when it was (`then`, 2.2.0; {@see Tasks::notice()}).
+     * writes of its key in the same transaction, each raised when it was (`then`; {@see Tasks::notice()}).
      *
      * @param mixed $payload The stored JSON, or the payload decoded.
      * @param string $raised When the single was written (its creation).
@@ -1283,6 +1295,32 @@ class NotificationHelper
     }
 
     /**
+     * The notification a reader marks read or dismisses, by id: the bell's buttons and the REST API ask through here.
+     * The reader must hold both permissions (view, and mark read and dismiss) and see the row: the id is only a number
+     * in the request, and without the row check anyone holding the permission could retire a notice meant for another
+     * group.
+     *
+     * @param int $id The notification id.
+     * @param mixed $user A user object, or null for the current identity.
+     *
+     * @return object|null The row ({@see self::find()}), or null when there is none.
+     *
+     * @throws NotAllowed When a permission is missing or the row is hidden from the reader (403).
+     *
+     * @since  3.0.0
+     */
+    public static function changeable(int $id, $user = null): ?object
+    {
+        $row = self::find(id: $id);
+
+        if (!self::canChangeState(user: $user) || ($row !== null && !self::canSee(notification: $row, user: $user))) {
+            throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
+        }
+
+        return $row;
+    }
+
+    /**
      * Normalise + safety-check a URL for an href. Decodes HTML entities first so the
      * value is the single canonical raw form (e.g. `&amp;` -> `&`); call it on store
      * (so the DB holds clean URLs) AND on output (so legacy `&amp;` rows are fixed and
@@ -1323,17 +1361,18 @@ class NotificationHelper
      * @param mixed $user The user the panel is for.
      * @param array<int, array{0: string|null, 1: string|null}>|null $pairs The rules the user may see ({@see self::visiblePairs()}).
      * @param int $total How many active notifications those rules show.
+     * @param string $return The page a record a notification opens goes back to, base64 encoded; '' for none.
      *
      * @return string The rendered `notifications.panel` layout.
      *
      * @since  2.1.0
      */
-    private static function renderPanel(bool $isOpen, $user, ?array $pairs, int $total): string
+    private static function renderPanel(bool $isOpen, $user, ?array $pairs, int $total, string $return): string
     {
         $items = [];
 
         if ($total > 0) {
-            $model = self::model('Notifications');
+            $model = self::notificationsModel();
 
             // The panel is chrome: without the list model there is nothing to draw,
             // and a header must never be the reason a page fatals.
@@ -1351,8 +1390,9 @@ class NotificationHelper
 
         return LayoutHelper::render(
             'notifications.panel',
-            ['items' => $items, 'total' => $total, 'is_open' => $isOpen, 'can_change' => self::canChangeState(user: $user)],
-            JPATH_ADMINISTRATOR . '/components/com_alfa/layouts',
+            ['items' => $items, 'total' => $total, 'is_open' => $isOpen, 'can_change' => self::canChangeState(user: $user), 'return' => $return],
+            null,
+            ['component' => 'com_alfa', 'client' => 1],
         );
     }
 
@@ -1365,12 +1405,14 @@ class NotificationHelper
      * count.
      *
      * @param bool $isOpen Whether the panel should render open (preserved across refresh).
+     * @param string $return The page a record a notification opens goes back to, base64 encoded; '' for none. The
+     *                       page render gives its own address, the refresh gives the one the page handed it.
      *
      * @return string The rendered `notifications.badge` layout.
      *
      * @since  1.0.0
      */
-    public static function renderBadge(bool $isOpen = false): string
+    public static function renderBadge(bool $isOpen = false, string $return = ''): string
     {
         // No view permission, no bell; never an empty one.
         if (!self::canView()) {
@@ -1386,9 +1428,11 @@ class NotificationHelper
             [
                 'summary' => ['count' => $counts['unread'], 'severity' => $counts['severity']],
                 'is_open' => $isOpen,
-                'panel' => self::renderPanel(isOpen: $isOpen, user: $user, pairs: $pairs, total: $counts['total']),
+                'return' => $return,
+                'panel' => self::renderPanel(isOpen: $isOpen, user: $user, pairs: $pairs, total: $counts['total'], return: $return),
             ],
-            JPATH_ADMINISTRATOR . '/components/com_alfa/layouts',
+            null,
+            ['component' => 'com_alfa', 'client' => 1],
         );
     }
 
@@ -1415,11 +1459,13 @@ class NotificationHelper
         }
 
         // The component owns the assets + script options (page-load only; the AJAX
-        // refresh returns clean markup with no asset/scriptOptions noise).
-        $doc = Factory::getApplication()->getDocument();
+        // refresh returns clean markup with no asset/scriptOptions noise). Its asset
+        // registry is read here too: a page of another component has not read it.
+        $doc = WebApp::of(Factory::getApplication())->getDocument();
 
-        $doc->getWebAssetManager()
-            ->useStyle('com_alfa.notifications')
+        $assets = $doc->getWebAssetManager();
+        $assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+        $assets->useStyle('com_alfa.notifications')
             ->useScript('com_alfa.notifications')
             ->useScript('com_alfa.integrity-check');
 
@@ -1431,7 +1477,8 @@ class NotificationHelper
             'poll' => 0,
         ]);
 
-        $toolbar->appendButton('Custom', self::renderBadge(), 'alfa-notification-badge');
+        // A record a notification opens goes back to this page on Close and Save & Close.
+        $toolbar->appendButton('Custom', self::renderBadge(return: AlfaHelper::returnPage()), 'notification-badge');
     }
 
     /**
@@ -1498,7 +1545,7 @@ class NotificationHelper
      * The clock as it is now, as an SQL datetime in UTC, read on every call. Factory::getDate() keeps the time of its
      * first call for the whole process, and a task run, a console command or a queue raises, archives, reads and
      * purges notices long after that: a notice that expired during the run would still read as live, and every archive
-     * would expire counted from the first (2.2.1).
+     * would expire counted from the first.
      *
      * @return string SQL datetime, UTC.
      *
@@ -1581,28 +1628,20 @@ class NotificationHelper
     }
 
     /**
-     * Boot a com_alfa admin MVC model by name from the component MVCFactory: the
-     * Notifications list model the panel reads with. Nothing writes through a model:
+     * The Notifications list model the panel reads with. Nothing writes through a model:
      * push() writes its rows itself ({@see self::write()}).
      *
      * Returns null when there is no application to boot the component from: a script
      * with no application, a queue worker. Readers have nothing to show in such a
      * context anyway.
      *
-     * @param string $name The model name.
-     *
-     * @return object|null
-     *
      * @since  1.0.0
      */
-    private static function model(string $name)
+    private static function notificationsModel(): ?NotificationsModel
     {
         try {
-            return Factory::getApplication()
-                ->bootComponent('com_alfa')
-                ->getMVCFactory()
-                ->createModel($name, 'Administrator', ['ignore_request' => true]) ?: null;
-        } catch (Throwable $e) {
+            return Models::create(NotificationsModel::class, ['ignore_request' => true]);
+        } catch (Throwable) {
             return null;
         }
     }
@@ -1653,9 +1692,9 @@ class NotificationHelper
      * First pushes of one key at once queue on its row: the first inserts it, each later
      * one takes the row's exclusive lock and writes itself as a push of an existing key
      * (the columns that have a value; a constant push re-alerts it). No shared lock of a
-     * duplicate key is ever upgraded, so they cannot deadlock however many meet (REVIEW-R1
-     * RV-6). The SQL is the same on MariaDB 10.6 and MySQL 8.0: every value a literal, no
-     * VALUES() function (deprecated in MySQL 8.0) and no row alias (MySQL only).
+     * duplicate key is ever upgraded, so they cannot deadlock however many meet. The SQL is
+     * the same on MariaDB 10.6 and MySQL 8.0: every value a literal, no VALUES() function
+     * (deprecated in MySQL 8.0) and no row alias (MySQL only).
      *
      * What it did is read from the affected-rows value, as both servers define it for this
      * statement when the client does not ask for found rows, which Joomla's mysqli and
@@ -1763,22 +1802,16 @@ class NotificationHelper
     }
 
     /**
-     * The component database driver as a driver: what TransactionState takes.
+     * The component database driver as a driver: what TransactionState takes, narrowed once by
+     * {@see TransactionState::driver()}.
      *
-     *
-     * @throws RuntimeException When the container holds another kind of database object.
+     * @throws LogicException When the container holds a connection that is not a database driver.
      *
      * @since  2.1.1
      */
     private static function driver(): DatabaseDriver
     {
-        $db = self::db();
-
-        if (!$db instanceof DatabaseDriver) {
-            throw new RuntimeException('The notification store needs a database driver; the container holds ' . $db::class . '.');
-        }
-
-        return $db;
+        return TransactionState::driver(db: self::db());
     }
 
     /**

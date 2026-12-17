@@ -24,16 +24,13 @@
  * |   |-- params.xml                    <- Method config (cost zones)
  * |   `-- logs.xml                      <- Plugin-specific log table schema
  * |-- tmpl/                             <- Layout templates
- * |   |-- default_item_view.php         <- Product page (shipping info)
  * |   |-- default_cart_view.php         <- Cart page (method selector)
  * |   |-- action_view_details.php       <- Admin: shipment details modal
  * |   |-- action_tracking.php           <- Admin: tracking info modal
  * |   `-- default_order_logs_view.php   <- Admin: plugin logs modal
  * `-- services/provider.php             <- Joomla DI service provider
  *
- * Every template here answers a setLayout() call in this file. Three stubs
- * that answered nothing - default_empty.php, default_order_view.php and
- * standard.php (form-field skeleton residue) - were deleted in 1.9.1.
+ * Every template here is named by a setLayout() call in this file.
  *
  * Language files are packaged under language/en-GB/ in the plugin's own
  * ZIP but INSTALL to administrator/language/en-GB/, which is where they
@@ -139,11 +136,12 @@
  *
  *  SURFACES & LAYOUTS: where your HTML actually lands
  *
- * A shipment plugin NEVER echoes HTML. It names a template and hands
- * over the data; the caller renders it:
+ * A shipment plugin NEVER echoes HTML. It asks its event for a place,
+ * names a template and hands over the data; the caller renders it:
  *
- *     $event->setLayout('default_cart_view');        // tmpl/<name>.php
- *     $event->setLayoutData(['method' => ..., 'item' => ...]);
+ *     $event->shipmentMethods()                       // the place
+ *         ->setLayout('default_cart_view')            // tmpl/<name>.php
+ *         ->setData(['method' => ..., 'item' => ...]);
  *
  * The file goes through Joomla's plugin layout chain, so a site
  * template can override any of them without touching the plugin:
@@ -152,19 +150,20 @@
  *   `- parent template (child templates inherit)
  *      `- plugins/alfa-shipments/<element>/tmpl/<layout>.php   <- yours
  *
- * WHERE EACH LAYOUT APPEARS
- *   onItemView()           product page, shipment-methods area
- *   onCartView()           cart / checkout, inside the method selector
- *   onExecuteAction()      the action page (view=action), in a modal
+ * WHERE EACH LAYOUT APPEARS (the place each hook asks for)
+ *   onItemView()           product page: shipmentMethods(), title(),
+ *                          nearAddToCart()
+ *   onCartView()           cart / checkout, under the method in the
+ *                          method selector: shipmentMethods()
+ *   onExecuteAction()      the action page (view=action), in a modal:
+ *                          $event->setLayout() on the action event
  *   onCalculateShippingCost()  NOTHING: it returns a number, not HTML
  *
- * SURFACES (product page only). Beyond its default slot the item hook
- * can push into shared page slots, so a "Free shipping" badge can sit
- * beside the title instead of down in the methods list:
+ * A place the plugin does not ask for stays empty. On the product page
+ * a "Free shipping" badge can sit beside the title instead of down in
+ * the methods list:
  *
- *     $event->shipmentMethods()->setLayout('x')->setData([...]);  // default
- *     $event->title()->setLayout('badge')->setData([...]);        // slot
- *     $event->nearAddToCart()->setLayout('badge')->setData([...]);
+ *     $event->title()->setLayout('badge')->setData([...]);
  *
  * ADMIN ACTION LAYOUTS are not rendered inline. The button opens
  * index.php?option=com_alfa&view=action&tmpl=component... in an iframe
@@ -194,8 +193,8 @@
  *
  *  SPLIT SHIPMENTS: one order, several parcels
  *
- * The diagram above shows ONE shipment because that is all Standard
- * creates. An order may hold as many shipment rows as it needs (
+ * The diagram above shows ONE shipment because that is what Alfa records
+ * at placement. An order may hold as many shipment rows as it needs (
  * #__alfa_order_shipments has no unique key on id_order) and which
  * lines ride in which parcel, and HOW MANY of each, lives in the join
  * table #__alfa_order_shipment_items (id_order_shipment, id_order_item,
@@ -243,8 +242,8 @@
  * already carries it. Correcting a charge is still possible through the
  * admin form, which edits rather than creates.
  *
- * A worked example lives in the SPLIT SHIPMENT block right after
- * onOrderAfterPlace().
+ * A worked example lives in the SPLIT SHIPMENT block after the order
+ * placement hook's notes.
  *
  *  SHIPPING COST CALCULATION: Dimension-Based Engine
  *
@@ -338,7 +337,8 @@
  *
  * 5. Key differences for carrier plugins:
  *    - onCalculateShippingCost(): call carrier API for real-time rates
- *    - onOrderAfterPlace(): optionally create shipment label via API
+ *    - onOrderAfterPlace(): complete the parcel Alfa recorded (a label,
+ *      a locker) through shipmentUpdate($event->getShipmentId())
  *    - handleMarkShipped(): call carrier pickup/manifest API
  *    - handleTrack(): fetch live tracking from carrier API
  *    - logs.xml: add carrier-specific columns (api_request_id, label_url)
@@ -363,7 +363,6 @@ use Alfa\Component\Alfa\Site\Service\Cart\Method;
 use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\Log\Log;
 
 defined('_JEXEC') or die;
 
@@ -372,13 +371,18 @@ final class Standard extends ShipmentsPlugin
     //  FRONTEND HOOKS: Customer-Facing Pages
     //
     //  These render HTML on the storefront. Each hook receives an event
-    //  with the relevant context and the shipment method record.
-    //  You MUST call setLayout(), even for an empty layout.
+    //  with the relevant context and the shipment method record, and draws
+    //  through the place its event offers (shipmentMethods()); a hook with
+    //  nothing to add draws nothing.
 
     /**
-     * Product page: show shipping info (e.g. "Free shipping", "Ships in 2 days").
+     * Product page: what the method adds below itself (e.g. "Ships in 2 days").
      *
-     * For Standard: shows basic shipping text.
+     * Core draws every method there first: its image when the shop set one,
+     * its title and its description (layout methods.item). A plugin's layout adds
+     * only its own content below them, never a logo, the title or the description.
+     *
+     * For Standard: nothing; core's drawing of the method is all it shows.
      * For an API carrier: could show estimated delivery date from API.
      * For an express courier: could show "Express delivery available" badge.
      *
@@ -389,17 +393,18 @@ final class Standard extends ShipmentsPlugin
      */
     public function onItemView($event): void
     {
-        $event->setLayout('default_item_view');
-        $event->setLayoutData([
-            'method' => $event->getMethod(),
-            'item' => $event->getItem(),
-        ]);
+        // No layout: the Standard method adds nothing below core's drawing of it.
     }
 
     /**
-     * Cart page: show shipping method selector or cost estimate.
+     * Cart page: what the method draws under itself in the shipment methods.
      *
-     * For Standard: shows method name and calculated cost.
+     * Core draws every offered method first (its radio, image, title and
+     * description); the plugin's layout adds only its own content under it,
+     * for every offered method. A panel meant only for the chosen
+     * method checks $event->getMethod()->isSelected() first.
+     *
+     * For Standard: an empty layout, a place a template override can fill.
      * For an API carrier: could show real-time rates for multiple service levels.
      *
      * @param object $event CartViewEvent
@@ -408,17 +413,17 @@ final class Standard extends ShipmentsPlugin
      *                      isSelected(), and get() for anything else it carries
      *                      $event->getCart() -> the whole cart, read-only
      *                      $event->getCart()->getSubtotal() -> the cart-item amount (Money)
+     *                      $event->shipmentMethods() -> the method's panel
      * @since  1.0.0
      */
     public function onCartView($event): void
     {
-        $event->setLayout('default_cart_view');
         // NOTHING IS PASSED BECAUSE NOTHING IS RENDERED. This layout emits no
         // bytes; handing it the whole view request would put an entire cart (
         // its priced lines, its customer and its raw address rows) into layout
         // data that is then carried on the cart snapshot. A presentation payload
         // carries what the template prints, and this one prints nothing.
-        $event->setLayoutData([]);
+        $event->shipmentMethods()->setLayout('default_cart_view')->setData([]);
     }
 
     /**
@@ -495,87 +500,52 @@ final class Standard extends ShipmentsPlugin
             // did not choose. Same rule the offer filter applied and placement
             // will re-check.
             places: $cart->delivery()->places(fieldId: $method->param('delivery_place_field')),
-            postcode: $cart->delivery()->field((int) $method->param('postcode_field'))->value(),
+            postcode: $this->postcodeOf($method, $cart),
             subtotal: (float) $cart->getSubtotal()->getAmount(),
         );
     }
 
+    /**
+     * The postcode this carrier prices by: its field's value, '' while that field is unanswered, or null when the method
+     * names no postcode field, so an unanswered field is told apart from one the carrier never reads.
+     *
+     * @param Method $method The carrier being asked.
+     * @param Cart $cart The cart being quoted.
+     *
+     * @since  3.0.0
+     */
+    private function postcodeOf(Method $method, Cart $cart): ?string
+    {
+        $field = $cart->delivery()->field((int) $method->param('postcode_field'));
+
+        return $field->exists() ? (string) ($field->value() ?? '') : null;
+    }
+
     //  Order placement hook
     //
-    //  Called by OrderPlacement::triggerAfterPlaceEvents() once the order,
-    //  its items and the payment row are committed.
+    //  onOrderAfterPlace($event): called once, after the order is committed.
+    //  By then Alfa has recorded the order's parcel on this plugin's method:
+    //  pending, the shipping charge the customer accepted (with and without
+    //  tax, its rate, its chain and its basis) and every item. The carrier
+    //  COMPLETES that parcel with what is its own and never records a
+    //  second one. Standard has nothing to add, so it has no such method. A
+    //  carrier with a locker, a label or data of its own writes:
     //
-    //  This is where you create the INITIAL shipment record.
-
-    /**
-     * Create the initial shipment record when an order is placed.
-     *
-     * WHEN: Called once per order, right after checkout completes.
-     * WHO:  Triggered by the frontend OrderPlacement service.
-     * WHAT: Creates ONE shipment with ALL items assigned.
-     *
-     * The fluent builder auto-fills:
-     *   - id_order, id_shipment_method -> from $order
-     *   - weight -> SUM(items.weight x quantity) auto-calculated
-     *   - items -> assigned via ->withAllItems()
-     *   - added, id_employee, id_currency -> by the CRUD engine
-     *   - method name snapshot -> survives method deletion
-     *
-     * Shipping cost comes from OrderPlacement, which already overrides
-     * total_shipping_tax_incl/excl with cart values before this fires.
-     *
-     * For carrier plugins that auto-generate labels:
-     *   $label = $carrier->createShipment($packageDetails);
-     *   $id = $this->shipment($order)
-     *       ->pending()
-     *       ->withAllItems()
-     *       ->cost($shippingCostIncl, $shippingCostExcl, $order->shipmentTaxRate())
-     *       ->trackingNumber($label->trackingNumber)
-     *       ->carrier('Carrier A')
-     *       ->save();
-     *
-     * @param object $event OrderAfterPlaceEvent
-     *                      $event->getOrder() -> full order object
-     * @since  1.0.0
-     */
-    public function onOrderAfterPlace($event): void
-    {
-        $order = $event->getOrder();
-
-        if (!$order || empty($order->id())) {
-            return;
-        }
-
-        // Extract shipping cost from order totals
-        // OrderPlacement already overrides these from the placement cart
-        // before firing this event. No recalculation needed.
-        // The reader always answers with Money, so the old isset/is_object
-        // dance around a property that might not have been attached is gone.
-        $shippingCostIncl = $order->shipmentTotal();
-        $shippingCostExcl = $order->shipmentTotalExcl();
-        // The rate the charge was taxed at, frozen beside it (valid during
-        // onOrderAfterPlace, like the two totals).
-        $shippingTaxRate = $order->shipmentTaxRate();
-
-        // Create pending shipment via fluent builder
-        // ->pending() sets status = 'pending'
-        // ->withAllItems() collects all order item IDs and assigns them
-        // ->cost() sets shipping_cost_tax_incl + shipping_cost_tax_excl + shipping_tax_rate
-        // ->save() auto-fills: weight, added, id_employee, id_currency, method name
-        $shipmentId = $this->shipment($order)
-            ->pending()
-            ->withAllItems()
-            ->cost($shippingCostIncl, $shippingCostExcl, $shippingTaxRate)
-            ->save();
-
-        if (!$shipmentId) {
-            Log::add(
-                'Standard shipment: Failed to create initial shipment for order #' . $order->id(),
-                Log::ERROR,
-                $this->logCategory(),
-            );
-        }
-    }
+    //      public function onOrderAfterPlace(OrderAfterPlaceEvent $event): void
+    //      {
+    //          $label = $this->api()->createLabel($event->getOrder());
+    //
+    //          $this->shipmentUpdate($event->getShipmentId())
+    //              ->trackingNumber($label->trackingNumber)
+    //              ->carrier('Carrier A')
+    //              ->pluginData(['label_id' => $label->id])
+    //              ->save();
+    //      }
+    //
+    //  shipmentUpdate() names this plugin as the writer, so only a parcel of
+    //  this plugin's methods is written. A carrier that splits the order
+    //  keeps in the parcel what goes now and adds the rest as further
+    //  parcels (see SPLIT SHIPMENT below).
 
     //  THE CART PAGE: code in onCartViewAssets(), markup in onCartView()
     //
@@ -628,12 +598,11 @@ final class Standard extends ShipmentsPlugin
     //  TWO KINDS OF HOOK, AND ONLY ONE NEEDS DECLARING.
     //
     //  1. The carrier hooks (onCartViewAssets(), onOrderAfterPlace(),
-    //     onGetActions(), onExecuteAction(), onShipmentWebhook() and the rest
-    //     of ShipmentsPlugin::TARGETED_EVENTS) are addressed to this plugin
-    //     alone by Alfa's targeted dispatch (2.2.0): the base class's
-    //     getTargetedHandlers() declares each of those events this class has a
-    //     method of the same name for, and the component asks only the method
-    //     it is about. Writing the method IS the subscription; nothing is put
+    //     onGetActions(), onExecuteAction(), onShipmentWebhook() and the other
+    //     events of a carrier) are addressed to this plugin
+    //     alone by Alfa's targeted dispatch: the component calls this class's
+    //     public method of the event's name, when it has one, and only the
+    //     method it is about. Writing the method IS the subscription; nothing is put
     //     on Joomla's dispatcher for it (getSubscribedEvents() answers none).
     //
     //  2. Anything that travels through Joomla's DISPATCHER (a system event
@@ -739,11 +708,11 @@ final class Standard extends ShipmentsPlugin
 
     //  SPLIT SHIPMENT: one order, several parcels
     //
-    //  Standard puts everything in one parcel (->withAllItems() above).
-    //  A plugin that ships from several warehouses, or splits backordered
-    //  units off, creates one shipment row per parcel, and because the
-    //  quantity lives on the join table, it can split a LINE, not just
-    //  whole lines:
+    //  Alfa records one parcel with every item at placement. A plugin that
+    //  ships from several warehouses, or splits backordered units off,
+    //  keeps in that parcel what goes now and records one more row per
+    //  further parcel, and because the quantity lives on the join table,
+    //  it can split a LINE, not just whole lines:
     //
     //      $now   = [];   // [orderItemId => units]
     //      $later = [];
@@ -760,12 +729,8 @@ final class Standard extends ShipmentsPlugin
     //          }
     //      }
     //
-    //      // Parcel 1 carries the shipping charge.
-    //      $this->shipment($order)
-    //          ->pending()
-    //          ->withItems($now)
-    //          ->cost($shippingCostIncl, $shippingCostExcl, $order->shipmentTaxRate())
-    //          ->save();
+    //      // The parcel Alfa recorded carries the shipping charge: it keeps what goes now.
+    //      $this->assignShipmentItems($event->getShipmentId(), $order->id(), $now);
     //
     //      // The backorder follows. Its cost is zeroed by the ledger
     //      // whatever you pass; shipping is quoted once per order.
@@ -828,14 +793,12 @@ final class Standard extends ShipmentsPlugin
         // View Details: opens a modal with shipment information
         $event->add('view_details', Text::_('PLG_ALFA_SHIPMENTS_STANDARD_VIEW_DETAILS'))
             ->icon('eye')->css('btn-outline-secondary')
-            ->modal('action_view_details', Text::_('PLG_ALFA_SHIPMENTS_STANDARD_SHIPMENT_DETAILS') . ' #' . $shipment->id)
             ->readOnly()
             ->priority(10);
 
         // View Logs: opens a modal with this shipment's plugin log history
         $event->add('view_logs', Text::_('PLG_ALFA_SHIPMENTS_STANDARD_VIEW_LOGS'))
             ->icon('list')->css('btn-outline-info')
-            ->modal('default_order_logs_view', Text::_('PLG_ALFA_SHIPMENTS_STANDARD_SHIPMENT_LOGS') . ' #' . $shipment->id, 'lg')
             ->readOnly()
             ->priority(5);
 
@@ -869,7 +832,6 @@ final class Standard extends ShipmentsPlugin
             if (!empty($trackingNumber)) {
                 $event->add('track', Text::_('PLG_ALFA_SHIPMENTS_STANDARD_TRACK'))
                     ->icon('location')->css('btn-outline-primary')
-                    ->modal('action_tracking', Text::_('PLG_ALFA_SHIPMENTS_STANDARD_TRACKING') . ' #' . $shipment->id)
                     ->readOnly()
                     ->priority(100);
             }
@@ -909,7 +871,7 @@ final class Standard extends ShipmentsPlugin
      */
     public function onExecuteAction($event): void
     {
-        // Every action that writes acts only on a shipment this plugin wrote (2.2.0): a parcel of another carrier, or
+        // Every action that writes acts only on a shipment this plugin wrote: a parcel of another carrier, or
         // one this plugin's name was never recorded on, is refused before anything is read or written.
         $shipment = $event->getShipment();
 
@@ -1127,7 +1089,6 @@ final class Standard extends ShipmentsPlugin
             'shipment' => $shipment,
             'order' => $event->getOrder(),
         ]);
-        $event->setModalTitle(Text::_('PLG_ALFA_SHIPMENTS_STANDARD_SHIPMENT_DETAILS') . ' #' . $shipment->id);
     }
 
     /**
@@ -1151,7 +1112,6 @@ final class Standard extends ShipmentsPlugin
             'logData' => $logData ?? [],
             'xml' => $this->getLogsSchema(),
         ]);
-        $event->setModalTitle(Text::_('PLG_ALFA_SHIPMENTS_STANDARD_SHIPMENT_LOGS') . ' #' . $shipment->id);
     }
 
     /**
@@ -1176,7 +1136,6 @@ final class Standard extends ShipmentsPlugin
             'tracking_number' => $shipment->tracking_number ?? '',
             'tracking_url' => $this->resolveTrackingUrl($shipment),
         ]);
-        $event->setModalTitle(Text::_('PLG_ALFA_SHIPMENTS_STANDARD_TRACKING') . ' #' . $shipment->id);
     }
 
     /**

@@ -1,10 +1,21 @@
+/**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+// Every cart module on the page is wired on its own: its button, its drawer, its re-reads.
 document.addEventListener("DOMContentLoaded", () => {
-    const cartOuter = document.querySelector('[data-mod-cart-outer]');
+    document.querySelectorAll('[data-mod-cart-outer]').forEach(setUpCart);
+});
 
-    if (!cartOuter) {
-        return;
-    }
-
+/**
+ * Wire one cart module.
+ *
+ * @param {HTMLElement} cartOuter The module's root ([data-mod-cart-outer]).
+ */
+function setUpCart(cartOuter) {
     const cartToggler = cartOuter.querySelector('.cart-toggler');
     const cartItemsWrapper = cartOuter.querySelector('[data-cart-items]').parentElement;
 
@@ -12,8 +23,12 @@ document.addEventListener("DOMContentLoaded", () => {
     // (which each send the absolute new quantity) can't render out of order.
     let quantityUpdateController = new AbortController();
 
-    // The drawer announces alfa:cart:changed under this name and ignores its own.
+    // The drawer announces alfa:cart:changed under this name and ignores its own
+    // announcement; another cart module's, under the same name, it re-reads for.
     const CART_CHANGED_SOURCE = 'cart-module';
+    // The instance this drawer is: its AJAX answers are drawn with its own settings.
+    const moduleId = encodeURIComponent(cartOuter.dataset.moduleId || '0');
+    let announcing = false;
 
     // A newer re-read supersedes an older one, so the last answer is the one shown.
     let reloadController = new AbortController();
@@ -25,6 +40,24 @@ document.addEventListener("DOMContentLoaded", () => {
     cartToggler.addEventListener("click", toggleCart, false);
     cartItemsWrapper.addEventListener("transitionend", onTransitionCartEnd, false);
     cartItemsWrapper.addEventListener("click", toggleCart, false);
+
+    // Escape closes the drawer with its own movement, not the browser's instant close. Pressed again while it closes,
+    // it does not open it anew.
+    cartItemsWrapper.addEventListener("cancel", (event) => {
+        event.preventDefault();
+
+        if (cartItemsWrapper.classList.contains("cart--visible")) {
+            toggleCart();
+        }
+    });
+
+    // Closed by any way at all (the browser may close it without asking): the drawer
+    // and the page are put back in their closed state.
+    cartItemsWrapper.addEventListener("close", () => {
+        cartItemsWrapper.classList.remove("cart--visible", "cart--animatable");
+        document.querySelector("html").classList.remove("mod-alfa-cart-no-scroll");
+        cartToggler.setAttribute("aria-expanded", "false");
+    });
 
     cartOuter.addEventListener("click", async (event) => {
         const clickedElement = event.target;
@@ -116,18 +149,25 @@ document.addEventListener("DOMContentLoaded", () => {
         await changeQuantity(lineId, quantity);
     });
 
-    // Another surface changed the cart: re-read the drawer. The drawer's own
-    // changes are applied from their answer, so its own signal is ignored.
+    // Another surface changed the cart. An open drawer, or one an add is about to open ("Open the cart"),
+    // re-reads its lines and totals; a closed one asks only how much the cart holds, drawn waiting, and reads
+    // the rest when it is opened. The drawer's own changes are applied from their answer, so its own signal
+    // is ignored.
     document.addEventListener("alfa:cart:changed", (event) => {
-        if (event.detail && event.detail.source === CART_CHANGED_SOURCE) {
+        if (announcing && event.detail && event.detail.source === CART_CHANGED_SOURCE) {
             return;
         }
 
-        syncCart();
+        if (openAfterSync || cartItemsWrapper.classList.contains("cart--visible")) {
+            syncCart();
+        } else {
+            readCart('count');
+        }
     });
 
     // With "Open the cart" the drawer is the add's confirmation: claim the add so
-    // the component shows no card. The re-read itself hangs on alfa:cart:changed.
+    // the component shows no card, unless the card carries the stock's notice. The
+    // re-read itself hangs on alfa:cart:changed.
     document.addEventListener("alfaProductAdded", (event) => {
         if (cartOuter.getAttribute("data-on-add") !== "open") {
             return;
@@ -184,7 +224,7 @@ document.addEventListener("DOMContentLoaded", () => {
         params.append('quantity', quantity);
 
         const basePath = Joomla.getOptions('system.paths').base || '';
-        const url = basePath + '/index.php?option=com_ajax&module=alfa_cart&method=setQuantity&format=json';
+        const url = basePath + '/index.php?option=com_ajax&module=alfa_cart&method=setQuantity&format=json&module_id=' + moduleId;
 
         try {
             const response = await fetch(url, {
@@ -218,10 +258,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
             // The contents changed here; the other cart surfaces re-read theirs. A
             // remove is the quantity 0 write, read from what was posted.
+            announcing = true;
             document.dispatchEvent(new CustomEvent('alfa:cart:changed', {
                 bubbles: true,
                 detail: { source: CART_CHANGED_SOURCE, action: Number(params.get('quantity')) === 0 ? 'remove' : 'quantity' },
             }));
+            announcing = false;
         } catch (error) {
             if (error.name !== 'AbortError') {
                 console.error('mod_alfa_cart: update error', error);
@@ -233,14 +275,17 @@ document.addEventListener("DOMContentLoaded", () => {
      * Re-fetch and re-render the drawer without mutating the cart. A look: it never
      * announces alfa:cart:changed. A newer re-read supersedes this one.
      *
+     * @param {string} method 'reload': the lines and totals, for a drawer the visitor sees; 'count': how
+     *                        much the cart holds, the drawer drawn waiting for its lines.
+     *
      * @return {Promise<string>} 'applied', 'aborted' (a newer re-read took over) or 'failed'.
      */
-    async function reloadCart() {
+    async function readCart(method) {
         reloadController.abort();
         reloadController = new AbortController();
 
         const basePath = Joomla.getOptions('system.paths').base || '';
-        const url = basePath + '/index.php?option=com_ajax&module=alfa_cart&method=reload&format=json';
+        const url = basePath + '/index.php?option=com_ajax&module=alfa_cart&method=' + method + '&format=json&module_id=' + moduleId;
 
         try {
             const response = await fetch(url, { signal: reloadController.signal });
@@ -271,7 +316,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     /** Re-read the drawer; open it when an add claimed by "Open the cart" is waiting. */
     async function syncCart() {
-        const outcome = await reloadCart();
+        const outcome = await readCart('reload');
 
         // A superseded re-read decides nothing: the newer one opens the drawer.
         if (outcome === 'aborted') {
@@ -288,21 +333,36 @@ document.addEventListener("DOMContentLoaded", () => {
 
     /** Swap in the re-rendered drawer markup and refresh the toggler counter. */
     function applyCartResponse(payload) {
-        cartOuter.querySelector('[data-cart-items]').outerHTML = payload.tmpl;
+        // The drawer in place with the keyboard's focus kept, and what the cart said about the change read out.
+        const drawn = Alfa.cartRedraw(cartOuter.querySelector('[data-cart-items]'), payload.tmpl);
+        const said = drawn ? drawn.querySelector('[data-cart-messages]') : null;
+
+        if (said && said.textContent.trim() !== '') {
+            Alfa.cartSay(said.textContent);
+        }
 
         // What the counter counts, as the module's layout printed it on the toggler. A
-        // layout that names no mode (an override older than 2.2.0) keeps the counter it
+        // layout that names no mode (an older override) keeps the counter it
         // printed: the script never guesses what the counter counts.
         const mode = cartToggler.getAttribute('data-counter-mode');
 
         if (mode === 'items' || mode === 'quantity') {
-            cartToggler.setAttribute('data-counter', mode === 'items' ? payload.total_items : payload.total_quantity);
+            const counter = mode === 'items' ? payload.total_items : payload.total_quantity;
+            const counted = cartToggler.getAttribute('data-label-counted');
+
+            cartToggler.setAttribute('data-counter', counter);
+
+            // The button's name says the figure its counter shows.
+            if (counted) {
+                cartToggler.setAttribute('aria-label', counted.replace('%d', String(counter)));
+            }
         }
     }
 
     /** Open the drawer if it is not already visible. */
     function openCart() {
-        if (!cartItemsWrapper.classList.contains("cart--visible")) {
+        // One drawer at a time: with another cart module's drawer open, this one stays shut.
+        if (!cartItemsWrapper.classList.contains("cart--visible") && !document.querySelector(".mod-alfa-cart-data[open]")) {
             toggleCart();
         }
     }
@@ -312,18 +372,49 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
 
-        cartItemsWrapper.classList.add("cart--animatable");
-
         if (!cartItemsWrapper.classList.contains("cart--visible")) {
+            // The page drew the drawer from how much the cart holds: its lines and totals are read now,
+            // by the drawer's own request, and drawn in the open drawer when they arrive.
+            if (cartOuter.querySelector('[data-cart-items]').hasAttribute('data-cart-pending')) {
+                readCart('reload');
+            }
+
+            // Opened as a modal first and laid out closed there, so the opening is a
+            // transition from the closed look rather than a jump to the open one.
+            if (!cartItemsWrapper.open) {
+                cartItemsWrapper.showModal();
+                cartItemsWrapper.getBoundingClientRect();
+            }
+
+            cartItemsWrapper.classList.add("cart--animatable");
             document.querySelector("html").classList.add("mod-alfa-cart-no-scroll");
             cartItemsWrapper.classList.add("cart--visible");
+            cartToggler.setAttribute("aria-expanded", "true");
         } else {
+            cartItemsWrapper.classList.add("cart--animatable");
             document.querySelector("html").classList.remove("mod-alfa-cart-no-scroll");
             cartItemsWrapper.classList.remove("cart--visible");
+            closeWhenStill();
+        }
+    }
+
+    /**
+     * Close the dialog once the drawer's closing transitions have ended, at once when
+     * it has none; the focus then returns to what opened it. Reopened meanwhile, it stays.
+     */
+    async function closeWhenStill() {
+        const closing = cartItemsWrapper.getAnimations({ subtree: true })
+            .filter((animation) => animation instanceof CSSTransition)
+            .map((animation) => animation.finished);
+
+        await Promise.allSettled(closing);
+
+        if (!cartItemsWrapper.classList.contains("cart--visible") && cartItemsWrapper.open) {
+            cartItemsWrapper.close();
         }
     }
 
     function onTransitionCartEnd() {
         cartItemsWrapper.classList.remove("cart--animatable");
     }
-});
+}

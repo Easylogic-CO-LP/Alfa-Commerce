@@ -1,7 +1,7 @@
 /**
  * Alfa Admin: Notification Center (toolbar badge + quick panel)
  * LAYOUT-DRIVEN component. The whole thing (button + panel) is server-rendered as one
- * `.alfa-notify` node by the badge layout; this script never builds content; on refresh
+ * `.notify` node by the badge layout; this script never builds content; on refresh
  * it re-fetches that same layout and swaps the node in place. All state is declarative:
  * the panel carries `data-open`, so the server renders it open/closed and the JS only
  * re-positions. The panel is position:fixed and rendered in place (not moved to <body>);
@@ -13,7 +13,10 @@
  * Public API:   window.alfaNotifications.refresh()
  * Live refresh: 'alfa-notifications-changed' event - postMessage {alfaNotifications:'refresh'} - poll
  *
- * @package  Alfa Commerce
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
  * @since  1.0.0
  */
 (function () {
@@ -30,7 +33,7 @@
      * and state token the script touches lives here: change the markup, change one line.
      */
     var SEL = {
-        root:      '.alfa-notify',              // component wrapper (the swapped node)
+        root:      '.notify',              // component wrapper (the swapped node)
         button:    '[data-region="badge"]',     // the bell button (toggles + anchors)
         panel:     '[data-region="panel"]',     // the dropdown (carries open state)
         read:      '[data-action="read"]',       // per-item "mark read" action
@@ -41,7 +44,7 @@
     };
 
     var opts; // resolved script options (panelUrl, markUrl, dismissUrl, token, poll)
-    var root; // current `.alfa-notify` node (reassigned on every refresh swap)
+    var root; // current `.notify` node (reassigned on every refresh swap)
 
     /**
      * The panel (dropdown) element within the current component.
@@ -203,17 +206,36 @@
             },
             body: body.toString()
         })
-            .then(function () { refresh(); })
+            .then(Alfa.refusal.read)
+            .then(function (answer) {
+                // Refused (the page outlived the session, a right taken away): the open panel says why, and nothing
+                // changed, so it is not drawn again.
+                if (answer.success === false) {
+                    Alfa.refusal.show(panel(), answer.message);
+
+                    return;
+                }
+
+                refresh();
+            })
             .catch(function () {});
     }
 
     /**
      * Re-fetch the badge layout (passing the current open state so it comes back open if
-     * it was open) and swap the whole `.alfa-notify` node in place. This is the only way
+     * it was open) and swap the whole `.notify` node in place. This is the only way
      * content changes; no DOM is built here. The endpoint also runs the integrity sync.
      */
     function refresh() {
         var url = opts.panelUrl + '&' + SEL.openParam + '=' + (isOpen() ? 1 : 0) + '&' + opts.token + '=1';
+        // The page the bell is on, as the server rendered it (data-return): the refreshed panel's links to a record
+        // go back there.
+        var back = root ? root.getAttribute('data-return') : '';
+
+        if (back) {
+            url += '&return=' + encodeURIComponent(back);
+        }
+
 
         fetch(url, {
             credentials: 'same-origin',

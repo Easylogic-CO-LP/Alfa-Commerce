@@ -1,5 +1,12 @@
 <?php
 
+/**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
 namespace Alfa\Component\Alfa\Administrator\Model;
 
 defined('_JEXEC') or die;
@@ -82,6 +89,8 @@ class UsergroupsModel extends AlfaListModel
         $orderDirn = $this->state->get('list.direction', 'ASC');
 
         $query->order($db->quoteName($orderCol) . ' ' . (strtoupper((string) $orderDirn) === 'DESC' ? 'DESC' : 'ASC'));
+
+        $this->orderByKeyLast($query, (string) $orderCol, (string) $orderDirn);
 
         return $query;
     }

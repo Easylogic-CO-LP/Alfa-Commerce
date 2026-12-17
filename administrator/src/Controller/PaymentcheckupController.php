@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Event\Payments\PaymentCheckupEvent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PaymentCheckupHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\BaseController;
@@ -43,6 +44,8 @@ class PaymentcheckupController extends BaseController
      */
     public function check(): void
     {
+        $app = WebApp::of($this->app);
+
         if (strtoupper($this->input->getMethod()) !== 'POST') {
             throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 405);
         }
@@ -61,12 +64,12 @@ class PaymentcheckupController extends BaseController
 
         $html = PaymentCheckupHelper::render(methodId: $methodId, variant: $variant, check: true, domId: $domId, title: $title);
 
-        $this->app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
-        $this->app->setHeader('Cache-Control', 'no-store', true);
-        $this->app->sendHeaders();
+        $app->setHeader('Content-Type', 'text/html; charset=utf-8', true);
+        $app->setHeader('Cache-Control', 'no-store', true);
+        $app->sendHeaders();
 
         echo $html;
 
-        $this->app->close();
+        $app->close();
     }
 }

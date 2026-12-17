@@ -7,11 +7,6 @@
  * @license    GNU General Public License version 3 or later; see LICENSE
  */
 
-/**
- * @package    Alfa Commerce
- * @since  1.0.0
- */
-
 namespace Alfa\Component\Alfa\Site\Service\Pricing;
 
 defined('_JEXEC') or die;
@@ -147,6 +142,15 @@ class PriceComputationEngine
         $currency = $this->getCurrency($context);
         $breakdown = new PriceBreakdown();
 
+        // NO PRICE ROW, NO PRICE. With no row that applies to this shopper at this quantity and no explicit
+        // price, the product is not priced here: the result says so, carries no figure, and names the next quantity a
+        // row applies from. It is never priced at zero.
+        $baseRow = $this->selectBaseRow($prices, $quantity, $context->groupDistances());
+
+        if ($baseRow === null && $price === null) {
+            return PriceResult::notPriced(currency: $currency, quantity: $quantity, pricedFrom: self::pricedFrom(prices: $prices, quantity: $quantity));
+        }
+
         // Taxes are processed up front: an override pinned to the FINAL
         // price needs the exact factor the tax loop below will apply.
         $appliedTaxes = $this->processTaxes($taxes, $currency);
@@ -171,11 +175,11 @@ class PriceComputationEngine
         // taxes apply to, 'final' is the gross the customer pays. Representing
         // it AS a discount keeps the frontend display logic intact:
         // strikethrough base, -amount, savings percent.
-        $baseRow = $this->selectBaseRow($prices, $quantity, $context->groupDistances());
         $isOverride = $baseRow !== null
             && isset($baseRow->override_value)
-            && $baseRow->override_value !== null
             && $baseRow->override_value !== '';
+        // Only an explicit price reaches here with no row: the operator's price states the line, and the ordinary
+        // pricing it supersedes had no list price.
         $listUnit = $baseRow === null ? '0' : self::catalogueUnit(value: $baseRow->value);
         $listLine = ExactAmount::of($listUnit)->times($quantity);
 
@@ -186,7 +190,7 @@ class PriceComputationEngine
         // Where that unit comes from, for presentation only: a price row's
         // stored value, a sale's own price, or a unit computed for a variant
         // (a row the calculator marks as computed, or a gross target below).
-        $unitOrigin = !empty($baseRow?->computed) ? UnitOrigin::Computed : ($isOverride ? UnitOrigin::Sale : UnitOrigin::PriceRow);
+        $unitOrigin = !empty($baseRow->computed) ? UnitOrigin::Computed : ($isOverride ? UnitOrigin::Sale : UnitOrigin::PriceRow);
 
         // The exact gross a sale typed as a final price, or a variant's gross
         // target, states for the line; and the exact net a sale on the net states.
@@ -298,6 +302,9 @@ class PriceComputationEngine
         // nothing taken before tax they are the line's own figures.
         $basePrice = $subtotalBeforeTax;
         $baseTotalWithTax = $subtotalAfterTax;
+        // The exact gross that struck figure is rounded from, kept beside it: the savings percent is measured on the
+        // line's exact amounts, never on the money rounded from them (PriceResult::getSavingsPercent()).
+        $baseGrossExact = $grossLine;
         $beforeSteps = [];
 
         if ($isOverride) {
@@ -309,6 +316,7 @@ class PriceComputationEngine
                 if ($subtotalBeforeTax->lessThan($listBase)) {
                     $basePrice = $listBase;
                     $baseTotalWithTax = $listGross;
+                    $baseGrossExact = self::grossOfLine(line: $listLine, appliedTaxes: $appliedTaxes);
                     $beforeSteps[] = $listBase->subtract($subtotalBeforeTax);
                     $appliedDiscounts = [new AppliedDiscount(
                         0,
@@ -323,6 +331,7 @@ class PriceComputationEngine
             }
         } elseif (!$grossStated && $beforeTaken !== []) {
             [$basePrice, $baseTotalWithTax] = $this->basePair(line: $listLine, appliedTaxes: $appliedTaxes, splittable: $splittable, currency: $currency);
+            $baseGrossExact = self::grossOfLine(line: $listLine, appliedTaxes: $appliedTaxes);
 
             // Each rule takes the difference of two consecutive running nets,
             // each the split of its exact remainder's gross: the steps add up
@@ -467,6 +476,8 @@ class PriceComputationEngine
             $finalPrice,
             new DiscountSummary($beforeTaxDiscountTotal->add($afterTaxDiscountTotal), $appliedDiscounts),
             $breakdown,
+            // The exact gross the ordinary pricing reached, before the override stage replaces the shown one.
+            $shownGross->text(),
         );
 
         $explicitNet = null;
@@ -495,10 +506,9 @@ class PriceComputationEngine
 
             // The requested gross is PINNED and the net and tax are derived
             // back out of it, through the same chain that produced the
-            // canonical gross, so the ruling's "a custom price declared as an
-            // authoritative final amount must remain that requested final
-            // amount; do not redefine 100.00 as 100.01" holds by construction
-            // rather than by a clamp.
+            // canonical gross, so a custom price declared as an authoritative
+            // final amount stays that amount (100.00 never becomes 100.01) by
+            // construction rather than by a clamp.
             [$explicitNet, $taxTotal, $appliedTaxes] = $this->deriveFromGross(
                 gross: $explicitGross,
                 appliedTaxes: $appliedTaxes,
@@ -522,7 +532,7 @@ class PriceComputationEngine
             // reference above: readable, never re-applied.
             //
             // BOTH HALVES EMPTY, and the pair is load-bearing. hasDiscount()
-            // tests the summary's TOTAL; SaleTag and the price-matrix editor
+            // tests the summary's TOTAL; Labels and the price-matrix editor
             // read the applied LIST. A zero total with the catalogue list left
             // in place would satisfy every money consumer and still badge a
             // negotiated line as if it were on promotion.
@@ -596,6 +606,10 @@ class PriceComputationEngine
             $listUnit,
             $shownNet?->text(),
             $shownGross->text(),
+            // The exact gross before any discount and the exact gross the after-tax rules start from: with the
+            // shown gross above, what the savings percent is measured on.
+            $baseGrossExact->text(),
+            $afterEntry->text(),
             $price,
             $explicitNet,
             $explicitGross,
@@ -681,6 +695,37 @@ class PriceComputationEngine
         }
 
         return [$net, $taxTotal, $charged];
+    }
+
+    /**
+     * The smallest quantity above the one asked from which one of the rows applies: rows for 1 to 5 and from 10,
+     * asked at 7, answer 10; rows for 1 to 5 only, asked at 7, answer null. The rows are the ones that apply to the
+     * shopper (the loader kept their currency, place and dates); the quantity is what the cart and the page name.
+     *
+     * @param array $prices The price rows.
+     * @param int $quantity The quantity asked.
+     *
+     * @since  3.0.0
+     */
+    private static function pricedFrom(array $prices, int $quantity): ?int
+    {
+        $from = null;
+
+        foreach ($prices as $row) {
+            $start = $row->quantity_start ?? null;
+
+            if ($start === null || $start === '') {
+                continue;
+            }
+
+            $start = max(1, (int) ceil((float) $start));
+
+            if ($start > $quantity && ($from === null || $start < $from)) {
+                $from = $start;
+            }
+        }
+
+        return $from;
     }
 
     /**
@@ -789,7 +834,6 @@ class PriceComputationEngine
                 || ($down !== '' && !str_starts_with($down, '0000')));
         };
         $hasOverride = static fn ($price): int => (int) (isset($price->override_value)
-            && $price->override_value !== null
             && $price->override_value !== '');
 
         // Of two group rows, the nearer group first; a group the distances do not
@@ -892,13 +936,12 @@ class PriceComputationEngine
                     $percent,
                     $type,
                     $timing,
-                    tagListShow: (bool) ($discount->tag_list_show ?? 0),
-                    tagListSlot: (string) ($discount->tag_list_slot ?? 'image'),
-                    tagItemShow: (bool) ($discount->tag_item_show ?? 0),
-                    tagItemSlot: (string) ($discount->tag_item_slot ?? 'image'),
+                    tagListSlot: (string) ($discount->tag_list_slot ?? ''),
+                    tagItemSlot: (string) ($discount->tag_item_slot ?? ''),
                     tagBg: (string) ($discount->tag_bg ?? ''),
                     tagColor: (string) ($discount->tag_color ?? ''),
                     tagClass: (string) ($discount->tag_class ?? ''),
+                    tagCorner: (string) ($discount->tag_corner ?? 'top-left'),
                     // "Only this" applies ALONE, as an ordinary single rule and
                     // never as a pool of one; pooling is about how rules share a
                     // base, and an exclusive rule has no one to share with.
@@ -919,13 +962,12 @@ class PriceComputationEngine
                     $percent,
                     $type,
                     $timing,
-                    tagListShow: (bool) ($discount->tag_list_show ?? 0),
-                    tagListSlot: (string) ($discount->tag_list_slot ?? 'image'),
-                    tagItemShow: (bool) ($discount->tag_item_show ?? 0),
-                    tagItemSlot: (string) ($discount->tag_item_slot ?? 'image'),
+                    tagListSlot: (string) ($discount->tag_list_slot ?? ''),
+                    tagItemSlot: (string) ($discount->tag_item_slot ?? ''),
                     tagBg: (string) ($discount->tag_bg ?? ''),
                     tagColor: (string) ($discount->tag_color ?? ''),
                     tagClass: (string) ($discount->tag_class ?? ''),
+                    tagCorner: (string) ($discount->tag_corner ?? 'top-left'),
                     // 1 = Combined (pools); anything else = Sequential, which is
                     // the reading this else-branch has always given an
                     // unrecognised value.
@@ -1094,7 +1136,7 @@ class PriceComputationEngine
     private static function stepLabel(AppliedDiscount $discount): string
     {
         return $discount->percent > 0
-            ? $discount->name . ' (−' . $discount->percent . '%)'
+            ? $discount->name . " (\u{2212}" . $discount->percent . '%)'
             : $discount->name;
     }
 
@@ -2235,27 +2277,18 @@ class PriceComputationEngine
     }
 
     /**
-     * Load the Currency object for the current context.
+     * Load the Currency object for the current context: PriceContext::currency(), the one place that reads a
+     * context's currency.
      *
      * CRITICAL: PriceContext stores the DB primary key from #__alfa_currencies
-     * (e.g. id = 47), NOT the ISO numeric code (e.g. 978 for EUR).
-     *
-     * We MUST use Currency::loadById() here.
-     * Currency::loadByNumber() would look up ISO codes and throw RuntimeException
-     * for any id value like 47 that does not happen to be a valid ISO code,
-     * silently killing every price computation.
+     * (e.g. id = 47), NOT the ISO numeric code (e.g. 978 for EUR), so it is
+     * loaded by Currency::loadById(). Currency::loadByNumber() would look up ISO
+     * codes and throw RuntimeException for any id value like 47 that does not
+     * happen to be a valid ISO code, silently killing every price computation.
      * @since  1.0.0
      */
     protected function getCurrency(PriceContext $context): Currency
     {
-        $currencyId = $context->getCurrencyId();
-
-        if ($currencyId > 0) {
-            // Load by DB primary key: the correct identifier stored in PriceContext
-            return Currency::loadById($currencyId);
-        }
-
-        // currencyId = 0 means "use component default"
-        return Currency::getDefault();
+        return $context->currency();
     }
 }

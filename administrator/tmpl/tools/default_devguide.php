@@ -14,7 +14,7 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 
 /**
- * Tools -> "Contributing" card: the step-by-step guide for turning the changes
+ * Tools > "Contributing" card: the step-by-step guide for turning the changes
  * made in this live install into a pull request. The package-export download is
  * step 3 of that flow (a zip of your changed files in the repo layout, for the
  * PR, not a general site export), so it lives inside the guide.
@@ -73,8 +73,9 @@ $structuralChanges = <<<HTML
             removing the old copy on update needs a cleanup step in the release that ships the change.</li>
         <li><strong>Bump the version.</strong> Set <code>&lt;version&gt;</code> in <code>alfa.xml</code> to the new number
             (e.g. <code>{$nextVersion}</code>) and set the same number as <code>"version"</code> in
-            <code>media/com_alfa/joomla.asset.json</code>; that query string is what makes browsers fetch the new
-            CSS and JS instead of the cached ones.</li>
+            <code>media/com_alfa/joomla.asset.json</code>, so the asset registry names the release it belongs to.
+            Browsers fetch the new CSS and JS on their own: Joomla adds the site's media version to every asset
+            address and changes it on each install and update.</li>
     </ul>
 </div>
 HTML;
@@ -86,7 +87,7 @@ $cautionDeletionsDesktop = <<<'HTML'
     Just <strong>delete those files directly</strong> (in Finder / Explorer or your editor); GitHub Desktop shows them
     in the <strong>Changes</strong> tab as deletions, ready to commit. Remove <em>only</em> what you took out on purpose;
     don't delete a file just because it isn't in your install: the repo keeps things your install doesn't have (e.g.
-    other-language files like <code>el-GR</code>, since your install is en-GB), and those must stay.
+    its tests and its CI tooling), and those must stay.
 </div>
 HTML;
 
@@ -180,18 +181,6 @@ ob_start(); ?>
     </p>
 <?php endif; ?>
 
-<?php if (!empty($this->release['packageOnly'])) : ?>
-    <div class="alert alert-warning" role="alert">
-        <strong><?php echo Text::_('COM_ALFA_TOOLS_RELEASE_CENSUS_TITLE'); ?></strong>
-        <p class="mb-2"><?php echo Text::_('COM_ALFA_TOOLS_RELEASE_CENSUS_DESC'); ?></p>
-        <ul class="mb-0">
-            <?php foreach ($this->release['packageOnly'] as $item) : ?>
-                <li><code><?php echo $this->escape($item); ?></code></li>
-            <?php endforeach; ?>
-        </ul>
-    </div>
-<?php endif; ?>
-
 <?php /* Bump-awareness (official check): 'modified' = files differ but still on the
          released version number -> bump it; 'ahead' = version already past the catalog. */ ?>
 <?php if (($this->official['status'] ?? '') === 'modified') : ?>
@@ -254,7 +243,7 @@ HTML;
 ?>
 <style>
 /* Command blocks: wrap long lines so they never force the card wider than the viewport (Atum's flex layout otherwise grows to the longest line). */
-.com-alfa-tools pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tools-page pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>
 <div class="card mb-3">
     <div class="card-header"><?php echo Text::_('COM_ALFA_TOOLS_PACKAGE_TITLE'); ?></div>
@@ -275,6 +264,7 @@ HTML;
             <div>
 
                 <h4 class="h6">Branches: where things go</h4>
+                <div class="table-responsive">
                 <table class="table table-sm table-striped">
                     <thead>
                         <tr><th>Branch</th><th>Use</th></tr>
@@ -286,6 +276,7 @@ HTML;
                         <tr><td><code>fix/*</code></td><td>Bug fixes, e.g. <code>fix/cart-total-rounding</code>.</td></tr>
                     </tbody>
                 </table>
+                </div>
 
                 <h4 class="h6 mt-3">Step by step: pick your tool</h4>
                 <?php echo HTMLHelper::_('uitab.startTabSet', 'alfaPrGuide', ['active' => 'desktop']); ?>

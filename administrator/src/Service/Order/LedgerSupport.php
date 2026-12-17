@@ -12,7 +12,8 @@
  * independent CRUD + fluent-builder engines over different tables, but they
  * lean on the same low-level services: the database driver, the currency and
  * user of an order, method-name snapshotting, and warning logs. Those helpers
- * were byte-identical in both classes; this trait is their single home.
+ * were byte-identical in both classes; this trait is their single home. The
+ * plugin payload a payment or shipment row carries is LedgerPluginData's.
  *
  * All methods are private static: the trait contributes them to each using
  * class exactly as if they were declared there (late static binding keeps
@@ -30,401 +31,128 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
-use Alfa\Component\Alfa\Site\Service\Data\PluginPayload;
-use Alfa\Component\Alfa\Site\Service\Data\ValueException;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
-use Closure;
 use Exception;
 use InvalidArgumentException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
-use JsonException;
+use RuntimeException;
 use Throwable;
-use TypeError;
 
 trait LedgerSupport
 {
-    //  THE PLUGIN PAYLOAD: the opaque JSON column every ledger row carries
-    //
-    //  `plugin_data` is whatever the carrier or gateway needs to remember about
-    //  this row: a locker id, an instalment term, a label URL, the last event a
-    //  webhook reported. The core never looks inside it. A named column per
-    //  plugin concept would be a core schema that changes every time somebody
-    //  writes a plugin, and would leave every OTHER plugin carrying dead
-    //  columns.
-    //
-    //  THREE OPERATIONS, AND THE THIRD IS NOT THE SECOND:
-    //
-    //      ->pluginData(['parcel_id' => $id, 'status' => 'booked'])  write keys
-    //      ->pluginData(['last_error' => null])                      write null
-    //      ->removePluginData(['label_url'])                         drop keys
-    //
-    //  Storing null says "asked, and there is no answer". Removing says "this
-    //  fact no longer exists". A reader can tell them apart: has() is true for
-    //  the first and false for the second, so they must be different calls
-    //  here too; a single method that treated null as an erase would collapse
-    //  them and there would be no way back.
-    //
-    //  PLUGINS PASS ARRAYS, NEVER JSON. Encoding is this layer's business, and
-    //  it happens once, here, at save time. A plugin that json_encode()s its own
-    //  payload double-encodes it the moment somebody merges into it.
+    /**
+     * The bound on the wait for an order's lock inside {@see PaymentLedger::withLockWait()}, in seconds; null outside
+     * it, where the lock waits the server's own limit. Each class using the trait holds its own.
+     *
+     * @since  3.0.0
+     */
+    private static ?int $lockWait = null;
 
     /**
-     * Keys staged for writing, in the order they were staged.
+     * Lock one or more order rows FOR UPDATE, in a canonical order.
      *
+     * Ascending by id, de-duplicated: when a write touches two orders, two
+     * concurrent writes touching the same pair must take them in the same
+     * sequence or they deadlock on each other instead of queueing.
+     *
+     * A missing row is refused rather than skipped: FOR UPDATE on an absent
+     * id takes a GAP lock, and two writers aiming at the same absent id
+     * deadlock rather than order.
+     *
+     * @param object $db Database driver (already inside a transaction)
+     * @param int ...$orderIds Order PKs; zero and duplicates are ignored
+     *
+     * @return bool False if any named order does not exist, or if the row
+     *              cannot be locked (another writer holds it)
+     *
+     * One lock, one implementation, for every ledger that writes an order's money: the payments ledger and the
+     * disputes ledger take their orders through it, in the same order.
      *
      * @since  2.0.0
      */
-    protected array $pluginDataSet = [];
-
-    /**
-     * Keys staged for removal.
-     *
-     * @var string[]
-     *
-     * @since  2.0.0
-     */
-    protected array $pluginDataRemove = [];
-
-    /**
-     * Merge keys into this row's plugin payload.
-     *
-     *     $this->shipmentUpdate($id)
-     *         ->pluginData(['parcel_id' => $parcelId, 'status' => 'booked'])
-     *         ->save();
-     *
-     * STAGES; save() PERSISTS. Nothing is read or written until save(), and
-     * that is what makes the merge safe: the payload already in the row is read
-     * at the moment of writing, with the row held, not when the builder was
-     * created. A booking that takes three seconds on the carrier's API cannot
-     * overwrite a webhook that landed during those three seconds: the
-     * webhook's keys are still there when the merge runs, and only the keys
-     * named here change.
-     *
-     * MERGE DEPTH: ONE LEVEL, and that is deliberate and unchanged. The merge is
-     * array_merge() over the top-level keys, so:
-     *
-     *   - a key named here REPLACES what was stored under it, wholesale. Writing
-     *     ['tracking' => ['state' => 'in_transit']] over
-     *     ['tracking' => ['state' => 'booked', 'at' => '...']] leaves the 'at'
-     *     behind: read, change and write the whole sub-array instead.
-     *   - a key NOT named here is left exactly as it was.
-     *   - INTEGER-LIKE KEYS ARE APPENDED, NOT OVERWRITTEN: array_merge()
-     *     renumbers them. Use string keys; '0' and '1' do not mean what they
-     *     look like they mean.
-     *
-     * Values must survive a round trip through JSON: strings, numbers, booleans,
-     * null, and arrays of those. Objects, resources, NAN and INF are refused
-     * here rather than written as something else.
-     *
-     * @param array $data Keys to merge in.
-     *
-     *
-     * @throws ValueException When a value cannot be stored.
-     *
-     * @since  2.0.0
-     */
-    public function pluginData(array $data): static
+    private static function lockOrders(object $db, int ...$orderIds): bool
     {
-        self::assertStorable($data);
+        $ids = array_values(array_unique(array_filter($orderIds, static fn (int $id): bool => $id > 0)));
+        sort($ids);
 
-        // Later calls win over earlier ones, the same way the final merge will
-        // treat them against the stored row.
-        $this->pluginDataSet = array_merge($this->pluginDataSet, $data);
+        // Inside withLockWait() the lock waits the caller's bound, set on the session for these statements alone.
+        $serverWait = null;
 
-        // Setting a key that was staged for removal cancels the removal: the
-        // last thing the caller said about that key is what it meant.
-        $this->pluginDataRemove = array_values(
-            array_diff($this->pluginDataRemove, array_keys($data)),
-        );
-
-        return $this;
-    }
-
-    /**
-     * Drop keys from this row's plugin payload.
-     *
-     *     $this->shipmentUpdate($id)->removePluginData(['label_url'])->save();
-     *
-     * NOT THE SAME AS WRITING NULL. This leaves no trace of the key at all, so
-     * a reader's has() answers false and a typed accessor falls back to its
-     * default. Write null instead when the fact still applies and its value is
-     * simply unknown.
-     *
-     * Removing a key that was never there is not an error: the outcome asked
-     * for is the outcome already in place.
-     *
-     * @param string[] $keys Keys to drop.
-     *
-     *
-     * @since  2.0.0
-     */
-    public function removePluginData(array $keys): static
-    {
-        foreach ($keys as $key) {
-            if (!\is_string($key) || $key === '') {
-                throw new ValueException(
-                    static::class . '::removePluginData(): keys must be non-empty strings.',
-                );
-            }
-
-            // A key removed after being staged for writing is removed: again,
-            // the last instruction wins.
-            unset($this->pluginDataSet[$key]);
-
-            if (!\in_array($key, $this->pluginDataRemove, true)) {
-                $this->pluginDataRemove[] = $key;
-            }
+        if (self::$lockWait !== null && $ids !== []) {
+            $serverWait = (int) $db->setQuery('SELECT @@SESSION.innodb_lock_wait_timeout')->loadResult();
+            $db->setQuery('SET SESSION innodb_lock_wait_timeout = ' . self::$lockWait)->execute();
         }
-
-        return $this;
-    }
-
-    /**
-     * Whether this builder has payload changes waiting to be written.
-     *
-     * The builders' "nothing changed, do not write" short-circuit reads this:
-     * a save whose ONLY change is a payload key is still a save.
-     *
-     *
-     * @since  2.0.0
-     */
-    protected function hasStagedPluginData(): bool
-    {
-        return $this->pluginDataSet !== [] || $this->pluginDataRemove !== [];
-    }
-
-    /**
-     * Resolve the staged changes against a row that is not there yet.
-     *
-     * Nothing to merge with and nothing to remove from, so the staged keys ARE
-     * the payload.
-     *
-     *
-     * @since  2.0.0
-     */
-    protected function stagePluginDataForCreate(): void
-    {
-        if (!$this->hasStagedPluginData()) {
-            return;
-        }
-
-        $this->data['plugin_data'] = self::encodePayload($this->pluginDataSet);
-    }
-
-    /**
-     * Write a row, merging any staged payload into it under the row's own lock.
-     *
-     * WHY A TRANSACTION FOR AN OPAQUE COLUMN. Two writers reach one row by
-     * design: a webhook reporting what the carrier did, and an operator doing
-     * something in the admin. Both merge, so both must read-modify-write, and
-     * two unsynchronised read-modify-writes lose whichever finished first.
-     * Holding the row from the read until the write commits is what makes
-     * "unrelated keys are preserved" true rather than usually true.
-     *
-     * The lock is taken ONLY when there is a payload to merge; an ordinary
-     * status change pays nothing for this.
-     *
-     * transactionStart(true) degrades to a SAVEPOINT when something has already
-     * opened a transaction, so this composes inside placement.
-     *
-     * @param int $id The row being written.
-     * @param Closure $write fn(): int|false - performs the actual row write.
-     *
-     * @return int|false Whatever the write returned.
-     *
-     * @since  2.0.0
-     */
-    protected function writeWithPluginData(int $id, Closure $write): int|false
-    {
-        if (!$this->hasStagedPluginData()) {
-            return $write();
-        }
-
-        $db = self::db();
-        $db->transactionStart(true);
 
         try {
-            $this->mergeStagedPluginData($id);
+            return self::lockOrderRows($db, $ids);
+        } finally {
+            if ($serverWait !== null) {
+                try {
+                    $db->setQuery('SET SESSION innodb_lock_wait_timeout = ' . $serverWait)->execute();
+                } catch (Throwable $e) {
+                    // The lock's own answer stands; the session keeps the shorter wait until it ends.
+                    Log::add('[PaymentLedger] lockOrders(): the session\'s lock wait could not be set back to ' . $serverWait . ' seconds: ' . ErrorText::of($e), Log::WARNING, 'com_alfa.orders');
+                }
+            }
+        }
+    }
 
-            $result = $write();
+    /**
+     * Lock the order rows, in the order given ({@see self::lockOrders()}).
+     *
+     * @param object $db Database driver (already inside a transaction)
+     * @param int[] $ids Order PKs, ascending, above zero, each once
+     *
+     * @return bool False if any named order does not exist, or if the row cannot be locked (another writer holds it)
+     *
+     * @since  3.0.0
+     */
+    private static function lockOrderRows(object $db, array $ids): bool
+    {
+        foreach ($ids as $id) {
+            $db->setQuery(
+                'SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__alfa_orders')
+                . ' WHERE ' . $db->quoteName('id') . ' = ' . $id . ' FOR UPDATE',
+            );
 
-            if ($result === false) {
-                TransactionState::rollBackLevel($db);
+            try {
+                $locked = (int) $db->loadResult();
+            } catch (Throwable $e) {
+                // ONLY a lock-wait timeout (1205) is an ordinary refusal: it
+                // rolls back the statement, leaving the caller's transaction
+                // intact to be refused cleanly. A deadlock (1213) rolls back
+                // the whole transaction server-side, so reporting it as "busy"
+                // would let the caller commit a transaction the server has
+                // already discarded, and every other error is a real fault.
+                // Both must keep throwing.
+                if (MysqlError::number($e) !== 1205) {
+                    throw $e;
+                }
+
+                self::warnFailure(message: "lockOrders(): order #{$id} is held by another writer", failure: $e, shown: StaffWords::of('COM_ALFA_REFUSE_ORDER_BUSY', $id));
+                self::noteVerdict(kind: PaymentLedger::VERDICT_LOCK_NOT_TAKEN, code: '', orderId: $id);
 
                 return false;
             }
 
-            TransactionState::commitLevel($db);
+            if ($locked !== $id) {
+                self::warn(message: "lockOrders(): order #{$id} does not exist", shown: StaffWords::of('COM_ALFA_REFUSE_ORDER_GONE', $id));
+                self::noteVerdict(kind: PaymentLedger::VERDICT_REFUSED, code: 'order_missing', orderId: $id);
 
-            return $result;
-        } catch (Throwable $e) {
-            TransactionState::rollBackLevel($db, $e);
-
-            throw $e;
-        }
-    }
-
-    /**
-     * Read the stored payload with the row held, apply the staged changes, and
-     * put the result where the row write will pick it up.
-     *
-     * @param int $id The row.
-     *
-     *
-     * @throws ValueException When what is stored cannot be read.
-     *
-     * @since  2.0.0
-     */
-    private function mergeStagedPluginData(int $id): void
-    {
-        $db = self::db();
-
-        $db->setQuery(
-            $db->getQuery(true)
-                ->select($db->quoteName('plugin_data'))
-                ->from($db->quoteName(static::TABLE))
-                ->where($db->quoteName(static::PK) . ' = ' . $id)
-            . ' FOR UPDATE',
-        );
-
-        $current = PluginPayload::of(
-            $db->loadResult(),
-            static::TABLE . ' #' . $id . '.plugin_data',
-        )->toArray();
-
-        // array_merge, not '+' and not a recursive merge: documented on
-        // pluginData() and relied on by callers that replace a sub-array whole.
-        $merged = array_merge($current, $this->pluginDataSet);
-
-        foreach ($this->pluginDataRemove as $key) {
-            unset($merged[$key]);
-        }
-
-        $this->data['plugin_data'] = self::encodePayload($merged);
-    }
-
-    /**
-     * Refuse anything that cannot come back out of the column as it went in.
-     *
-     * Checked when it is STAGED, not when it is written, so the refusal names
-     * the call that made the mistake instead of surfacing three lines later
-     * inside save() with no clue which key was at fault.
-     *
-     * @param array $data The keys being staged.
-     *
-     *
-     * @throws ValueException When a key or value cannot be stored.
-     *
-     * @since  2.0.0
-     */
-    private static function assertStorable(array $data): void
-    {
-        foreach ($data as $key => $value) {
-            if (!\is_string($key) || $key === '') {
-                throw new ValueException(sprintf(
-                    '%s::pluginData(): keys must be non-empty strings, %s given.',
-                    static::class,
-                    \is_int($key) ? 'the integer ' . $key : \gettype($key),
-                ));
+                return false;
             }
-
-            self::assertStorableValue($key, $value);
-        }
-    }
-
-    /**
-     * One value, checked to the bottom of whatever it nests.
-     *
-     * @param string $key The key being written, for the message.
-     * @param mixed $value The value.
-     * @param int $depth How deep we already are.
-     *
-     *
-     * @throws ValueException When the value cannot be stored.
-     *
-     * @since  2.0.0
-     */
-    private static function assertStorableValue(string $key, mixed $value, int $depth = 0): void
-    {
-        if ($depth > 32) {
-            throw new ValueException(sprintf(
-                '%s::pluginData(): "%s" nests too deeply to store.',
-                static::class,
-                $key,
-            ));
         }
 
-        if ($value === null || \is_bool($value) || \is_int($value) || \is_string($value)) {
-            return;
-        }
-
-        if (\is_float($value)) {
-            if (is_nan($value) || is_infinite($value)) {
-                throw new ValueException(sprintf(
-                    '%s::pluginData(): "%s" is %s, which JSON cannot express.',
-                    static::class,
-                    $key,
-                    is_nan($value) ? 'NAN' : 'INF',
-                ));
-            }
-
-            return;
-        }
-
-        if (\is_array($value)) {
-            foreach ($value as $nested) {
-                self::assertStorableValue($key, $nested, $depth + 1);
-            }
-
-            return;
-        }
-
-        // Objects included, deliberately. A payload is a record, not a live
-        // graph: an object that round-trips to an associative array is not the
-        // same thing coming back, and one that does not round-trip at all is a
-        // silent data loss. Callers convert to arrays themselves, so the shape
-        // they get back is the shape they chose.
-        throw new ValueException(sprintf(
-            '%s::pluginData(): "%s" is %s, which cannot be stored: pass scalars, null or arrays.',
-            static::class,
-            $key,
-            \is_object($value) ? 'an instance of ' . $value::class : \gettype($value),
-        ));
-    }
-
-    /**
-     * The payload, as the column stores it.
-     *
-     * @param array $payload The merged payload.
-     *
-     *
-     * @throws ValueException When encoding fails after all.
-     *
-     * @since  2.0.0
-     */
-    private static function encodePayload(array $payload): string
-    {
-        try {
-            return json_encode(
-                $payload,
-                JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
-            );
-        } catch (JsonException $e) {
-            // In practice a string that is not valid UTF-8: a name that came
-            // in through an import in the wrong encoding. Refusing beats
-            // writing the empty string, which would erase the whole payload.
-            throw new ValueException(sprintf(
-                '%s: the payload could not be encoded (%s).',
-                static::class,
-                $e->getMessage(),
-            ), 0, $e);
-        }
+        return true;
     }
 
     /**
@@ -475,7 +203,8 @@ trait LedgerSupport
         $failure = self::writeRow($data);
 
         if ($failure !== null) {
-            self::warn($failure);
+            LedgerFailures::note();
+            self::warn(message: $failure, shown: StaffWords::of('COM_ALFA_REFUSE_NOT_SAVED'));
 
             return false;
         }
@@ -491,12 +220,12 @@ trait LedgerSupport
      *
      * The failure is answered, not told: the caller logs it, and decides who
      * reads it (saveToTable() through warn(); the payments ledger's create()
-     * and update() through their refusal, which queues no database text, 2.2.1).
+     * and update() through their refusal, which queues no database text).
      *
      * @param array $data Row data (by reference; PK back-filled on insert).
      *
-     * @return string|null Null when the row is written; otherwise the failure's
-     *                     detail for the log, a driver's message included.
+     * @return string|null Null when the row is written; otherwise the failure's detail, for the log alone (a driver's
+     *                     message included).
      *
      * @since  2.2.1
      */
@@ -513,18 +242,13 @@ trait LedgerSupport
         }
 
         // Sanitize nullable columns: forms send '' which MySQL strict rejects
-        foreach (self::NULLABLE_INT_COLUMNS as $col) {
+        foreach ([...self::NULLABLE_INT_COLUMNS, ...self::NULLABLE_ENUM_COLUMNS] as $col) {
             if (array_key_exists($col, $filtered) && $filtered[$col] === '') {
                 $filtered[$col] = null;
             }
         }
         foreach (self::NULLABLE_DATE_COLUMNS as $col) {
             if (array_key_exists($col, $filtered) && empty($filtered[$col])) {
-                $filtered[$col] = null;
-            }
-        }
-        foreach (self::NULLABLE_ENUM_COLUMNS as $col) {
-            if (array_key_exists($col, $filtered) && $filtered[$col] === '') {
                 $filtered[$col] = null;
             }
         }
@@ -561,8 +285,12 @@ trait LedgerSupport
                 throw $e;
             }
 
-            return 'saveToTable() failed: ' . $e->getMessage();
+            return 'saveToTable() failed: ' . ErrorText::of($e);
         }
+
+        // A payment or a shipment row can change the order's reconciliation facts: the kept check is out of date once
+        // this commits.
+        ReconciliationStore::changed(db: $db);
 
         return null;
     }
@@ -572,8 +300,8 @@ trait LedgerSupport
      *
      * `transaction_id` is the one column a third party fills with a value we do
      * not control, and MySQL in strict mode rejects the whole INSERT when it
-     * overflows, which used to lose the payment attempt entirely (26 such
-     * losses on the demo before this guard). Truncating a reference degrades
+     * overflows, which would lose the payment attempt entirely. Truncating a
+     * reference degrades
      * lookup; dropping the row loses the money trail, so we truncate and warn.
      *
      * @param array $filtered Row about to be written (by reference).
@@ -601,13 +329,16 @@ trait LedgerSupport
         // The prefix is what identifies the producer next time: a reference this
         // long is usually a payload or an error text a gateway put in the id
         // field, and without a sample the log cannot say whose it was.
-        self::warn(\sprintf(
-            'gateway reference was %d characters, longer than %s holds (%d), stored truncated so the payment row survives. Starts with: %s...',
-            mb_strlen($value),
-            $column,
-            $limit,
-            mb_substr($value, 0, 32),
-        ));
+        self::warn(
+            message: \sprintf(
+                'gateway reference was %d characters, longer than %s holds (%d), stored truncated so the payment row survives. Starts with: %s...',
+                mb_strlen($value),
+                $column,
+                $limit,
+                ErrorText::of(mb_substr($value, 0, 32)),
+            ),
+            shown: StaffWords::of('COM_ALFA_REFERENCE_CUT', mb_strlen($value), $limit),
+        );
     }
 
     /**
@@ -665,14 +396,17 @@ trait LedgerSupport
             $db->setQuery($query);
             $db->execute();
         } catch (Exception $e) {
-            // A failure that ended the transaction the delete runs in reaches the caller (2.2.0: delete() has one).
+            // A failure that ended the transaction the delete runs in reaches the caller (delete() has one).
             if (TransactionState::endedBy($db, $e)) {
                 throw $e;
             }
 
-            self::warn('deleteFromTable() failed: ' . $e->getMessage());
+            LedgerFailures::note();
+            self::warnFailure(message: 'deleteFromTable() failed', failure: $e, shown: StaffWords::of('COM_ALFA_REFUSE_NOT_DELETED'));
             return false;
         }
+
+        ReconciliationStore::changed(db: $db);
 
         return true;
     }
@@ -685,10 +419,14 @@ trait LedgerSupport
      * a plain getItem() snapshots ''; resolve via the language tables
      * (current tag -> site default), like checkout.
      *
+     * A name that cannot be read is an error, not an empty name: the row keeps what is written here for good.
+     *
      * @param string $modelName 'Payment' or 'Shipment'
      * @param int $methodId Method row PK
      *
      * @return string Method name, or empty string if not found
+     *
+     * @throws RuntimeException When the name cannot be read ({@see MultilingualHelper::getTranslatedValue()}).
      *
      * @since  1.0.0
      */
@@ -707,16 +445,12 @@ trait LedgerSupport
             return '';
         }
 
-        try {
-            return MultilingualHelper::getTranslatedValue(
-                id:                $methodId,
-                tableName:         $map[$modelName][0],
-                primaryColumnName: $map[$modelName][1],
-                field:             'name',
-            );
-        } catch (Exception $e) {
-            return '';
-        }
+        return MultilingualHelper::getTranslatedValue(
+            id:                $methodId,
+            tableName:         $map[$modelName][0],
+            primaryColumnName: $map[$modelName][1],
+            field:             'name',
+        );
     }
 
     /**
@@ -768,23 +502,6 @@ trait LedgerSupport
     }
 
     /**
-     * Get a related admin model via Joomla's MVC factory.
-     *
-     * @param string $name Model name: 'Payment', 'Shipment', etc.
-     *
-     * @return \Joomla\CMS\MVC\Model\AdminModel
-     *
-     * @since  1.0.0
-     */
-    private static function getRelatedModel(string $name)
-    {
-        return Factory::getApplication()
-            ->bootComponent('com_alfa')
-            ->getMVCFactory()
-            ->createModel($name, 'Administrator', ['ignore_request' => true]);
-    }
-
-    /**
      * The write boundary of a ledger row's money: the caller's figure as the
      * text its decimal column is handed.
      *
@@ -820,13 +537,19 @@ trait LedgerSupport
 
         if ($value instanceof Money) {
             if (!$value->getCurrency()->equals($currency)) {
-                self::warn(sprintf(
-                    '%s is in %s but order #%d is in %s; refusing the write rather than storing a bare number',
-                    $field,
-                    $value->getCurrency()->getCode(),
-                    $orderId,
-                    $currency->getCode(),
-                ));
+                self::warn(
+                    message: sprintf(
+                        '%s is in %s but order #%d is in %s; refusing the write rather than storing a bare number',
+                        $field,
+                        $value->getCurrency()->getCode(),
+                        $orderId,
+                        $currency->getCode(),
+                    ),
+                    shown: StaffWords::of('COM_ALFA_REFUSE_AMOUNT_CURRENCY', $value->getCurrency()->getCode(), $orderId, $currency->getCode()),
+                );
+                // The verdict's code: PaymentLedger::REFUSAL_AMOUNT_CURRENCY, written as its value because this trait
+                // serves the shipments ledger too.
+                self::noteVerdict(kind: 'refused', code: 'amount_currency', orderId: $orderId);
 
                 return false;
             }
@@ -834,13 +557,17 @@ trait LedgerSupport
             $atScale = self::frozenScaleMoney(value: $value, currency: $currency);
 
             if ($atScale === null) {
-                self::warn(sprintf(
-                    '%s %s is finer than order #%d\'s money, which is kept at %d decimal places; nothing was written',
-                    $field,
-                    ExactAmount::ofMoney($value)->text(),
-                    $orderId,
-                    $currency->getDecimalPlaces(),
-                ));
+                self::warn(
+                    message: sprintf(
+                        '%s %s is finer than order #%d\'s money, which is kept at %d decimal places; nothing was written',
+                        $field,
+                        ExactAmount::ofMoney($value)->text(),
+                        $orderId,
+                        $currency->getDecimalPlaces(),
+                    ),
+                    shown: StaffWords::of('COM_ALFA_CREDIT_REFUND_AMOUNT_SCALE', ExactAmount::ofMoney($value)->text(), $currency->getCode(), $currency->getDecimalPlaces()),
+                );
+                self::noteVerdict(kind: 'refused', code: 'amount_scale', orderId: $orderId);
 
                 return false;
             }
@@ -848,10 +575,21 @@ trait LedgerSupport
             return StoredDecimal::of($atScale);
         }
 
+        if ($value !== null && !\is_string($value) && !\is_int($value) && !\is_float($value)) {
+            self::warn(sprintf('%s of order #%d is not an amount of its money (%s given); nothing was written', $field, $orderId, get_debug_type($value)));
+            self::noteVerdict(kind: 'refused', code: 'amount_invalid', orderId: $orderId);
+
+            return false;
+        }
+
         try {
             return StoredDecimal::of(Money::of($value === null || $value === '' ? 0 : $value, $currency));
-        } catch (InvalidArgumentException | TypeError $e) {
-            self::warn(sprintf('%s of order #%d is not an amount of its money (%s); nothing was written', $field, $orderId, $e->getMessage()));
+        } catch (InvalidArgumentException $e) {
+            self::warn(
+                message: sprintf('%s of order #%d is not an amount of its money (%s); nothing was written', $field, $orderId, ErrorText::of($e)),
+                shown: StaffWords::of('COM_ALFA_CREDIT_REFUND_AMOUNT_INVALID', (string) $value),
+            );
+            self::noteVerdict(kind: 'refused', code: 'amount_invalid', orderId: $orderId);
 
             return false;
         }
@@ -910,24 +648,81 @@ trait LedgerSupport
      * message is plain text: the log takes it as is, the message area escaped.
      * A sentence written for the operator names its call in the log only.
      *
+     * Queued for staff and API clients only, never on a storefront request:
+     * a shopper is told by the plugin, in its own words. What
+     * is queued may be other words than what is logged ($shown), made a
+     * sentence of its own where they are a reason: a database driver's text
+     * and a call's name stay in the log.
+     *
      * @param string $message Warning text (plain text, never markup)
      * @param string $context The call it concerns, for the log only ('create()'); empty when the message names it.
+     * @param string|null $shown What staff read, when it differs from the log line.
      *
      *
      * @since  1.0.0
      */
-    private static function warn(string $message, string $context = ''): void
+    private static function warn(string $message, string $context = '', ?string $shown = null): void
     {
         $label = substr((string) strrchr(static::class, '\\'), 1);
 
         Log::add('[' . $label . '] ' . ($context !== '' ? $context . ': ' : '') . $message, Log::WARNING, 'com_alfa.orders');
 
         try {
+            $app = Factory::getApplication();
+
+            if (!$app->isClient('administrator') && !$app->isClient('api')) {
+                return;
+            }
+
             // Plain text, and the queue renders HTML: a message can quote a
             // typed Transaction ID or a driver error that echoes a value.
-            Factory::getApplication()->enqueueMessage(htmlspecialchars($message, ENT_QUOTES, 'UTF-8'), 'error');
+            $app->enqueueMessage(htmlspecialchars($shown !== null ? StaffWords::alone($shown) : $message, ENT_QUOTES, 'UTF-8'), 'error');
         } catch (Exception $e) {
             // Silently ignore: CLI or early boot context
         }
+    }
+
+    /**
+     * Warn of a failure whose own text (a database driver's message, which can
+     * name a table) is for the log only: the log line is the message
+     * and the failure's text, staff and API clients read $shown alone.
+     * The one place a ledger's failure warning keeps its text out of the queue.
+     *
+     * @param string $message What failed, for the log.
+     * @param Throwable $failure The failure; its text goes to the log only.
+     * @param string $shown What staff read, from the language file ({@see StaffWords::of()}).
+     * @param string $context The call it concerns, for the log only; empty when the message names it.
+     *
+     * @since  3.0.0
+     */
+    private static function warnFailure(string $message, Throwable $failure, string $shown, string $context = ''): void
+    {
+        self::warn(message: $message . ': ' . ErrorText::of($failure), context: $context, shown: $shown);
+    }
+
+    /**
+     * Note what a write did not do, for a verdict: the payments ledger keeps it
+     * ({@see PaymentLedger::noteVerdict()}, which replaces this one there); the shipments ledger answers
+     * no verdict, so the note goes nowhere.
+     *
+     * @param string $kind The verdict kind's value.
+     * @param string $code The refusal code's value, '' for another kind.
+     * @param int $orderId The order, 0 when none is known.
+     * @param mixed $plain Unused here.
+     * @param array $figures Unused here.
+     * @param int $rowId Unused here.
+     * @param bool $existing Unused here.
+     *
+     * @since  3.0.0
+     */
+    private static function noteVerdict(
+        string $kind,
+        string $code,
+        int $orderId = 0,
+        mixed $plain = null,
+        array $figures = [],
+        int $rowId = 0,
+        bool $existing = false,
+    ): void {
     }
 }

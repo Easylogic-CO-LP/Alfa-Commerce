@@ -1,4 +1,9 @@
 /**
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ *
  * Alfa Commerce: item field reload (product page AND catalog cards).
  *
  * ONE delegated handler for both surfaces (like add-to-cart / recalculate). When
@@ -84,13 +89,24 @@
     }
 
     /**
-     * Mirror the selection in the address bar, single-item page only (a list of
-     * cards must not rewrite the URL for one card).
+     * Whether a node is the product page's own product (its .item-container), not
+     * a card: a related product's card on the product page is a card too.
      */
-    function syncAddressBar(node, query) {
+    function isPageProduct(node) {
+        // The id, not the shared class: a module's card sits under .alfa-app too, and only the component's own page
+        // rewrites the address bar.
         var app = node.closest('#alfa-app');
 
-        if (!app || app.dataset.view !== 'item') {
+        return !!app && app.dataset.view === 'item' && node.classList.contains('item-container');
+    }
+
+    /**
+     * Mirror the selection in the address bar, the product page's own product
+     * only (a card, in a list or among the product page's related products, must
+     * not rewrite the URL for itself).
+     */
+    function syncAddressBar(node, query) {
+        if (!isPageProduct(node)) {
             return;
         }
 
@@ -235,7 +251,12 @@
         var focused = focusedControl(container);
 
         container.replaceWith(fresh);
-        reinitMedia();
+
+        // The gallery is the product's own: a card's swap leaves it as it is.
+        if (isPageProduct(fresh)) {
+            reinitMedia();
+        }
+
         restoreFocus(fresh, focused);
         syncAddressBar(fresh, query);
         notifyUpdated(fresh, scope);
@@ -345,9 +366,19 @@
     });
 
     /**
+     * Whether a field's control sits in a field its visibility rule has switched
+     * off (hidden, or inert with Disable): such a field is not asked for, here or
+     * by the server, which drops what is sent for it.
+     */
+    function switchedOff(el) {
+        return !!(el && el.closest('[data-showon-off]'));
+    }
+
+    /**
      * REQUIRED choice fields gate add-to-cart live: the button carries the
      * required field ids; a field counts as answered when a sel[] or opt[]
-     * control of it holds a value. (Payload fields are enforced server-side.)
+     * control of it holds a value, and is not asked for while its visibility
+     * rule switches it off. (Payload fields are enforced server-side.)
      */
     function gateRequired(container) {
         if (!container) {
@@ -372,6 +403,10 @@
                 '[name="sel[' + fid + ']"], [name="opt[' + fid + ']"]'
             );
 
+            if (named.length && Array.prototype.every.call(named, switchedOff)) {
+                return false;
+            }
+
             return !Array.prototype.some.call(named, function (el) {
                 if (el.type === 'radio' || el.type === 'checkbox') {
                     return el.checked && el.value !== '' && el.value !== '0';
@@ -386,6 +421,11 @@
         // a hidden input; empty/blank JSON means "not configured yet".
         var missingPayload = payloadIds.filter(function (fid) {
             var inp = container.querySelector('[name="jform[itemfields_payload][' + fid + ']"]');
+
+            if (switchedOff(inp)) {
+                return false;
+            }
+
             var v = inp ? inp.value.trim() : '';
 
             if (v === '' || v === '{}' || v === 'null') {
@@ -437,6 +477,12 @@
     // satisfy a required configurator).
     document.addEventListener('DOMContentLoaded', function () {
         document.querySelectorAll('[data-item-id]').forEach(gateRequired);
+    });
+
+    // A field shown or hidden by its visibility rule: judge again once the rules
+    // have settled (they settle after the change that moved them).
+    document.addEventListener('alfa:showon-change', function (event) {
+        gateRequired(event.target.closest && event.target.closest('[data-item-id]'));
     });
 
     // The field form is JS-driven (reload here, add-to-cart elsewhere); never let

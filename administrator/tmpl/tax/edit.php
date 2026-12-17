@@ -14,6 +14,7 @@ use \Joomla\CMS\Factory;
 use \Joomla\CMS\Uri\Uri;
 use \Joomla\CMS\Router\Route;
 use \Joomla\CMS\Language\Text;
+use \Joomla\CMS\Layout\LayoutHelper;
 
 $wa = $this->document->getWebAssetManager();
 $wa->useScript('keepalive')
@@ -41,6 +42,7 @@ $input = Factory::getApplication()->getInput();
                 <?php echo $this->form->renderField('behavior'); ?>
                 <?php echo $this->form->renderField('desc'); ?>
                 <?php echo $this->form->renderField('categories'); ?>
+                <?php echo $this->form->renderField('items'); ?>
                 <?php echo $this->form->renderField('manufacturers'); ?>
                 <?php echo $this->form->renderField('places'); ?>
                 <?php echo $this->form->renderField('usergroups'); ?>
@@ -89,5 +91,6 @@ foreach ($this->form->getFieldsets() as $fieldset) {
 	<?php echo HTMLHelper::_('uitab.endTabSet'); ?>
 
 	<?php echo $this->form->renderControlFields(); ?>
+	<?php echo LayoutHelper::render('form.return', [], null, ['component' => 'com_alfa', 'client' => 1]); ?>
 
 </form>

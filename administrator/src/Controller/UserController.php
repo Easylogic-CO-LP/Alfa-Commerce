@@ -13,17 +13,19 @@ namespace Alfa\Component\Alfa\Administrator\Controller;
 
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFailedCopyRedirect;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\HasFormPermissions;
+use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
-use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactMoney;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactMoneyRefusal;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
-use Alfa\Component\Alfa\Site\Service\ShowOn\SubmitAuthority;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
@@ -41,6 +43,7 @@ use Throwable;
 class UserController extends FormController
 {
     use HasFormPermissions;
+    use JsonRefusalTrait;
     use HasFailedCopyRedirect {
         save as private saveWithCopyRedirect;
     }
@@ -62,6 +65,8 @@ class UserController extends FormController
      */
     public function save($key = null, $urlVar = null)
     {
+        $app = WebApp::of($this->app);
+
         if (!\in_array($this->getTask(), ['save2new', 'save2copy'], true)) {
             return $this->saveWithCopyRedirect(key: $key, urlVar: $urlVar);
         }
@@ -71,7 +76,7 @@ class UserController extends FormController
         $recordId = RequestScalar::int($this->input, $urlVar);
         $posted = $this->input->post->get('jform', [], 'array');
         $posted['id'] = $recordId;
-        $this->app->setUserState($this->option . '.edit.' . $this->context . '.data', $posted);
+        $app->setUserState($this->option . '.edit.' . $this->context . '.data', $posted);
         $this->setRedirect(
             Route::_('index.php?option=' . $this->option . '&view=' . $this->view_item . $this->getRedirectToItemAppend($recordId, $urlVar), false),
             Text::_('COM_ALFA_USER_SAVE_NEW_COPY_REFUSED'),
@@ -81,14 +86,6 @@ class UserController extends FormController
         return false;
     }
 
-    /**
-     * AJAX (admin user edit, User Info tab): save one saved-info row of the
-     * customer. Same contract as the frontend screen: explicit edit merges
-     * into an owned unfrozen row, anything else inserts.
-     *
-     *
-     * @since  2.0.0
-     */
     /**
      * Add credit to the profile's linked Joomla account (manual entry).
      *
@@ -187,24 +184,19 @@ class UserController extends FormController
                 }
             }
 
-            // This screen's own checks, each in its own sentence. An entry of
-            // no amount and a manual entry with no reason are the ledger's
-            // rules too; asked here first, staff read why nothing was
-            // recorded, not the ledger's technical message.
+            // This screen's own checks, each in its own sentence: a posted
+            // account that is not the profile's, and an amount that is not
+            // one. The entry's own rules (a linked account, the ceiling, an
+            // amount, a reason) are the ledger's manualEntry(), the one the
+            // REST API runs, refused in their own sentences too.
             $refused = match (true) {
-                $userId <= 0 => Text::_('COM_ALFA_USER_CREDIT_NO_LINKED_ACCOUNT'),
                 RequestScalar::int($this->input, 'credit_user', $userId) !== $userId => Text::_('COM_ALFA_USER_CREDIT_TARGET_MISMATCH'),
                 $unread !== null => $unread,
-                $amount->greaterThan(Money::of(10000, $wallet)) => Text::_('COM_ALFA_USER_CREDIT_AMOUNT_TOO_LARGE'),
-                $amount->isZero() => Text::_('COM_ALFA_USER_CREDIT_AMOUNT_REQUIRED'),
-                $reason === '' => Text::_('COM_ALFA_USER_CREDIT_REASON_REQUIRED'),
                 default => null,
             };
 
             if ($refused === null) {
-                $entry = $direction === 'credit'
-                    ? CustomerCreditLedger::credit(userId: $userId, amount: $amount, sourceType: CustomerCreditLedger::SOURCE_MANUAL, sourceId: null, note: $reason)
-                    : CustomerCreditLedger::debit(userId: $userId, amount: $amount, sourceType: CustomerCreditLedger::SOURCE_MANUAL, sourceId: null, note: $reason);
+                $entry = CustomerCreditLedger::manualEntry(userId: $userId, add: $direction === 'credit', amount: $amount, reason: $reason);
 
                 $app->enqueueMessage(
                     Text::sprintf(
@@ -216,9 +208,10 @@ class UserController extends FormController
                 );
             }
         } catch (CreditNoteRefusedException $e) {
-            // The ledger's own refusal, a debit of more than the account
-            // holds: its plain reason.
-            $refused = $e->reason();
+            // The ledger's own refusal (no linked account, the ceiling, no
+            // amount, no reason, a debit of more than the account holds):
+            // its plain reason.
+            $refused = StaffWords::alone($e->reason());
         } catch (Throwable $e) {
             // Anything else is an entry that could not be written. Staff read
             // this screen's own sentence; the technical message goes to the
@@ -226,7 +219,7 @@ class UserController extends FormController
             try {
                 CustomerCreditLedger::ensureLogger();
                 Log::add(
-                    entry:    sprintf('Customer profile %d: a manual %s of %s could not be recorded: %s', $profileId, $direction, $typed, $e->getMessage()),
+                    entry:    sprintf('Customer profile %d: a manual %s of %s could not be recorded: %s', $profileId, $direction, $typed, ErrorText::of($e)),
                     priority: Log::WARNING,
                     category: 'com_alfa.credit',
                 );
@@ -244,19 +237,29 @@ class UserController extends FormController
         $this->setRedirect(Route::_($redirect, false));
     }
 
+    /**
+     * AJAX (admin user edit, User Info tab): save one saved-info row of the
+     * customer. Same contract as the frontend screen: explicit edit merges
+     * into an owned unfrozen row, anything else inserts.
+     *
+     *
+     * @since  2.0.0
+     */
     public function saveUserinfo(): void
     {
-        $this->checkToken();
-        $app = Factory::getApplication();
+        $this->requireToken();
+        $app = WebApp::of(Factory::getApplication());
 
-        if (!AlfaHelper::can(section: 'users', action: 'edit', user: $app->getIdentity())) {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-        }
+        $this->requirePermission(AlfaHelper::can(section: 'users', action: 'edit', user: $app->getIdentity()));
 
         $userId = RequestScalar::int($this->input->post, 'user_id');
         $sourceId = RequestScalar::int($this->input->post, 'source_id');
         $errors = [];
-        $data = $this->validateUserinfo($errors);
+        $data = UserInfoHelper::adminValues(
+            userId: $userId,
+            posted: (array) $this->input->post->get('uinfo', [], 'array'),
+            errors: $errors,
+        );
 
         $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
         $app->sendHeaders();
@@ -282,49 +285,6 @@ class UserController extends FormController
     }
 
     /**
-     * Validate a posted saved-info row against the same form the screen renders.
-     *
-     * The backend used to write this straight from `$_POST`: no required rule,
-     * no filter, no ShowOn. It now runs the identical authority as the
-     * storefront: fields a rule hides are pruned (so a hidden field cannot be
-     * demanded, nor smuggled in), and what remains is the FILTERED result.
-     *
-     * @param array $errors Filled with the validation messages, if any.
-     *
-     * @return array The filtered field values; empty when validation failed.
-     *
-     * @since  2.0.0
-     */
-    private function validateUserinfo(array &$errors): array
-    {
-        $posted = (array) ($this->input->post->get('uinfo', [], 'array'));
-
-        // Validated against the form built for the row's OWNER (the identity
-        // rules and per-user visibility are the customer's, not the admin's).
-        $ownerId = RequestScalar::int($this->input, 'user_id');
-        $form = UserInfoHelper::adminForm(userId: $ownerId);
-
-        $posted[FieldsHelper::FIELDS_KEY] = SubmitAuthority::prune(
-            form: $form,
-            fields: FieldsHelper::getFields('cart.form', null, $ownerId),
-            values: (array) ($posted[FieldsHelper::FIELDS_KEY] ?? []),
-            group: FieldsHelper::FIELDS_KEY,
-        );
-
-        if (!$form->validate($posted)) {
-            foreach ($form->getErrors() as $error) {
-                $errors[] = $error instanceof Throwable ? $error->getMessage() : (string) $error;
-            }
-
-            return [];
-        }
-
-        $filtered = $form->filter($posted);
-
-        return (array) ($filtered[FieldsHelper::FIELDS_KEY] ?? []);
-    }
-
-    /**
      * Popup (modal iframe) save: one saved-info row through the same
      * contract as the frontend screen, then the return layout reloads
      * the parent.
@@ -344,7 +304,11 @@ class UserController extends FormController
         $userId = RequestScalar::int($this->input->post, 'user_id');
         $sourceId = RequestScalar::int($this->input->post, 'source_id');
         $errors = [];
-        $data = $this->validateUserinfo($errors);
+        $data = UserInfoHelper::adminValues(
+            userId: $userId,
+            posted: (array) $this->input->post->get('uinfo', [], 'array'),
+            errors: $errors,
+        );
 
         $backUrl = 'index.php?option=com_alfa&view=user&layout=edit_userinfo&tmpl=component&user_id=' . $userId . '&info_id=' . $sourceId;
 
@@ -383,12 +347,10 @@ class UserController extends FormController
      */
     public function deleteUserinfo(): void
     {
-        $this->checkToken();
-        $app = Factory::getApplication();
+        $this->requireToken();
+        $app = WebApp::of(Factory::getApplication());
 
-        if (!AlfaHelper::can(section: 'users', action: 'edit', user: $app->getIdentity())) {
-            throw new RuntimeException(Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 403);
-        }
+        $this->requirePermission(AlfaHelper::can(section: 'users', action: 'edit', user: $app->getIdentity()));
 
         $userId = RequestScalar::int($this->input->post, 'user_id');
         $id = RequestScalar::int($this->input->post, 'id');
@@ -401,17 +363,11 @@ class UserController extends FormController
             $app->close();
         }
 
-        if (UserInfoHelper::isUsedInOrders(id: $id)) {
+        // The one deletion (UserInfoHelper::deleteRow()), which refuses a row an order names.
+        if (!UserInfoHelper::deleteRow(userId: $userId, id: $id)) {
             echo new JsonResponse(null, Text::_('COM_ALFA_USERINFO_DELETE_DENIED'), true);
             $app->close();
         }
-
-        $db = Factory::getContainer()->get('DatabaseDriver');
-        $db->setQuery(
-            $db->getQuery(true)
-                ->delete($db->quoteName('#__alfa_user_info'))
-                ->where($db->quoteName('id') . ' = ' . $id),
-        )->execute();
 
         echo new JsonResponse(['id' => $id], Text::_('COM_ALFA_USERINFO_DELETED'));
         $app->close();

@@ -190,13 +190,13 @@ class ItemFieldsHelper
                     ->select('f.*')
                     ->from($db->qn('#__alfa_item_fields', 'f'))
                     ->whereIn($db->qn('f.id'), $missing)
-                    ->order('f.ordering ASC'),
+                    ->order('f.ordering ASC, f.id ASC'),
             );
             $rows = $db->loadObjectList('id') ?: [];
 
             foreach ($rows as $field) {
                 $field->params_decoded = is_string($field->params) ? (json_decode($field->params, true) ?: []) : [];
-                $field->display_name = $field->field_name;
+                $field->display_name = '#' . (int) $field->id;
                 $field->retired = (int) $field->state !== 1;
             }
 
@@ -282,22 +282,22 @@ class ItemFieldsHelper
     }
 
     /**
-     * One of the item's fields by id (int) or machine name (string), for a template
-     * override that needs a field's label or values without walking $item->fields.
+     * One of the item's fields by its id, for a template override that needs a
+     * field's label or values without walking $item->fields.
      *
-     *   $colour = ItemFieldsHelper::find($item, 'colour');
+     *   $colour = ItemFieldsHelper::find($item, 3);
      *
      * @param object $item The item (carries ->fields).
-     * @param int|string $key Field id, or field machine name (field_name).
+     * @param int $id The field's id.
      *
      * @return object|null The item's field entry, or null when it carries none.
      *
      * @since  2.0.0
      */
-    public static function find(object $item, int|string $key): ?object
+    public static function find(object $item, int $id): ?object
     {
         foreach ((array) ($item->fields ?? []) as $field) {
-            if (\is_int($key) ? (int) $field->id === $key : (string) ($field->field_name ?? '') === $key) {
+            if ((int) $field->id === $id) {
                 return $field;
             }
         }
@@ -329,7 +329,7 @@ class ItemFieldsHelper
         $readOnly = array_flip($readOnlyIds);
 
         foreach ((array) ($item->fields ?? []) as $field) {
-            $present[(string) ($field->field_name ?? '')] = true;
+            $present[(int) $field->id] = true;
 
             if (!empty($field->show_on_listing)) {
                 $drawn[(int) $field->id] = $field;
@@ -337,11 +337,11 @@ class ItemFieldsHelper
         }
 
         do {
-            $drawnNames = [];
+            $answering = [];
 
-            foreach ($drawn as $fieldId => $field) {
+            foreach (array_keys($drawn) as $fieldId) {
                 if (!isset($readOnly[$fieldId])) {
-                    $drawnNames[(string) ($field->field_name ?? '')] = true;
+                    $answering[$fieldId] = true;
                 }
             }
 
@@ -355,7 +355,7 @@ class ItemFieldsHelper
                 }
 
                 foreach (self::ruleOperandFields($rule) as $operand) {
-                    if (isset($present[$operand]) && !isset($drawnNames[$operand])) {
+                    if (isset($present[$operand]) && !isset($answering[$operand])) {
                         unset($drawn[$fieldId]);
                         $changed = true;
 
@@ -530,7 +530,7 @@ class ItemFieldsHelper
                 ])
                 ->from($db->qn('#__alfa_item_option_values'))
                 ->whereIn($db->qn('item_id'), $itemIds)
-                ->order($db->qn('ordering') . ' ASC'),
+                ->order($db->qn('ordering') . ' ASC, ' . $db->qn('id') . ' ASC'),
         );
         $options = $db->loadObjectList('id') ?: [];
 
@@ -541,7 +541,7 @@ class ItemFieldsHelper
                 ->from($db->qn('#__alfa_item_info_values'))
                 ->whereIn($db->qn('item_id'), $itemIds)
                 // Per-item drag order (mirrors the backend Informational list).
-                ->order($db->qn('ordering') . ' ASC'),
+                ->order($db->qn('ordering') . ' ASC, ' . $db->qn('value_id') . ' ASC'),
         );
         $infoByItem = [];
 
@@ -957,7 +957,7 @@ class ItemFieldsHelper
             $fieldMeta = [];
 
             foreach ($ordered as $rank => $orderedField) {
-                $fieldMeta[(string) ($orderedField->field_name ?? '')] = [
+                $fieldMeta[(int) $orderedField->id] = [
                     'role' => $rolePriority($orderedField),
                     'rank' => $rank,
                 ];
@@ -995,7 +995,7 @@ class ItemFieldsHelper
      *
      * @param object $field The per-item field object (carries ->values, ->config).
      * @param array $comboValueIds Value ids appearing in this item's combinations (as a set).
-     * @param array $fieldMeta Field name => [role, rank] in render order (present fields only).
+     * @param array $fieldMeta Field id => [role, rank] in render order (present fields only).
      *
      *
      * @since  2.0.0
@@ -1030,7 +1030,7 @@ class ItemFieldsHelper
         $effective = $field->params_decoded['showon'] ?? null;
 
         if (!empty($effective)) {
-            $selfRank = $fieldMeta[(string) ($field->field_name ?? '')]['rank'] ?? PHP_INT_MAX;
+            $selfRank = $fieldMeta[(int) $field->id]['rank'] ?? PHP_INT_MAX;
 
             foreach (self::ruleOperandFields($effective) as $operandField) {
                 $meta = $fieldMeta[$operandField] ?? null;
@@ -1045,35 +1045,40 @@ class ItemFieldsHelper
     }
 
     /**
-     * The distinct field machine names a ShowOn rule references as operands (the
-     * part before the dot in each `name.facet`), walking nested groups.
+     * The distinct fields a ShowOn rule references as operands, by number (the part
+     * before the dot in each `7.value`), walking nested groups. A part that is not a
+     * field's number (a key a rule written before 3.0.0 still names, of a field
+     * deleted since) is returned as written, never as 0, so the guards read it as a
+     * field the item lacks and drop the rule, as 2.2.1 did: the field shows.
      *
      * @param string|array $rule The stored rule (JSON string or decoded array).
      *
-     * @return string[]
+     * @return array<int|string> Field numbers, and the parts that name no number as written.
      *
      * @since  2.0.0
      */
     private static function ruleOperandFields($rule): array
     {
         $rule = \is_array($rule) ? $rule : (json_decode((string) $rule, true) ?: []);
-        $names = [];
+        $ids = [];
 
-        self::collectOperands($rule, $names);
+        self::collectOperands($rule, $ids);
 
-        return array_keys($names);
+        return array_keys($ids);
     }
 
     /**
-     * Collect operand field names from a rule node into $names (keys).
+     * Collect the fields a rule node's leaves address into $ids (keys): the part
+     * before the dot as written, a field's number becoming an int key and anything
+     * else (retired-field of retired-field.value) staying the text it is.
      *
      * @param array $node A rule group/leaf.
-     * @param array $names Accumulator (field name => true), by reference.
+     * @param array<int|string, true> $ids Accumulator (field => true), by reference.
      *
      *
      * @since  2.0.0
      */
-    private static function collectOperands(array $node, array &$names): void
+    private static function collectOperands(array $node, array &$ids): void
     {
         foreach ($node['rules'] ?? [] as $child) {
             if (!\is_array($child)) {
@@ -1081,16 +1086,15 @@ class ItemFieldsHelper
             }
 
             if (isset($child['rules'])) {
-                self::collectOperands($child, $names);
+                self::collectOperands($child, $ids);
 
                 continue;
             }
 
-            $operand = (string) ($child['operand'] ?? '');
-            $name = explode('.', $operand, 2)[0];
+            $field = explode('.', (string) ($child['operand'] ?? ''), 2)[0];
 
-            if ($name !== '') {
-                $names[$name] = true;
+            if ($field !== '') {
+                $ids[$field] = true;
             }
         }
     }

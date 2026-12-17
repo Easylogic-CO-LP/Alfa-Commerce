@@ -7,17 +7,13 @@
  * @license    GNU General Public License version 3 or later; see LICENSE
  */
 
-/**
- * @package    Alfa Commerce
- * @since  1.0.0
- */
-
 namespace Alfa\Component\Alfa\Site\Service\Pricing;
 
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Site\Helper\PageCache;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
+use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Factory;
 use Joomla\CMS\User\User;
 use RuntimeException;
@@ -161,12 +157,14 @@ class PriceContext
     public static function fromSession(): self
     {
         $app = Factory::getApplication();
-        $session = $app->getSession();
-        $currencyId = (int) $session->get('alfa.currency_id', 0);
-        $placeId = (int) $session->get('alfa.location_id', 0);
+
+        // The visitor's choices are in the session of a web request; a run without one prices with the shop's defaults.
+        $session = $app instanceof CMSWebApplicationInterface ? $app->getSession() : null;
+        $currencyId = (int) $session?->get('alfa.currency_id', 0);
+        $placeId = (int) $session?->get('alfa.location_id', 0);
 
         // A currency or place of the visitor's own prices this response for that visitor alone, at addresses every
-        // visitor shares (2.2.1).
+        // visitor shares.
         if ($currencyId > 0 || $placeId > 0) {
             PageCache::excludeResponse();
         }
@@ -355,7 +353,7 @@ class PriceContext
      */
     public function withCustomer(User $customer): self
     {
-        $customerId = (int) ($customer->id ?? 0);
+        $customerId = (int) $customer->id;
 
         return new self(
             currencyId: $this->currencyId,
@@ -552,6 +550,19 @@ class PriceContext
     public function getCurrencyId(): int
     {
         return $this->currencyId;
+    }
+
+    /**
+     * The currency this context's prices are in: the one it names (by its #__alfa_currencies id), else the component's
+     * default.
+     *
+     * @return Currency The currency, with its symbol, decimals, separators and pattern as the shop writes amounts.
+     *
+     * @since  3.0.0
+     */
+    public function currency(): Currency
+    {
+        return $this->currencyId > 0 ? Currency::loadById($this->currencyId) : Currency::getDefault();
     }
 
     /**

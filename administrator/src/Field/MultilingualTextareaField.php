@@ -13,6 +13,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Field\Traits\HasMultilingualNamesTrait;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Exception;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Field\TextareaField;
@@ -137,8 +138,14 @@ class MultilingualTextareaField extends TextareaField implements MultilingualFie
      */
     protected function getInput(): string
     {
-        Factory::getApplication()->getDocument()->getWebAssetManager()
-            ->useStyle('com_alfa.multilingual-fields');
+        $app = WebApp::of(Factory::getApplication());
+
+        // The field also renders outside the component (the Options screen, a plugin's or a module's form), where
+        // the component's assets are not registered yet.
+        $assets = $app->getDocument()->getWebAssetManager();
+        $assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+        $assets->useStyle('com_alfa.multilingual-fields')
+            ->useScript('com_alfa.multilingual-fields');
 
         $languages = LanguageHelper::getLanguages('lang_code');
         $isMultilang = count($languages) > 1;
@@ -165,7 +172,7 @@ class MultilingualTextareaField extends TextareaField implements MultilingualFie
             // The --textarea modifier pins the flag to the top of the wrapper
             // instead of the middle so it doesn't float in a tall textarea.
             $items .= '<div class="ml-field-item ml-field-item--textarea">'
-                . $this->buildTextareaHtml($inputId, $inputName, $val, $required)
+                . $this->buildTextareaHtml($inputId, $inputName, $val, $required, $isDefault, $this->fallbackHint($values, $formatted))
                 . ($isMultilang ? $this->buildFlagHtml($language) : '')
                 . '</div>';
         }
@@ -218,6 +225,8 @@ class MultilingualTextareaField extends TextareaField implements MultilingualFie
      * @param string $name The textarea element name (array notation).
      * @param string $value The pre-filled value for this language.
      * @param bool $required Whether to add `required` and `.required` class.
+     * @param bool $isDefault Whether it is the default language's box, the one the others fall back to.
+     * @param string $fallback What a visitor of its language reads while it is empty (fallbackHint()), shown faintly.
      *
      * @return string HTML <textarea> tag.
      *
@@ -228,6 +237,8 @@ class MultilingualTextareaField extends TextareaField implements MultilingualFie
         string $name,
         string $value,
         bool $required = false,
+        bool $isDefault = false,
+        string $fallback = '',
     ): string {
         // Strip 'required' that parent::setup() injected into $this->class.
         $baseClass = trim(str_replace('required', '', $this->class ?: 'form-control')) ?: 'form-control';
@@ -253,8 +264,18 @@ class MultilingualTextareaField extends TextareaField implements MultilingualFie
         if ($this->disabled) {
             $attrs['disabled'] = 'disabled';
         }
-        if (!empty($this->hint)) {
+        // What the storefront shows in this language while the box is empty, else the field's own hint; kept live as
+        // the default language's box is typed in (multilingual-fields.js).
+        if ($fallback !== '') {
+            $attrs['placeholder'] = $fallback;
+        } elseif (!empty($this->hint)) {
             $attrs['placeholder'] = Text::_($this->hint);
+        }
+
+        if ($isDefault) {
+            $attrs['data-ml-default'] = '';
+        } elseif ($this->showsFallback()) {
+            $attrs['data-ml-fallback'] = !empty($this->hint) ? Text::_($this->hint) : '';
         }
 
         // HTML5 native required: only on the default-language textarea.

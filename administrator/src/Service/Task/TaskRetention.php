@@ -17,18 +17,17 @@ use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStock;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\PaymentAutomation;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\PaymentRefundFlip;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\ShipmentAutomation;
-use Alfa\Component\Alfa\Administrator\Service\Task\Job\CatalogueRebuildJob;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundConsumers;
+use Alfa\Component\Alfa\Administrator\Service\Outbound\OutboundDelivery;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\SearchRebuildJob;
-use Alfa\Component\Alfa\Administrator\Service\Task\Job\StockEffectsDrainJob;
 use Alfa\Component\Alfa\Administrator\Service\Task\Job\TasksPruneJob;
-use Alfa\Component\Alfa\Administrator\Service\Task\Job\ThumbnailsRecreateJob;
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseDriver;
 use Joomla\Database\ParameterType;
 use Joomla\Database\QueryInterface;
 
 /**
- * Which finished tasks may go, and their deletion a batch at a time (2.2.0): the one place the retention rules live.
+ * Which finished tasks may go, and their deletion a batch at a time: the one place the retention rules live.
  * The tasks.prune job, the bell's fallback, the Tools button and alfa:tasks:prune all call it.
  *
  * The rules, by state and handler:
@@ -38,27 +37,25 @@ use Joomla\Database\QueryInterface;
  * - resolved and cancelled: KEEP_DAYS after the act (finished_at);
  * - done singles: SHORT_DAYS for those whose effect the order itself shows (stock, entitlements, documents, payment
  *   and shipment automation, the refund flip), KEEP_DAYS for every other (the e-mails, the plugin reactions);
- * - done jobs: KEEP_DAYS, except the newest done job of each shop-wide scope (SHOP_WIDE_JOBS), kept for the last run;
- *   a price set's job follows the plain KEEP_DAYS, its set row carrying prepared_at.
+ * - done jobs: KEEP_DAYS, except the newest done job of each shop-wide scope, kept however old for its last run (when
+ *   it ran, what it reported): a job whose scope is its name (one job for the whole shop, of any owner), and each scope
+ *   of SHOP_WIDE_JOBS; a price set's job follows the plain KEEP_DAYS, its set row carrying prepared_at.
  *
- * A task of another owner than com_alfa (the task API's line): done singles and jobs KEEP_DAYS and no newest kept,
- * the rest as above. Every task is com_alfa's in 2.2.0 (core's handlers only), so the line costs no query: a handler
- * this class does not name is held to it, which is the KEEP_DAYS rule.
+ * A task or job of an extension (an owner other than com_alfa): done ones KEEP_DAYS, but the newest of a job whose
+ * scope is its name, the rest as above; the two lists below name core's handlers, read with core's owner only, so an
+ * extension's work of the same name is held to the rule of its own scope.
  *
  * Anything that must outlive a task is written to the order's timeline before the task may go (the order.email_sent
  * record, OrderStatusEmail).
+ *
+ * The same pass removes the outgoing notifications' settled rows past their keeping, of every consumer
+ * ({@see OutboundDelivery::pruneSettled()}), and the previous secrets of webhooks whose overlap has ended
+ * ({@see OutboundConsumers::forgetPreviousSecrets()}).
  *
  * @since  2.2.0
  */
 final class TaskRetention
 {
-    /**
-     * The owner every task has in 2.2.0.
-     *
-     * @since  2.2.0
-     */
-    public const OWNER = 'com_alfa';
-
     /**
      * Days a resolved or cancelled task, a done job and a done single with no shorter window are kept.
      *
@@ -89,17 +86,13 @@ final class TaskRetention
     ];
 
     /**
-     * The jobs of a shop-wide scope: the newest done job of each scope is kept beyond KEEP_DAYS.
+     * Core's jobs whose scope names a part that is itself shop-wide (the search index of one engine): the newest done
+     * job of each of their scopes is kept beyond KEEP_DAYS, as the newest of every job whose scope is its name is.
      *
      * @since  2.2.0
      */
     public const SHOP_WIDE_JOBS = [
-        StockEffectsDrainJob::NAME,
-        CatalogueRebuildJob::NAME,
         SearchRebuildJob::NAME,
-        TasksPruneJob::NAME,
-        // Its last run's report (2.2.0, part C21).
-        ThumbnailsRecreateJob::NAME,
     ];
 
     /**
@@ -161,6 +154,17 @@ final class TaskRetention
             $batch = self::pruneChunk(limit: self::BATCH);
             $deleted += $batch;
         } while ($batch === self::BATCH && (hrtime(true) - $start) / 1e6 < $budgetMs);
+
+        // The outgoing notifications' settled rows, every consumer's alike (paused and idle ones included), by their own
+        // keeping ({@see OutboundDelivery::SENT_KEEP_DAYS}, {@see OutboundDelivery::DEAD_KEEP_DAYS}), until none is left
+        // or the budget is spent.
+        do {
+            $batch = OutboundDelivery::pruneSettled(limit: self::BATCH);
+            $deleted += $batch;
+        } while ($batch === self::BATCH && (hrtime(true) - $start) / 1e6 < $budgetMs);
+
+        // A webhook's previous secret once its overlap has ended: it signs nothing more, so it is not kept.
+        OutboundConsumers::forgetPreviousSecrets();
 
         return $deleted;
     }
@@ -240,6 +244,7 @@ final class TaskRetention
 
         return $db->getQuery(true)
             ->from($db->quoteName(Tasks::TABLE))
+            ->where($db->quoteName('owner') . ' = ' . $db->quote(DueRead::CORE_OWNER))
             ->whereIn($db->quoteName('handler'), self::SHORT_HANDLERS, ParameterType::STRING)
             ->where($db->quoteName('state') . ' = :done')
             ->where($db->quoteName('finished_at') . ' < UTC_TIMESTAMP(3) - INTERVAL ' . self::SHORT_DAYS . ' DAY')
@@ -264,8 +269,9 @@ final class TaskRetention
     }
 
     /**
-     * The newest done job of each shop-wide scope: one id per scope_key (a scope's jobs run one after the other, so
-     * the highest id is the last to finish).
+     * The newest done job of each shop-wide scope: one id per owner and scope_key (a scope's jobs run one after the
+     * other, so the highest id is the last to finish), of every job whose scope is its name and of core's
+     * SHOP_WIDE_JOBS.
      *
      * @param DatabaseDriver $db The connection.
      *
@@ -277,15 +283,17 @@ final class TaskRetention
     {
         $type = Tasks::TYPE_JOB;
         $done = Tasks::STATE_DONE;
+        $listed = implode(', ', array_map([$db, 'quote'], self::SHOP_WIDE_JOBS));
 
         return array_map('intval', $db->setQuery(
             $db->getQuery(true)
                 ->select('MAX(' . $db->quoteName('id') . ')')
                 ->from($db->quoteName(Tasks::TABLE))
-                ->whereIn($db->quoteName('handler'), self::SHOP_WIDE_JOBS, ParameterType::STRING)
                 ->where($db->quoteName('state') . ' = :done')
                 ->where($db->quoteName('type') . ' = :type')
-                ->group($db->quoteName('scope_key'))
+                ->where('(' . $db->quoteName('scope_key') . ' = ' . $db->quoteName('handler')
+                    . ' OR (' . $db->quoteName('owner') . ' = ' . $db->quote(DueRead::CORE_OWNER) . ' AND ' . $db->quoteName('handler') . ' IN (' . $listed . ')))')
+                ->group([$db->quoteName('owner'), $db->quoteName('scope_key')])
                 ->bind(':done', $done)
                 ->bind(':type', $type),
         )->loadColumn() ?: []);

@@ -11,12 +11,18 @@ namespace Alfa\Component\Alfa\Administrator\Service\Task;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MysqlError;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
+use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Maintenance\MaintenanceState;
+use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderDisputeEmail;
+use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderDisputeEvent;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderDocuments;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderDocumentStock;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderEntitlements;
@@ -27,6 +33,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStock;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\PaymentAutomation;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\PaymentRefundFlip;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\ShipmentAutomation;
+use Alfa\Component\Alfa\Administrator\Service\StockAlert\Task\StockAlertEmail;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
@@ -48,17 +55,20 @@ use Throwable;
 use WeakMap;
 
 /**
- * The tasks of Alfa Commerce (#__alfa_tasks): what a change owes after its commit (a single) and, from 2.2.0, long
+ * The tasks of Alfa Commerce (#__alfa_tasks): what a change owes after its commit (a single) and long
  * work with steps (a job). This class writes and runs singles; jobs are written and claimed by the job runner
- * ({@see Runner}, 2.2.0).
+ * ({@see Runner}).
  *
  * A SINGLE is written inside the business change's own transaction ({@see self::single()}), so a rollback removes it
  * with the change and a commit keeps it: the row is the proof that the change committed and the record of what it
  * owes. Its normal path is its own request: the singles of one transaction (a batch) run in id order right after the
  * outermost commit and the release of Alfa's named locks ({@see PostCommit}); its notices (the notice journal,
- * {@see self::notice()}) are written at that commit itself, even while a named lock is held (s71). A request that ends
+ * {@see self::notice()}) are written at that commit itself, even while a named lock is held. A request that ends
  * first leaves them here, and recovery runs them later ({@see self::sweepSingles()}: the notification bell's background
- * refresh and Tools > Tasks). Recovery is never the normal path, and a single is never scheduled.
+ * refresh and Background). Recovery is never the normal path, and a single is never scheduled. The one kind of single
+ * its request does not run is an e-mail of a request somebody waits for (an order's placement, an order created over
+ * the REST API, a payment provider's return or webhook): it is left to the background, due for the runner at once
+ * ({@see self::mailInBackground()}).
  *
  * Each task is claimed by one worker at a time, through a conditional UPDATE whose affected row count is the answer,
  * and settled only by the claim that ran it. A known failure is retried with backoff when the handler allows it. An
@@ -85,7 +95,7 @@ final class Tasks
     public const TYPE_SINGLE = DueRead::TYPE_SINGLE;
 
     /**
-     * Long work with steps and a checkpoint (2.2.0).
+     * Long work with steps and a checkpoint.
      *
      * @since  2.1.4
      */
@@ -110,8 +120,9 @@ final class Tasks
     public const STATE_RESOLVED = 'resolved';
 
     /**
-     * A reserved state: core never sets it; an extension may. The retention rules keep a row in it KEEP_DAYS after it
-     * finished, as a resolved one, and the Tasks list offers it as a filter state.
+     * A reserved state: no code of Alfa Commerce sets it and no API offers to; a row reaches it only by a direct write
+     * of the table. The retention rules keep a row in it KEEP_DAYS after it finished, as a resolved one, and the Tasks
+     * list offers it as a filter state.
      *
      * @since  2.2.0
      */
@@ -140,7 +151,7 @@ final class Tasks
 
     /**
      * The language keys of the work's own failures, stored as the key and its arguments and said at display in the
-     * reader's language ({@see self::errorKey()}, {@see self::errorText()}; UX-09). A plugin's or an exception's message is
+     * reader's language ({@see self::errorKey()}, {@see self::errorText()}). A plugin's or an exception's message is
      * stored as its text.
      *
      * @since  2.2.0
@@ -250,6 +261,15 @@ final class Tasks
     private static array $handlers = [];
 
     /**
+     * The extensions' task handlers made in this request, by owner and name.
+     *
+     * @var array<string, TaskHandler>
+     *
+     * @since  3.0.0
+     */
+    private static array $extensionHandlers = [];
+
+    /**
      * The batch of each connection's open transaction.
      *
      * @var WeakMap<DatabaseDriver, string>|null
@@ -259,7 +279,7 @@ final class Tasks
     private static ?WeakMap $batches = null;
 
     /**
-     * What each connection's placements wrote in this request, by batch (2.2.0, design 2.3.1): each order's
+     * What each connection's placements wrote in this request, by batch: each order's
      * confirmation, and the singles of that order's payments written after it into the same batch (order.entitlements
      * {payment}, order.documents {current}, payment.automation). In memory only, so a recovery run keeps id order.
      *
@@ -271,7 +291,7 @@ final class Tasks
 
     /**
      * The run of each connection whose payment singles went first, and the batches whose runs left a single waiting
-     * for its sequence meanwhile: what that run runs once more at its end (2.2.0, design 2.3.1 item 4).
+     * for its sequence meanwhile: what that run runs once more at its end.
      *
      * @var WeakMap<DatabaseDriver, array{owner: string, batches: array<string, true>}>|null
      *
@@ -296,7 +316,16 @@ final class Tasks
     private static array $requestNotes = [];
 
     /**
-     * Owe one thing after the commit of the change being made.
+     * How many runs of {@see self::mailInBackground()} are open in this request: while one is, a run leaves the
+     * e-mails it meets to the background.
+     *
+     * @since  3.0.0
+     */
+    private static int $mailInBackground = 0;
+
+    /**
+     * Owe one of core's own things after the commit of the change being made: the engine's write behind
+     * BackgroundWork::core(), which is how core's code asks for it.
      *
      * Inside a transaction the row joins the batch of the outermost transaction, which runs once that transaction
      * has committed and Alfa's named locks are released; a rollback removes it. With no transaction open it is
@@ -310,6 +339,8 @@ final class Tasks
      * @return int The task's id.
      *
      * @throws InvalidArgumentException When no handler has that name.
+     *
+     * @internal
      *
      * @since  2.1.4
      */
@@ -329,6 +360,8 @@ final class Tasks
      * @param string $trigger What runs it first: request or staff.
      * @param int $userId Who asked for it.
      * @param list<array<string, mixed>> $history What it starts with: the done units a resend carries ({@see self::doneUnits()}).
+     * @param string $owner Whose work it is: com_alfa, or the plugin that declared it.
+     * @param string|null $onceKey The key of a task of which at most one waits or runs; null for none.
      *
      * @return int The task's id.
      *
@@ -336,17 +369,17 @@ final class Tasks
      *
      * @since  2.1.4
      */
-    public static function write(string $handler, string $subjectType, int $subjectId, array $payload, string $trigger, int $userId, array $history = []): int
+    public static function write(string $handler, string $subjectType, int $subjectId, array $payload, string $trigger, int $userId, array $history = [], string $owner = DueRead::CORE_OWNER, ?string $onceKey = null): int
     {
-        $implementation = self::handler(name: $handler);
+        $implementation = self::handler(name: $handler, owner: $owner);
 
         if ($implementation === null) {
-            throw new InvalidArgumentException('No task handler is named ' . $handler . '.');
+            throw new InvalidArgumentException('No task handler is named ' . $handler . ' for ' . $owner . '.');
         }
 
         $db = self::db();
         [$token, $waiting] = self::batch(db: $db);
-        $id = self::insert(db: $db, implementation: $implementation, handler: $handler, subjectType: $subjectType, subjectId: $subjectId, payload: $payload, token: $token, userId: $userId, history: $history);
+        $id = self::insert(db: $db, implementation: $implementation, handler: $handler, subjectType: $subjectType, subjectId: $subjectId, payload: $payload, token: $token, userId: $userId, history: $history, owner: $owner, scopeKey: $onceKey === null ? null : $handler . ':' . $onceKey);
         self::notePlacement(db: $db, token: $token, handler: $handler, subjectType: $subjectType, subjectId: $subjectId, payload: $payload, id: $id);
         self::noteForRequest(id: $id);
 
@@ -355,7 +388,7 @@ final class Tasks
             PostCommit::flush($db);
         } else {
             // The run's claim, made now: a commit while a lock scope or a hold keeps the run waiting reserves the
-            // batch under it (2.2.0, D7), and the run at the release claims what it reserved.
+            // batch under it, and the run at the release claims what it reserved.
             $lease = bin2hex(random_bytes(16));
             $reserved = false;
             PostCommit::deferToOutermost(
@@ -374,18 +407,78 @@ final class Tasks
     }
 
     /**
+     * Write a single of which at most one of its owner, name and key waits or runs (the unique active key holds the key
+     * while it does): a second write with the same subject and payload joins the one there; one with other data writes
+     * nothing and is answered refused with its id, so two different consequences are never merged and the caller's own
+     * transaction is never rolled back by it (a duplicate key ends only its own statement).
+     *
+     * @param string $handler The handler's name.
+     * @param string $subjectType What it is about.
+     * @param int $subjectId The id of what it is about.
+     * @param array<string, mixed> $payload What the handler needs.
+     * @param string $owner Whose work it is.
+     * @param string $onceKey The key.
+     *
+     * @return array{id: int, joined: bool, refused: bool}
+     *
+     * @throws InvalidArgumentException When no handler has that name.
+     * @throws RuntimeException When the waiting task kept ending and starting again under the write.
+     *
+     * @since  3.0.0
+     */
+    public static function writeOnce(string $handler, string $subjectType, int $subjectId, array $payload, string $owner, string $onceKey): array
+    {
+        $db = self::db();
+        $key = $handler . ':' . $onceKey;
+        $version = self::handler(name: $handler, owner: $owner)?->policy()->version ?? 1;
+        $asked = json_decode((string) json_encode(['version' => $version] + $payload, self::JSON), true);
+
+        for ($attempt = 1; $attempt <= self::WRITE_ATTEMPTS; $attempt++) {
+            try {
+                return ['id' => self::write(handler: $handler, subjectType: $subjectType, subjectId: $subjectId, payload: $payload, trigger: 'request', userId: self::userId(), owner: $owner, onceKey: $onceKey), 'joined' => false, 'refused' => false];
+            } catch (Throwable $e) {
+                if (MysqlError::number(error: $e) !== 1062) {
+                    throw $e;
+                }
+            }
+
+            $waiting = $db->setQuery(
+                $db->getQuery(true)
+                    ->select($db->quoteName(['id', 'payload', 'subject_type', 'subject_id']))
+                    ->from($db->quoteName(self::TABLE))
+                    ->where($db->quoteName('owner') . ' = :owner')
+                    ->where($db->quoteName('active_key') . ' = :key')
+                    ->bind(':owner', $owner)
+                    ->bind(':key', $key),
+            )->loadAssoc();
+
+            // It ended between the write and the read: written again.
+            if (!\is_array($waiting)) {
+                continue;
+            }
+
+            $same = json_decode((string) $waiting['payload'], true) == $asked
+                && (string) $waiting['subject_type'] === $subjectType && (int) $waiting['subject_id'] === $subjectId;
+
+            return ['id' => (int) $waiting['id'], 'joined' => $same, 'refused' => !$same];
+        }
+
+        throw new RuntimeException('The task ' . $handler . ' of ' . $owner . ' with the key ' . $onceKey . ' could not be written: the one of its key kept ending and starting again.');
+    }
+
+    /**
      * Record a notification write raised inside the connection's transaction: a notice single in the transaction's
      * batch, and its entry in the notice journal ({@see PostCommit::journal()}). No run waits for it: the journal is
-     * written once the outermost transaction has committed, before any other work, even inside a lock scope or a hold
-     * (s71), and recovery writes what a request left. Until it is written every reader counts it
+     * written once the outermost transaction has committed, before any other work, even inside a lock scope or a hold,
+     * and recovery writes what a request left. Until it is written every reader counts it
      * ({@see NotificationHelper::exists()}). A failure to write the single reaches the caller, as a failure to write the
      * notification did.
      *
-     * One single per key per transaction (2.2.0, D4): a write of the key the transaction's latest notice is of is added
+     * One single per key per transaction: a write of the key the transaction's latest notice is of is added
      * to that notice's single in place, through its primary key (the transaction's own row), with when it was raised;
      * the notification row it leaves is the one the writes made one by one leave
      * ({@see NotificationHelper::applyJournal()}). A write after another key's keeps a single of its own, so the writes
-     * of one transaction, and their announcements, still go in the order raised across keys (2.1.4, REVIEW-C3 MINOR-2).
+     * of one transaction, and their announcements, still go in the order raised across keys.
      * The journal keeps every write, in order.
      *
      * @param DatabaseDriver $db The connection, with a transaction open.
@@ -481,12 +574,15 @@ final class Tasks
      * @param string $token Its batch.
      * @param int $userId Who asked for it.
      * @param list<array<string, mixed>> $history What it starts with.
+     * @param string $owner Whose work it is.
+     * @param string|null $scopeKey Its once() key after its name, which the unique active key holds while it waits or
+     *                              runs; null for none.
      *
      * @return int The task's id.
      *
      * @since  2.1.4
      */
-    private static function insert(DatabaseDriver $db, TaskHandler $implementation, string $handler, string $subjectType, int $subjectId, array $payload, string $token, int $userId, array $history = []): int
+    private static function insert(DatabaseDriver $db, TaskHandler $implementation, string $handler, string $subjectType, int $subjectId, array $payload, string $token, int $userId, array $history = [], string $owner = DueRead::CORE_OWNER, ?string $scopeKey = null): int
     {
         $json = json_encode(['version' => $implementation->policy()->version] + $payload, self::JSON);
         $type = self::TYPE_SINGLE;
@@ -494,9 +590,10 @@ final class Tasks
         $started = $history === [] ? null : self::encodeHistory($history);
         $query = $db->getQuery(true)
             ->insert($db->quoteName(self::TABLE))
-            ->columns($db->quoteName(['type', 'handler', 'batch', 'subject_type', 'subject_id', 'payload', 'history', 'run_after', 'origin', 'created_by', 'created_at', 'updated_at']))
-            ->values(':type, :handler, :batch, :subjectType, :subjectId, :payload, ' . ($started === null ? 'NULL' : ':history') . ', UTC_TIMESTAMP(3), :origin, :createdBy, UTC_TIMESTAMP(6), UTC_TIMESTAMP(3)')
+            ->columns($db->quoteName(['type', 'owner', 'handler', 'batch', 'subject_type', 'subject_id', 'scope_key', 'payload', 'history', 'run_after', 'origin', 'created_by', 'created_at', 'updated_at']))
+            ->values(':type, :owner, :handler, :batch, :subjectType, :subjectId, ' . ($scopeKey === null ? 'NULL' : ':scope') . ', :payload, ' . ($started === null ? 'NULL' : ':history') . ', UTC_TIMESTAMP(3), :origin, :createdBy, UTC_TIMESTAMP(6), UTC_TIMESTAMP(3)')
             ->bind(':type', $type)
+            ->bind(':owner', $owner)
             ->bind(':handler', $handler)
             ->bind(':batch', $token)
             ->bind(':subjectType', $subjectType)
@@ -509,6 +606,10 @@ final class Tasks
             $query->bind(':history', $started);
         }
 
+        if ($scopeKey !== null) {
+            $query->bind(':scope', $scopeKey);
+        }
+
         $db->setQuery($query)->execute();
 
         return (int) $db->insertid();
@@ -516,7 +617,7 @@ final class Tasks
 
     /**
      * Write the notice journal of transactions that committed: what PostCommit runs first after the outermost commit,
-     * even while a lock scope or a hold is open (s71). The singles still pending, due and held by no run are claimed one
+     * even while a lock scope or a hold is open. The singles still pending, due and held by no run are claimed one
      * by one through their primary key and written together with the older notices of their keys
      * ({@see self::applyNotices()}); one a rollback removed, or another run holds, is left to it.
      *
@@ -567,7 +668,7 @@ final class Tasks
     /**
      * Claim one notice single for a run, through its primary key alone (an index hint, which MariaDB and MySQL accept on
      * an UPDATE): read through idx_due, a claim locked the pending notices of other requests claiming theirs at the
-     * same moment, and the two deadlocked (REVIEW-C3 MINOR-3).
+     * same moment, and the two deadlocked.
      *
      * @param DatabaseDriver $db The connection.
      * @param int $id The single.
@@ -621,9 +722,9 @@ final class Tasks
      * first: a notice is written once or not at all, and one whose row was written after it was raised is skipped
      * ({@see NotificationHelper::applyJournal()}).
      *
-     * One run writes a key at a time (REVIEW-C3 fix round, MAJOR-2): the run takes the named lock of each of its keys,
-     * in key order, and under them takes over every notice of those keys still owed, from any request (REVIEW-C3
-     * MAJOR-1), and writes them all in the order raised. A run that waits for a key's lock finds its notices written
+     * One run writes a key at a time: the run takes the named lock of each of its keys,
+     * in key order, and under them takes over every notice of those keys still owed, from any request,
+     * and writes them all in the order raised. A run that waits for a key's lock finds its notices written
      * by the run that held it, and has nothing left to write: losing them to that run is not a failure. A notice that
      * waits out its backoff is never taken over early: the run's notices of its key wait with it, written together when
      * it is due. A deadlock or a lock wait on a row is tried again; only a write that fails otherwise counts a failure,
@@ -975,6 +1076,61 @@ final class Tasks
     }
 
     /**
+     * Run work during which the e-mails a run of singles meets are left to the background instead of sent: what a
+     * request somebody waits for does, so nobody waits for a mail server: an order's placement (the customer), an
+     * order created over the REST API (the other system), a payment provider's or a carrier's return or webhook (the
+     * customer, the provider or the carrier).
+     *
+     * A single whose handler sends mail ({@see TaskPolicy::$sendsMail}) is not run then: it stays pending, its
+     * reservation released, marked as left to the background, which makes it due for recovery at once rather than after
+     * the grace that keeps a single for its own request ({@see DueRead::singleDue()}). The next tick of the runner sends
+     * it, from whatever triggers one (the page the customer lands on, any storefront page, the web cron, an
+     * administrator page), with everything a single has: its recipients recorded as they are sent and never sent
+     * again, its retries, its hold for staff, its record on the order's history. The singles around it run as before,
+     * in id order; an e-mail that waits in its sequence waits for the one before it as before.
+     *
+     * A process with sending mail switched off (Joomla's Send Mail: No, for the site or for this process alone) waits
+     * on no mail server: its e-mails run in the request as before and record at once that nothing was sent, so no other
+     * process, whose mail may be on, sends them in its place.
+     *
+     * @param callable(): mixed $work The work, e.g. the release of the hold that keeps what a commit owes.
+     *
+     * @return mixed What the work returns.
+     *
+     * @since  3.0.0
+     */
+    public static function mailInBackground(callable $work): mixed
+    {
+        if (!self::sendsMailNow()) {
+            return $work();
+        }
+
+        self::$mailInBackground++;
+
+        try {
+            return $work();
+        } finally {
+            self::$mailInBackground--;
+        }
+    }
+
+    /**
+     * Whether this process sends mail: Joomla's Send Mail, as the e-mails read it
+     * ({@see \Alfa\Component\Alfa\Administrator\Service\Order\EmailService::deliverForStatus()}). A process with no
+     * application sends none.
+     *
+     * @since  3.0.0
+     */
+    private static function sendsMailNow(): bool
+    {
+        try {
+            return (bool) Factory::getApplication()->get('mailonline', 1);
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    /**
      * Run the singles of one batch, in id order: what PostCommit runs after the outermost commit.
      *
      * The batch's pending singles are reserved first (this run's claim on them, their state unchanged), so recovery
@@ -983,8 +1139,8 @@ final class Tasks
      * claim, and recovery gives them their first run in id order. Nothing runs while a transaction or a named lock is
      * open on the connection.
      *
-     * A run that a lock scope or a hold kept waiting was reserved at the commit, under the claim it was deferred with
-     * (2.2.0, D7): it runs what that claim holds, with any single no run holds reserved to it first.
+     * A run that a lock scope or a hold kept waiting was reserved at the commit, under the claim it was deferred with:
+     * it runs what that claim holds, with any single no run holds reserved to it first.
      *
      * @param DatabaseDriver $db The connection.
      * @param string $batch The batch.
@@ -1131,7 +1287,7 @@ final class Tasks
     }
 
     /**
-     * The bell's recovery, at most every few minutes: what the bell's background refresh calls. Since 2.2.0 it brings
+     * The bell's recovery, at most every few minutes: what the bell's background refresh calls. It brings
      * the attention notice up to date; the singles are run by the bell's tick (Runner::tick()).
      *
      * @since  2.1.4
@@ -1156,7 +1312,7 @@ final class Tasks
 
     /**
      * The uncached recovery behind {@see self::recoverThrottled()}: the attention notice brought up to date (the sweep
-     * of the singles is the bell's tick since 2.2.0). A failure is logged and never reaches the page.
+     * of the singles is the bell's tick). A failure is logged and never reaches the page.
      *
      * @return bool Always true, for the cache callback.
      *
@@ -1171,7 +1327,7 @@ final class Tasks
 
             TaskAttention::sync();
         } catch (Throwable $e) {
-            self::log(entry: 'Tasks: the recovery from the bell failed: ' . $e::class . ': ' . $e->getMessage(), priority: Log::WARNING);
+            self::log(entry: 'Tasks: the recovery from the bell failed: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
         }
 
         return true;
@@ -1192,7 +1348,7 @@ final class Tasks
 
     /**
      * The bell's fallback prune, looked at most once an hour from its background refresh: it prunes, with a small
-     * budget, only when the runner's tasks.prune has not finished for a day (2.2.0).
+     * budget, only when the runner's tasks.prune has not finished for a day.
      *
      * @since  2.1.4
      */
@@ -1227,7 +1383,7 @@ final class Tasks
                 TaskRetention::prune(budgetMs: self::PRUNE_FALLBACK_MS);
             }
         } catch (Throwable $e) {
-            self::log(entry: 'Tasks: pruning finished tasks failed: ' . $e->getMessage(), priority: Log::WARNING);
+            self::log(entry: 'Tasks: pruning finished tasks failed: ' . ErrorText::of($e), priority: Log::WARNING);
         }
 
         return true;
@@ -1235,7 +1391,7 @@ final class Tasks
 
     /**
      * The single of a work that waits for staff (failed or held), told that the work failed again, in place of a second
-     * single of the same work (2.2.1): its failure line becomes the new one and its history records the failure, so
+     * single of the same work: its failure line becomes the new one and its history records the failure, so
      * staff read the latest cause where they act. Nothing when it no longer waits.
      *
      * @param int $id The single.
@@ -1284,14 +1440,32 @@ final class Tasks
     }
 
     /**
-     * The handler of a name, or null when there is none.
+     * The handler of an owner's task of a name, or null when there is none: core's from its own map; an extension's
+     * built from its declaration ({@see PluginTask}), while the plugin declares a task of that name.
      *
      * @param string $name The handler's name.
+     * @param string $owner Whose work it is: com_alfa, or the plugin that declared it.
      *
      * @since  2.1.4
      */
-    public static function handler(string $name): ?TaskHandler
+    public static function handler(string $name, string $owner = DueRead::CORE_OWNER): ?TaskHandler
     {
+        if ($owner !== DueRead::CORE_OWNER) {
+            $key = $owner . '|' . $name;
+
+            if (isset(self::$extensionHandlers[$key])) {
+                return self::$extensionHandlers[$key];
+            }
+
+            $declaration = WorkDeclarations::find(owner: $owner, name: $name);
+
+            if ($declaration === null || $declaration['kind'] !== self::TYPE_SINGLE) {
+                return null;
+            }
+
+            return self::$extensionHandlers[$key] = new PluginTask(owner: PluginId::of($owner), declaration: $declaration);
+        }
+
         if (isset(self::$handlers[$name])) {
             return self::$handlers[$name];
         }
@@ -1303,6 +1477,18 @@ final class Tasks
         }
 
         return self::$handlers[$name] = new $class();
+    }
+
+    /**
+     * The names of core's own task handlers, from which core's declarations are written ({@see WorkDeclarations}).
+     *
+     * @return list<string>
+     *
+     * @since  3.0.0
+     */
+    public static function coreHandlerNames(): array
+    {
+        return array_keys(self::coreHandlers());
     }
 
     /**
@@ -1323,9 +1509,15 @@ final class Tasks
             OrderStatusEmail::NAME => OrderStatusEmail::class,
             OrderPlacementEmail::NAME => OrderPlacementEmail::class,
             OrderStatusEvent::NAME => OrderStatusEvent::class,
+            OrderDisputeEmail::NAME => OrderDisputeEmail::class,
+            OrderDisputeEvent::NAME => OrderDisputeEvent::class,
             PaymentAutomation::NAME => PaymentAutomation::class,
             ShipmentAutomation::NAME => ShipmentAutomation::class,
             PaymentRefundFlip::NAME => PaymentRefundFlip::class,
+            // A back-in-stock request's e-mail, once its product can be bought.
+            StockAlertEmail::NAME => StockAlertEmail::class,
+            // An extension told how its task or job ended.
+            WorkSettled::NAME => WorkSettled::class,
         ];
     }
 
@@ -1530,8 +1722,8 @@ final class Tasks
      * The line a task's failure is stored as: its message, or its class when it has none. A database's exception, the
      * failure itself or one it was raised from, is stored as COM_ALFA_TASKS_ERROR_DATABASE and its class and full text
      * are logged with the task, so no stored line carries a schema, a table, a user or a host; a TaskError, the work's
-     * own failure, as its key and arguments (UX-09). The one writer of singles' and jobs' last errors and history
-     * entries (2.2.0).
+     * own failure, as its key and arguments. The one writer of singles' and jobs' last errors and history
+     * entries.
      *
      * @param Throwable $failure What failed.
      * @param int ...$taskIds The tasks it is stored for.
@@ -1544,8 +1736,8 @@ final class Tasks
             if ($cause instanceof ExecutionFailureException || $cause instanceof PrepareStatementFailureException || $cause instanceof ConnectionFailureException
                 || $cause instanceof DatabaseNotFoundException || $cause instanceof mysqli_sql_exception || $cause instanceof PDOException) {
                 self::log(
-                    entry: 'Task #' . implode(', #', $taskIds) . ' failed on a database error: ' . $failure::class . ': ' . $failure->getMessage()
-                        . ($cause === $failure ? '' : ' (raised from ' . $cause::class . ': ' . $cause->getMessage() . ')'),
+                    entry: 'Task #' . implode(', #', $taskIds) . ' failed on a database error: ' . $failure::class . ': ' . ErrorText::of($failure)
+                        . ($cause === $failure ? '' : ' (raised from ' . $cause::class . ': ' . ErrorText::of($cause) . ')'),
                     priority: Log::WARNING,
                 );
 
@@ -1557,11 +1749,11 @@ final class Tasks
             return self::errorKey($failure->key, ...$failure->arguments);
         }
 
-        return $failure->getMessage() !== '' ? $failure->getMessage() : $failure::class;
+        return ErrorText::of($failure) !== '' ? ErrorText::of($failure) : $failure::class;
     }
 
     /**
-     * A failure of the work's own, as stored: its language key and arguments (UX-09), said by {@see self::errorText()}.
+     * A failure of the work's own, as stored: its language key and arguments, said by {@see self::errorText()}.
      *
      * @param string $key A key of ERROR_KEY_PREFIX.
      * @param int|string ...$arguments Its arguments.
@@ -1589,7 +1781,7 @@ final class Tasks
 
         return \is_array($error) && \is_string($error['key'] ?? null) && \is_array($error['args'] ?? null)
             ? ['key' => $error['key'], 'args' => array_values($error['args'])]
-            : rtrim(trim($stored), '.');
+            : StaffWords::reason($stored);
     }
 
     /**
@@ -1602,16 +1794,49 @@ final class Tasks
      */
     public static function errorText(string $stored): string
     {
+        $error = self::ownError(stored: $stored);
+
+        return $error === null ? $stored : Text::sprintf($error['key'], ...$error['args']);
+    }
+
+    /**
+     * A stored failure as words a notice keeps: a failure of the work's own as its key and arguments, said in the
+     * language of whoever reads the notice, any other stored line in short, as it was stored. A notice raised by a job
+     * keeps these, never the failure said in the language the job happened to run in.
+     *
+     * @param string $stored The stored line.
+     *
+     * @since  3.0.0
+     */
+    public static function errorWords(string $stored): NotificationText|string
+    {
+        $error = self::ownError(stored: $stored);
+
+        return $error === null ? TaskDocument::shortError(error: $stored) : NotificationText::of($error['key'], ...$error['args']);
+    }
+
+    /**
+     * A stored failure of the work's own: its key and the arguments the key takes; null for any other stored line.
+     *
+     * @param string $stored The stored line.
+     *
+     * @return array{key: string, args: list<int|string>}|null
+     *
+     * @since  3.0.0
+     */
+    private static function ownError(string $stored): ?array
+    {
         $error = str_starts_with($stored, '{"key":"' . self::ERROR_KEY_PREFIX) ? json_decode($stored, true) : null;
 
         if (!\is_array($error) || !\is_string($error['key'] ?? null) || !\is_array($error['args'] ?? null)
             || preg_match('/^' . self::ERROR_KEY_PREFIX . '[A-Z0-9_]+$/', $error['key']) !== 1) {
-            return $stored;
+            return null;
         }
 
-        $arguments = array_values(array_filter($error['args'], static fn (mixed $argument): bool => \is_int($argument) || \is_string($argument)));
-
-        return Text::sprintf($error['key'], ...$arguments);
+        return [
+            'key' => $error['key'],
+            'args' => array_values(array_filter($error['args'], static fn (mixed $argument): bool => \is_int($argument) || \is_string($argument))),
+        ];
     }
 
     /**
@@ -1742,7 +1967,7 @@ final class Tasks
         try {
             $reserved = $db->setQuery(
                 $db->getQuery(true)
-                    ->select($db->quoteName(['id', 'handler', 'subject_type', 'subject_id']))
+                    ->select($db->quoteName(['id', 'owner', 'handler', 'subject_type', 'subject_id']))
                     ->from($db->quoteName(self::TABLE))
                     ->where($db->quoteName('batch') . ' = :batch')
                     ->where($db->quoteName('lease_owner') . ' = :lease')
@@ -1773,7 +1998,7 @@ final class Tasks
                 $reserved = array_values(array_filter($reserved, static fn (array $single): bool => $single['handler'] !== NoticeTask::NAME));
             }
 
-            // A payment completed inside the placement's hold moves the order before its confirmation (2.3.1).
+            // A payment completed inside the placement's hold moves the order before its confirmation.
             [$reserved, $moved] = self::paymentsFirst(db: $db, batch: $batch, reserved: $reserved);
 
             if ($moved) {
@@ -1783,6 +2008,14 @@ final class Tasks
             foreach ($reserved as $single) {
                 if ($ran && $deadline !== null && hrtime(true) >= $deadline) {
                     break;
+                }
+
+                // A run its customer waits for sends no e-mail: the e-mail is left to the background, due for the
+                // runner at once.
+                if (self::$mailInBackground > 0 && self::sendsMail(single: $single)) {
+                    self::leaveToBackground(db: $db, id: (int) $single['id'], lease: $lease);
+
+                    continue;
                 }
 
                 // An order's e-mail waits while an earlier one of its order is pending or running: it stays pending,
@@ -1806,7 +2039,7 @@ final class Tasks
             }
 
             // The confirmation sent, what waited behind it in this run (the paid status's e-mail) runs once more: one
-            // pass, no wait; what still waits is recovery's (2.3.1 item 4).
+            // pass, no wait; what still waits is recovery's.
             foreach ($moved ? self::endSequenceWaits(db: $db, batch: $batch) : [] as $waiting) {
                 self::runBatch(db: $db, batch: $waiting, trigger: $trigger);
             }
@@ -1863,7 +2096,7 @@ final class Tasks
     }
 
     /**
-     * The order a batch's singles run in (2.2.0, design 2.3.1 items 1 and 2): when the batch holds an order's
+     * The order a batch's singles run in: when the batch holds an order's
      * confirmation (order.placement_email) and, written after it in this request, a pending payment.automation of the
      * same order, that payment's singles (order.entitlements {payment}, order.documents {current}, payment.automation,
      * in their own order) run just before the confirmation, so the order moves first and the confirmation reads it
@@ -2029,7 +2262,7 @@ final class Tasks
                     ->bind(':lease', $lease),
             );
         } catch (Throwable $e) {
-            self::log(entry: 'Tasks: batch ' . $batch . ' stays reserved until its claim lapses (' . self::LEASE_SECONDS . ' s), its release failed: ' . $e::class . ': ' . $e->getMessage(), priority: Log::WARNING);
+            self::log(entry: 'Tasks: batch ' . $batch . ' stays reserved until its claim lapses (' . self::LEASE_SECONDS . ' s), its release failed: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
         }
     }
 
@@ -2071,6 +2304,48 @@ final class Tasks
     }
 
     /**
+     * Whether a single's handler sends mail ({@see TaskPolicy::$sendsMail}).
+     *
+     * @param array<string, mixed> $single Its handler and owner.
+     *
+     * @since  3.0.0
+     */
+    private static function sendsMail(array $single): bool
+    {
+        return self::handler(name: (string) $single['handler'], owner: (string) $single['owner'])?->policy()->sendsMail ?? false;
+    }
+
+    /**
+     * Leave a reserved single to the background ({@see self::mailInBackground()}): still pending, its reservation
+     * released, marked so recovery takes it at once. Only under this run's reservation; a single the run no longer
+     * holds is left as it is.
+     *
+     * @param DatabaseDriver $db The connection.
+     * @param int $id The single.
+     * @param string $lease The run's claim.
+     *
+     * @since  3.0.0
+     */
+    private static function leaveToBackground(DatabaseDriver $db, int $id, string $lease): void
+    {
+        self::changed(
+            db: $db,
+            query: $db->getQuery(true)
+                ->update($db->quoteName(self::TABLE))
+                ->set($db->quoteName('background') . ' = 1')
+                ->set($db->quoteName('lease_owner') . ' = NULL')
+                ->set($db->quoteName('lease_until') . ' = NULL')
+                ->set($db->quoteName('updated_at') . ' = UTC_TIMESTAMP(3)')
+                ->where($db->quoteName('id') . ' = :id')
+                ->where($db->quoteName('type') . ' = ' . $db->quote(self::TYPE_SINGLE))
+                ->where($db->quoteName('state') . ' = ' . $db->quote(self::STATE_PENDING))
+                ->where($db->quoteName('lease_owner') . ' = :lease')
+                ->bind(':id', $id, ParameterType::INTEGER)
+                ->bind(':lease', $lease),
+        );
+    }
+
+    /**
      * Whether a single waits for an earlier one of its sequence ({@see TaskPolicy::$sequence}): one of a handler in
      * the same sequence, about the same subject, with a lower id, still pending or running.
      *
@@ -2081,7 +2356,7 @@ final class Tasks
      */
     private static function waitsInSequence(DatabaseDriver $db, array $single): bool
     {
-        $sequence = self::handler(name: (string) $single['handler'])?->policy()->sequence ?? '';
+        $sequence = self::handler(name: (string) $single['handler'], owner: (string) $single['owner'])?->policy()->sequence ?? '';
 
         if ($sequence === '' || (string) $single['subject_type'] === '') {
             return false;
@@ -2107,6 +2382,7 @@ final class Tasks
                 ->where($db->quoteName('subject_id') . ' = :subject')
                 ->where($db->quoteName('id') . ' < :id')
                 ->whereIn($db->quoteName('handler'), $handlers, ParameterType::STRING)
+                ->where($db->quoteName('owner') . ' = ' . $db->quote(DueRead::CORE_OWNER))
                 ->whereIn($db->quoteName('state'), [self::STATE_PENDING, self::STATE_RUNNING], ParameterType::STRING)
                 ->bind(':type', $type)
                 ->bind(':subject', $subject, ParameterType::INTEGER)
@@ -2134,7 +2410,10 @@ final class Tasks
      */
     public static function notifySettled(array $row, string $event, string $state, array $history, string $error = '', int $userId = 0, int $newTaskId = 0, string $reason = ''): void
     {
-        $handler = self::handler(name: (string) $row['handler']);
+        $owner = (string) ($row['owner'] ?? DueRead::CORE_OWNER);
+        $handler = ($row['type'] ?? self::TYPE_SINGLE) === self::TYPE_JOB
+            ? Runner::handler(name: (string) $row['handler'], owner: $owner)
+            : self::handler(name: (string) $row['handler'], owner: $owner);
 
         if (!$handler instanceof TaskSettleListener) {
             return;
@@ -2147,7 +2426,7 @@ final class Tasks
                 throw $e;
             }
 
-            self::log(entry: 'Task #' . (int) $row['id'] . ' (' . $row['handler'] . '): its handler could not record how it ended (' . $event . ', ' . $state . '): ' . $e::class . ': ' . $e->getMessage(), priority: Log::WARNING);
+            self::log(entry: 'Task #' . (int) $row['id'] . ' (' . $row['handler'] . '): its handler could not record how it ended (' . $event . ', ' . $state . '): ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
         }
     }
 
@@ -2244,7 +2523,7 @@ final class Tasks
             );
         } catch (Throwable $e) {
             // The work it renews for is unaffected: the reservation only keeps its last end, and lapses then.
-            self::log(entry: 'Tasks: the reservation of batch ' . $batch . ' could not be renewed: ' . $e::class . ': ' . $e->getMessage(), priority: Log::WARNING);
+            self::log(entry: 'Tasks: the reservation of batch ' . $batch . ' could not be renewed: ' . $e::class . ': ' . ErrorText::of($e), priority: Log::WARNING);
         }
     }
 
@@ -2303,10 +2582,10 @@ final class Tasks
             return;
         }
 
-        $handler = self::handler(name: (string) $row['handler']);
+        $handler = self::handler(name: (string) $row['handler'], owner: (string) $row['owner']);
 
         if ($handler === null) {
-            $error = 'No task handler is named ' . $row['handler'] . ' in this version.';
+            $error = 'No task handler is named ' . $row['handler'] . ' for ' . $row['owner'] . ' in this version.';
             $history = [...self::decodeHistory($row['history']), self::entry(trigger: $trigger, userId: $userId, outcome: self::STATE_FAILED, error: $error)];
             self::settle(db: $db, id: $id, lease: $lease, state: self::STATE_FAILED, history: $history, error: $error, failures: (int) $row['failures']);
             $counts['failed']++;
@@ -2356,16 +2635,25 @@ final class Tasks
         $history = $run->history();
         $failures = (int) $row['failures'];
 
+        if ($failure instanceof OwnerUnavailable) {
+            // Its plugin is disabled or gone: back to waiting, no attempt counted; it runs once the plugin is enabled.
+            WorkDeclarations::setEnabled(owner: (string) $row['owner'], enabled: false);
+            self::settle(db: $db, id: $id, lease: $lease, state: self::STATE_PENDING, history: $history, error: (string) $row['last_error'], failures: $failures);
+            self::log(entry: 'Task #' . $id . ' (' . $row['handler'] . ') waits: ' . ErrorText::of($failure), priority: Log::INFO);
+
+            return;
+        }
+
         if ($failure === null) {
             $history[] = self::entry(trigger: $trigger, userId: $userId, outcome: self::STATE_DONE);
-            self::settled(db: $db, row: $row, lease: $lease, state: self::STATE_DONE, history: $history, error: '', failures: 0, counts: $counts);
+            self::settled(db: $db, row: $row, lease: $lease, state: self::STATE_DONE, history: $history, error: '', failures: 0, counts: $counts, result: $run->result());
 
             return;
         }
 
         $error = self::failureLine($failure, $id);
         // A failure the handler did not classify: safe to retry only when its work is idempotent; for any other the
-        // work may have taken effect before it threw, so the outcome is unknown (s55).
+        // work may have taken effect before it threw, so the outcome is unknown.
         $kind = $failure instanceof TaskFailure ? $failure->kind : ($policy->idempotent ? TaskFailure::RETRY : TaskFailure::UNKNOWN);
 
         if ($kind === TaskFailure::UNKNOWN || ($kind === TaskFailure::RETRY && $run->hasUnknownUnit())) {
@@ -2376,7 +2664,7 @@ final class Tasks
             $state = self::STATE_PENDING;
         }
 
-        $delay = $state === self::STATE_PENDING ? self::BACKOFF_SECONDS[min($failures, \count(self::BACKOFF_SECONDS) - 1)] : 0;
+        $delay = $state === self::STATE_PENDING ? max(self::BACKOFF_SECONDS[min($failures, \count(self::BACKOFF_SECONDS) - 1)], $failure instanceof TaskFailure ? $failure->after : 0) : 0;
         $history[] = self::entry(
             trigger: $trigger,
             userId: $userId,
@@ -2407,13 +2695,14 @@ final class Tasks
      * @param int $failures Its consecutive known failures.
      * @param array<string, int> $counts The tally.
      * @param int $delay Seconds before a retry.
+     * @param string|null $result What the work reported, as JSON, kept with the done settle.
      *
      * @since  2.1.4
      */
-    private static function settled(DatabaseDriver $db, array $row, string $lease, string $state, array $history, string $error, int $failures, array &$counts, int $delay = 0): void
+    private static function settled(DatabaseDriver $db, array $row, string $lease, string $state, array $history, string $error, int $failures, array &$counts, int $delay = 0, ?string $result = null): void
     {
         $id = (int) $row['id'];
-        $recorder = $state === self::STATE_DONE ? self::handler(name: (string) $row['handler']) : null;
+        $recorder = $state === self::STATE_DONE ? self::handler(name: (string) $row['handler'], owner: (string) $row['owner']) : null;
 
         if ($recorder instanceof TaskSettleRecorder) {
             if (!self::settleRecorded(db: $db, row: $row, lease: $lease, history: $history, recorder: $recorder)) {
@@ -2421,7 +2710,7 @@ final class Tasks
 
                 return;
             }
-        } elseif (!self::settle(db: $db, id: $id, lease: $lease, state: $state, history: $history, error: $error, failures: $failures, delay: $delay)) {
+        } elseif (!self::settleTelling(db: $db, row: $row, lease: $lease, state: $state, history: $history, error: $error, failures: $failures, delay: $delay, result: $result)) {
             $counts['lost']++;
             self::log(entry: 'Task #' . $id . ': its claim was taken over before its outcome (' . $state . ') could be recorded.', priority: Log::WARNING);
 
@@ -2435,6 +2724,51 @@ final class Tasks
             default => 'failed',
         }]++;
         self::notifySettled(row: $row, event: TaskSettlement::RUN, state: $state, history: $history, error: $error);
+    }
+
+    /**
+     * Settle a run; an extension's task that ends (done, failed, held) owes its plugin the news in the same transaction
+     * ({@see WorkSettled}).
+     *
+     * @param DatabaseDriver $db The connection.
+     * @param array<string, mixed> $row The task.
+     * @param string $lease The claim.
+     * @param string $state The state it ends in.
+     * @param list<array<string, mixed>> $history Its history.
+     * @param string $error The last error.
+     * @param int $failures Its consecutive known failures.
+     * @param int $delay Seconds before a retry.
+     * @param string|null $result What the work reported, as JSON.
+     *
+     * @return bool False when the claim was no longer this run's.
+     *
+     * @since  3.0.0
+     */
+    private static function settleTelling(DatabaseDriver $db, array $row, string $lease, string $state, array $history, string $error, int $failures, int $delay, ?string $result): bool
+    {
+        $id = (int) $row['id'];
+
+        if ((string) $row['owner'] === DueRead::CORE_OWNER || $state === self::STATE_PENDING) {
+            return self::settle(db: $db, id: $id, lease: $lease, state: $state, history: $history, error: $error, failures: $failures, delay: $delay, result: $result);
+        }
+
+        $db->transactionStart(true);
+
+        try {
+            $settled = self::settle(db: $db, id: $id, lease: $lease, state: $state, history: $history, error: $error, failures: $failures, delay: $delay, result: $result);
+
+            if ($settled) {
+                WorkSettled::owe(owner: (string) $row['owner'], id: $id);
+            }
+
+            TransactionState::commitLevel($db);
+        } catch (Throwable $e) {
+            TransactionState::rollBackLevel(db: $db, failure: $e);
+
+            throw $e;
+        }
+
+        return $settled;
     }
 
     /**
@@ -2469,7 +2803,7 @@ final class Tasks
         } catch (Throwable $e) {
             TransactionState::rollBackLevel($db, $e);
             self::log(
-                entry: 'Task #' . $id . ' (' . $row['handler'] . ') is not settled done: the record it must leave could not be written (' . $e::class . ': ' . $e->getMessage() . '). It stays running until its claim passes; recovery then holds it for staff.',
+                entry: 'Task #' . $id . ' (' . $row['handler'] . ') is not settled done: the record it must leave could not be written (' . $e::class . ': ' . ErrorText::of($e) . '). It stays running until its claim passes; recovery then holds it for staff.',
                 priority: Log::ERROR,
             );
 
@@ -2492,12 +2826,13 @@ final class Tasks
      * @param string $error The last error.
      * @param int $failures Its consecutive known failures.
      * @param int $delay Seconds before a retry, for pending.
+     * @param string|null $result What the work reported, as JSON, written in the same statement as its done state.
      *
      * @return bool False when the claim was no longer this run's.
      *
      * @since  2.1.4
      */
-    private static function settle(DatabaseDriver $db, int $id, string $lease, string $state, array $history, string $error, int $failures, int $delay = 0): bool
+    private static function settle(DatabaseDriver $db, int $id, string $lease, string $state, array $history, string $error, int $failures, int $delay = 0, ?string $result = null): bool
     {
         $json = self::encodeHistory($history);
         $error = mb_substr($error, 0, 1000);
@@ -2526,6 +2861,10 @@ final class Tasks
             $query->set($db->quoteName('finished_at') . ' = UTC_TIMESTAMP(3)');
         }
 
+        if ($result !== null && $state === self::STATE_DONE) {
+            $query->set($db->quoteName('result') . ' = :result')->bind(':result', $result);
+        }
+
         return self::changed(db: $db, query: $query) === 1;
     }
 
@@ -2552,7 +2891,7 @@ final class Tasks
 
         $id = (int) $candidate['id'];
         $old = (string) $candidate['lease_owner'];
-        $policy = self::handler(name: (string) $candidate['handler'])?->policy();
+        $policy = self::handler(name: (string) $candidate['handler'], owner: (string) $candidate['owner'])?->policy();
         $again = $policy !== null && $policy->idempotent;
 
         if ($again && $policy->needsApplication && !DueRead::hasApplication()) {
@@ -2596,7 +2935,32 @@ final class Tasks
                 ->bind(':error', $last);
         }
 
-        if (self::changed(db: $db, query: $query) !== 1) {
+        // An extension's task held is told to its plugin in the same transaction.
+        $tells = !$again && (string) $candidate['owner'] !== DueRead::CORE_OWNER;
+
+        if ($tells) {
+            $db->transactionStart(true);
+        }
+
+        try {
+            $changed = self::changed(db: $db, query: $query) === 1;
+
+            if ($tells && $changed) {
+                WorkSettled::owe(owner: (string) $candidate['owner'], id: $id);
+            }
+
+            if ($tells) {
+                TransactionState::commitLevel($db);
+            }
+        } catch (Throwable $e) {
+            if ($tells) {
+                TransactionState::rollBackLevel(db: $db, failure: $e);
+            }
+
+            throw $e;
+        }
+
+        if (!$changed) {
             return false;
         }
 
@@ -2692,7 +3056,7 @@ final class Tasks
     {
         $rows = [];
 
-        foreach (self::dueQueries(db: $db, select: implode(', ', $db->quoteName(['id', 'handler', 'state', 'batch', 'lease_owner', 'history', 'subject_type', 'subject_id', 'payload']))) as $kind => $query) {
+        foreach (self::dueQueries(db: $db, select: implode(', ', $db->quoteName(['id', 'owner', 'handler', 'state', 'batch', 'lease_owner', 'history', 'subject_type', 'subject_id', 'payload']))) as $kind => $query) {
             $query->order($db->quoteName($kind === 'pending' ? 'run_after' : 'lease_until') . ' ASC, ' . $db->quoteName('id') . ' ASC');
 
             foreach ($db->setQuery($query, 0, $limit)->loadAssocList() ?: [] as $row) {
@@ -2724,7 +3088,8 @@ final class Tasks
             ->where($db->quoteName('type') . ' = ' . $db->quote(self::TYPE_SINGLE))
             ->where($db->quoteName('state') . ' = ' . $db->quote(self::STATE_PENDING))
             ->where(DueRead::singleDue(db: $db))
-            ->where(DueRead::unreserved(db: $db));
+            ->where(DueRead::unreserved(db: $db))
+            ->where(DueRead::runnableOwner(db: $db));
         self::onlyRunnable(db: $db, query: $pending);
 
         $running = $db->getQuery(true)
@@ -2777,6 +3142,9 @@ final class Tasks
         if ($needing !== []) {
             $query->whereNotIn($db->quoteName('handler'), $needing, ParameterType::STRING);
         }
+
+        // An extension's task runs its plugin, which needs an application.
+        $query->where($db->quoteName('owner') . ' = ' . $db->quote(DueRead::CORE_OWNER));
     }
 
     /**
@@ -2849,7 +3217,7 @@ final class Tasks
     }
 
     /**
-     * Where the request comes from: what a task row records as its origin (the jobs' too, 2.2.0).
+     * Where the request comes from: what a task row records as its origin (the jobs' too).
      *
      * @since  2.1.4
      */

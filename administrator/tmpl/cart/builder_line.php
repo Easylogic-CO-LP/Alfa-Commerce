@@ -50,7 +50,8 @@ $wa->useScript('keepalive')
     // behave exactly as the customer saw them.
     ->useStyle('com_alfa.item')
     ->useScript('com_alfa.showon.engine')
-    ->useScript('com_alfa.admin.cart-builder-line');
+    ->useScript('com_alfa.admin.cart-builder-line')
+    ->useScript('com_alfa.admin.refusal');
 
 $cartId  = (int) $this->builderCartId;
 $line    = $this->configLine;
@@ -63,7 +64,9 @@ $itemId  = $item !== null ? (int) $item->id : 0;
 // one was picked in the search and this popup reloaded on it (configure-first).
 $hasItem   = $item !== null;
 $quantity  = $line !== null ? max(1, (int) $line->quantity) : 1;
-$surfaces  = $hasItem ? ($item->surfaces[ItemSurface::BuyForm->value] ?? []) : [];
+// The back office draws every selector: a field the storefront leaves to a template override (its manual slot) is
+// drawn here after the buy form's.
+$surfaces  = $hasItem ? [...($item->surfaces[ItemSurface::BuyForm->value] ?? []), ...($item->surfaces[ItemSurface::Manual->value] ?? [])] : [];
 $token     = Session::getFormToken();
 
 $searchUrl = Route::_(
@@ -89,7 +92,7 @@ if ($hasItem) {
     <form action="<?php echo Route::_("index.php?option=com_alfa&view=cart&layout=builder_line&tmpl=component&cart_id={$cartId}&line_id={$lineId}"); ?>"
           method="post"
           name="adminForm"
-          id="alfa-builder-line-form"
+          id="builder-line-form"
           class="form-validate"
           data-cart-id="<?php echo $cartId; ?>">
 
@@ -111,12 +114,13 @@ if ($hasItem) {
                     : null,
                 'is_new'      => $isNew,
             ],
-            JPATH_ADMINISTRATOR . '/components/com_alfa/layouts',
+            null,
+            ['component' => 'com_alfa', 'client' => 1],
         ); ?>
 
         <?php if ($hasItem) : ?>
             <?php if ($surfaces) : ?>
-                <div class="alfa-builder-line-surfaces card mb-3">
+                <div class="builder-line-surfaces card mb-3">
                     <div class="card-body">
                         <?php foreach ($surfaces as $surface) : ?>
                             <?php if (empty($surface['layout'])) {
@@ -137,20 +141,24 @@ if ($hasItem) {
             <div class="card">
                 <div class="card-body row g-3 align-items-end">
                     <div class="col-auto">
-                        <label class="form-label" for="alfa-builder-quantity">
+                        <label class="form-label" for="builder-quantity">
                             <?php echo Text::_('COM_ALFA_CART_TABLE_QUANTITY'); ?>
                         </label>
-                        <input type="number" class="form-control" id="alfa-builder-quantity"
+                        <input type="number" class="form-control" id="builder-quantity"
                                name="quantity" min="1" step="1" value="<?php echo $quantity; ?>"
                                style="width:8rem;" required>
                     </div>
 
                     <?php // The quote: the line as the cart will price it, the Items
-                          // table's own cells, re-rendered by the server on change. ?>
-                    <?php if (!empty($item->price)) : ?>
+                          // table's own cells, re-rendered by the server on change. The
+                          // layout decides between the figures and, for a line with no
+                          // price applying (its price is null), the sentence that
+                          // it waits for its custom price, or, where none may be
+                          // entered, that it has no price for this customer. ?>
+                    <?php if ($hasItem) : ?>
                         <div class="col-auto" data-builder-quote aria-live="polite">
                             <div data-builder-quote-figures>
-                                <?php echo LayoutHelper::render('cart.builder_quote', ['price' => $item->price], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+                                <?php echo LayoutHelper::render('cart.builder_quote', ['price' => $item->price ?? null, 'customPrice' => $this->builderCustomPrice], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                             </div>
                             <div class="alert alert-danger small mt-2 mb-0" data-builder-quote-error hidden></div>
                         </div>
@@ -260,15 +268,28 @@ if ($hasItem) {
             fetch(searchUrl.value + '&q=' + encodeURIComponent(query), {
                 headers: { 'X-Requested-With': 'XMLHttpRequest' }
             })
-            .then(function (response) { return response.json(); })
+            .then(Alfa.refusal.read)
             .then(function (payload) {
                 showSpinner(false);
-                renderResults((payload && payload.data && payload.data.results) || []);
+
+                // Refused (the page outlived the session, a right taken away): the list says why, not that nothing
+                // was found.
+                if (!payload.success) {
+                    searchResults.replaceChildren();
+                    Alfa.refusal.show(searchResults, payload.message);
+                    searchResults.classList.add('show');
+
+                    return;
+                }
+
+                renderResults((payload.data && payload.data.results) || []);
             })
             .catch(function () {
+                // Not answered at all (the network): said in the list, where the search was typed.
                 showSpinner(false);
-                hideResults();
-                Joomla.renderMessages({ error: [Joomla.Text._('COM_ALFA_SEARCH_ERROR')] });
+                searchResults.replaceChildren();
+                Alfa.refusal.show(searchResults, Joomla.Text._('COM_ALFA_SEARCH_ERROR'));
+                searchResults.classList.add('show');
             });
         }
 

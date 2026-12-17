@@ -66,6 +66,8 @@ Alfa-Commerce/
 │   ├── alfa-item-fields/
 │   │   └── choice/             # Item field type plugin
 │   ├── webservices/alfa/       # API route registration
+│   ├── actionlog/alfa/         # Staff's acts in Joomla's User Actions Log
+│   ├── privacy/alfa/           # Joomla privacy requests: export, removal, capabilities
 │   ├── console/alfa/           # Console commands (alfa:tasks:run, alfa:tasks:prune, alfa:inventory:audit)
 │   └── system/alfasync/        # Post-install integrity & per-language schema sync
 │
@@ -73,7 +75,7 @@ Alfa-Commerce/
 │   ├── mod_alfa_cart/           # Shopping cart widget module
 │   ├── mod_alfa_search/         # Product search module
 │   ├── mod_alfa_filters/        # Catalogue filters module
-│   ├── mod_alfa_items/          # Product lists module (latest, on sale, best sellers, recently viewed)
+│   ├── mod_alfa_catalog/        # Products, categories or manufacturers, as a grid, a slider or a list, in tabs
 │   └── mod_easy_articles/       # Article lists module
 │
 ├── media/com_alfa/              # Static assets

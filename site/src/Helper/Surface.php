@@ -25,11 +25,11 @@ defined('_JEXEC') or die;
  * shipment methods). This renders them in insertion order, source-agnostic; the
  * template names only WHAT (the owner) and WHERE (typed slot), never WHO contributed.
  *
- * A template override may still pick item fields out of a slot, by field id (int)
- * or machine name (string), e.g. the colour swatches apart from the rest:
+ * A template override may still pick item fields out of a slot by their numbers, e.g. the colour swatches of
+ * field 3 apart from the rest:
  *
- *   echo Surface::render($item, ItemListSurface::BuyForm, only: ['colour']);
- *   echo Surface::render($item, ItemListSurface::BuyForm, except: ['colour']);
+ *   echo Surface::render($item, ItemListSurface::BuyForm, only: [3]);
+ *   echo Surface::render($item, ItemListSurface::BuyForm, except: [3]);
  *
  * A contribution that is not an item field (payment, shipment) has no field, so
  * `only` drops it and `except` keeps it.
@@ -43,14 +43,16 @@ final class Surface
      *
      * @param object $owner The slot owner (item / cart line); carries ->surfaces.
      * @param BackedEnum $slot A *Surface enum case (its ->value is the slot key).
-     * @param array $only Keep only these fields (int id / string field_name); [] = all.
-     * @param array $except Drop these fields (int id / string field_name).
+     * @param array $only Keep only these fields, by id; [] = all.
+     * @param array $except Drop these fields, by id.
+     * @param string $tag The element wrapping each contribution: div, or tr inside a table whose contributions
+     *                    draw table cells (the Specifications section).
      *
      * @return string The rendered HTML ('' when nothing targets the slot).
      *
      * @since  2.0.0
      */
-    public static function render(object $owner, BackedEnum $slot, array $only = [], array $except = []): string
+    public static function render(object $owner, BackedEnum $slot, array $only = [], array $except = [], string $tag = 'div'): string
     {
         $list = self::select($owner, $slot, $only, $except);
 
@@ -62,6 +64,7 @@ final class Surface
             'surfaces' => $list,
             'slot' => $slot->value,
             'item' => $owner,
+            'tag' => $tag,
         ]);
     }
 
@@ -72,8 +75,8 @@ final class Surface
      *
      * @param object $owner The slot owner.
      * @param BackedEnum $slot The slot.
-     * @param array $only Keep only these fields (int id / string field_name); [] = all.
-     * @param array $except Drop these fields (int id / string field_name).
+     * @param array $only Keep only these fields, by id; [] = all.
+     * @param array $except Drop these fields, by id.
      *
      *
      * @since  2.0.0
@@ -111,27 +114,21 @@ final class Surface
     }
 
     /**
-     * Whether a descriptor's field is one of the keys (int = field id, string =
-     * field_name). A descriptor with no field matches nothing.
+     * Whether a descriptor's field is one of these fields, by id. A descriptor
+     * with no field matches nothing.
      *
      * @param array $descriptor One surface descriptor.
-     * @param array $keys Field ids and/or machine names.
+     * @param array $ids Field ids.
      *
      *
      * @since  2.0.0
      */
-    private static function matches(array $descriptor, array $keys): bool
+    private static function matches(array $descriptor, array $ids): bool
     {
         if (($descriptor['fieldId'] ?? null) === null) {
             return false;
         }
 
-        foreach ($keys as $key) {
-            if (\is_int($key) ? $key === (int) $descriptor['fieldId'] : (string) $key === (string) ($descriptor['fieldName'] ?? '')) {
-                return true;
-            }
-        }
-
-        return false;
+        return \in_array((int) $descriptor['fieldId'], array_map('intval', $ids), true);
     }
 }

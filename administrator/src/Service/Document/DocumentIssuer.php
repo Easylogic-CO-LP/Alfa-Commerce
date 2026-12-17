@@ -16,23 +16,28 @@ use Alfa\Component\Alfa\Administrator\Event\Documents\DocumentIssuedEvent;
 use Alfa\Component\Alfa\Administrator\Event\Documents\DocumentVoidedEvent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
+use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryContext;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryEffectOutbox;
 use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryService;
+use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryWords;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
+use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationStore;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Pricing\StoredDecimal;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxPart;
 use Joomla\CMS\Date\Date;
 use Joomla\CMS\Event\AbstractEvent;
 use Joomla\CMS\Factory;
@@ -40,6 +45,7 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\User\User;
 use Joomla\CMS\User\UserFactoryInterface;
+use Joomla\Database\DatabaseDriver;
 use Joomla\Database\ParameterType;
 use RuntimeException;
 use stdClass;
@@ -132,7 +138,7 @@ final class DocumentIssuer
      * "ONLY the explicit Void & Replace workflow". issue() refuses a draft that
      * carries it unless it names exactly this id, so neither a manual path nor
      * an onDocumentBeforeIssue subscriber can invent a replacement relationship
-     * (section 19, N5: a manual void followed by ordinary issuance is NOT a
+     * (a manual void followed by ordinary issuance is NOT a
      * replacement, however similar the resulting numbers).
      *
      *
@@ -227,8 +233,8 @@ final class DocumentIssuer
      * @param User|SystemActor|null $actor Who issues: a person, who must hold
      *                                     Sales Documents: Create; the shop's
      *                                     own policy, named (SystemActor); null
-     *                                     = the request's identity (2.2.1,
-     *                                     the service checks, whoever
+     *                                     = the request's identity (the
+     *                                     service checks, whoever
      *                                     calls it).
      *
      * @return object The issued `#__alfa_documents` row (fresh read).
@@ -293,17 +299,7 @@ final class DocumentIssuer
         $orderId = (int) ($draft['id_order'] ?? 0);
         $lines = $draft['lines'] ?? [];
 
-        if (!\in_array($docType, DocumentHelper::types(), true)) {
-            throw new RuntimeException("DocumentIssuer: unknown doc_type '{$docType}'.");
-        }
-
-        if ($orderId <= 0) {
-            throw new RuntimeException('DocumentIssuer: a draft needs id_order.');
-        }
-
-        if (!\is_array($lines) || $lines === []) {
-            throw new RuntimeException('DocumentIssuer: a document needs at least one line.');
-        }
+        self::guardShape(docType: $docType, orderId: $orderId, lines: $lines);
 
         // Provenance is not a draft field anyone may set
         // Checked AFTER the before-event on purpose: a subscriber may amend
@@ -377,13 +373,13 @@ final class DocumentIssuer
             }
 
             if ($seriesId <= 0) {
-                throw new RuntimeException("DocumentIssuer: no series given and no default series exists for '{$docType}'.");
+                throw self::noSeries(docType: $docType);
             }
 
             $series = self::lockSeries(db: $db, seriesId: $seriesId, docType: $docType);
 
             // The clock as it is now, read for this document, and its date in the shop's time zone from the same
-            // instant (2.2.1). Factory::getDate() keeps the time of its first call for the whole process, so a task
+            // instant. Factory::getDate() keeps the time of its first call for the whole process, so a task
             // run or a console command issuing several documents would date them all at its start (a run crossing
             // midnight dating the later ones the day before, a year-scoped series numbering a new year's first
             // documents in the old year's series) and refuse a series another request had issued in since.
@@ -420,7 +416,11 @@ final class DocumentIssuer
             if ($series->last_issued_at !== null && $nowUtc->toSql() < $series->last_issued_at) {
                 // Tripwire only: dates are server-assigned so this cannot
                 // happen unless the clock moved backwards. Hard abort.
-                throw new RuntimeException("DocumentIssuer: clock skew; now precedes series last_issued_at ({$series->last_issued_at}).");
+                throw new DocumentRefusedException(
+                    message: "DocumentIssuer: clock skew; now precedes series last_issued_at ({$series->last_issued_at}).",
+                    key:     'COM_ALFA_DOCUMENTS_REFUSED_CLOCK',
+                    values:  [NotificationText::date((string) $series->last_issued_at)],
+                );
             }
 
             // 4. Draw the gapless number (frozen format)
@@ -563,7 +563,8 @@ final class DocumentIssuer
             // taken a number is authoritative the moment it commits: it has been
             // reported and handed to a customer, and an inventory problem must not
             // be able to un-issue it. But the effect it requires travels through
-            // `alfa-inventory` plugin events into third-party code, which can fail
+            // the stock plugin events (raised with the `alfa` group imported) into
+            // third-party code, which can fail
             // or be slow for reasons that have nothing to do with the document.
             //
             // Those two facts together are exactly why the obligation is written
@@ -575,7 +576,7 @@ final class DocumentIssuer
                 // unchanged and the effect is applied in the same request. A
                 // failure here is no longer a loss: the obligation stays in the
                 // outbox, and the notification centre sends the merchant to
-                // Tools -> Database Sync to finish it.
+                // Apply outstanding stock movements (Background) to finish it.
                 //
                 // drain() does NOT throw on a failed movement: it records it and
                 // reports it in the summary, so the summary is what is checked. The
@@ -597,14 +598,15 @@ final class DocumentIssuer
                             documentId: $documentId,
                             number:     (string) $numberFormatted,
                             reason:     (string) ($drained['errors'][$documentId] ?? 'unknown'),
-                            notice:     $drained['failureNotices'][$documentId] ?? null,
+                            notice:     $drained['failureNotices'][$documentId] ?? '',
                         );
                     }
                 } catch (Throwable $e) {
                     self::reportStockDeferred(
                         documentId: $documentId,
                         number:     (string) $numberFormatted,
-                        reason:     $e->getMessage(),
+                        reason:     ErrorText::of($e),
+                        notice:     InventoryWords::failure($e),
                     );
                 }
             } else {
@@ -632,10 +634,9 @@ final class DocumentIssuer
     /**
      * Preview a draft: what this document WOULD be, without issuing it.
      *
-     * The document reconciliation contract, section 6: "Preview must
-     * execute the same canonical domain calculation used by final issuance,
-     * without persisting or consuming pools", and section 19: there must never be a
-     * proposal calculator and a manual calculator as separate financial models.
+     * A preview executes the same canonical domain calculation as final issuance,
+     * without persisting or consuming pools, and there is never a proposal
+     * calculator and a manual calculator as separate financial models.
      *
      * THIS METHOD LIVES ON THE ISSUER FOR THAT REASON. It does not re-implement
      * anything: it runs the SAME validateDraft(), the SAME over-issue and charge
@@ -655,7 +656,7 @@ final class DocumentIssuer
      *    because drawing one burns it; `number_formatted` is null on purpose
      *    rather than a guess the operator might read as real.
      *  - NO STOCK VALIDATION. validateForIssue() is a dry run already, but it
-     *    belongs to issuing; section 12 keeps fiscal reconciliation and physical stock
+     *    belongs to issuing; fiscal reconciliation and physical stock stay
      *    separate, and a preview that reported a stock veto as a money problem
      *    would blur exactly that line.
      *  - NO EVENTS. A subscriber may amend a draft or veto on the real issue;
@@ -664,7 +665,7 @@ final class DocumentIssuer
      *
      * A REFUSAL IS AN ANSWER, NOT AN ERROR. Every guard states its own reason in
      * its own words, so an invalid draft comes back with `valid = false` and the
-     * issuer's verbatim message, which is what section 5 needs to offer the operator
+     * issuer's verbatim message, which is what CorrectionStrategies needs to offer the operator
      * only strategies that are currently valid, with the reason when they are
      * not. THIS METHOD THROWS NOTHING for anything the issuer would refuse,
      * including the three checks issue() makes before its transaction opens
@@ -675,9 +676,9 @@ final class DocumentIssuer
      * @return object {valid: bool, reason: string, lines: stdClass[],
      *                totals: object, tax_summary: stdClass[],
      *                currency_code: string, currency_scale: int,
-     *                number_formatted: null, buyer: array (buyerBlock(), since 2.0.0),
+     *                number_formatted: null, buyer: array (buyerBlock()),
      *                refusal_key: string, refusal_values: array (the refusal's
-     *                operator words, '' / [] when valid or when it carries none; since 2.0.0)}
+     *                operator words, '' / [] when valid or when it carries none)}
      *
      * @since  2.0.0
      */
@@ -711,20 +712,20 @@ final class DocumentIssuer
             'refusal_values' => $refusalValues,
         ];
 
-        // EVERY refusal the issuer would make comes back as an ANSWER, in the
-        // issuer's own words, including the three checks issue() makes before
-        // it opens its transaction. section 5 needs a reason for each strategy it
+        // EVERY refusal the issuer would make comes back as an ANSWER, with the
+        // sentence staff read of it, including the three checks issue() makes
+        // before it opens its transaction. CorrectionStrategies needs a reason for each strategy it
         // cannot offer; a thrown exception is not a reason an operator reads.
-        if (!\in_array($docType, DocumentHelper::types(), true)) {
-            return $answer(false, "DocumentIssuer: unknown doc_type '{$docType}'.");
-        }
+        $refused = static function (Throwable $failure, ?object $currency = null) use ($answer): object {
+            $sentence = DocumentWords::sentence($failure);
 
-        if ($orderId <= 0) {
-            return $answer(false, 'DocumentIssuer: a draft needs id_order.');
-        }
+            return $answer(false, ErrorText::of($failure), $currency, refusalKey: $sentence['k'] ?? '', refusalValues: $sentence['a'] ?? []);
+        };
 
-        if (!\is_array($lines) || $lines === []) {
-            return $answer(false, 'DocumentIssuer: a document needs at least one line.');
+        try {
+            self::guardShape(docType: $docType, orderId: $orderId, lines: $lines);
+        } catch (RuntimeException $e) {
+            return $refused($e);
         }
 
         $db = Factory::getContainer()->get('DatabaseDriver');
@@ -740,8 +741,8 @@ final class DocumentIssuer
         $order = $db->loadObject();
 
         if (!$order) {
-            // lockOrder() says the same thing at the same point in issue().
-            return $answer(false, "DocumentIssuer: order #{$orderId} not found.");
+            // As lockOrder() refuses at the same point in issue().
+            return $refused(self::orderGone(orderId: $orderId));
         }
 
         // An order that names no currency previews nothing, in the words
@@ -749,7 +750,7 @@ final class DocumentIssuer
         try {
             $currency = self::documentCurrency(order: $order);
         } catch (DocumentRefusedException $e) {
-            return $answer(false, $e->getMessage(), null, refusalKey: $e->key(), refusalValues: $e->values());
+            return $refused($e);
         }
 
         try {
@@ -777,14 +778,69 @@ final class DocumentIssuer
                 correctsId: (int) ($draft['id_corrects'] ?? 0),
             );
         } catch (Throwable $e) {
-            // The issuer's own words, unchanged, and the operator's words
-            // where the refusal carries them.
-            $refusal = DocumentRefusedException::in($e);
-
-            return $answer(false, $e->getMessage(), $currency, refusalKey: $refusal?->key() ?? '', refusalValues: $refusal?->values() ?? []);
+            return $refused($e, $currency);
         }
 
         return $answer(true, '', $currency, $normalized, self::sumTotals(lines: $normalized));
+    }
+
+    /**
+     * What every draft must be before anything is read for it: a document type in use, an order, a line. issue() and
+     * preview() ask it alike.
+     *
+     * @param string $docType The document type.
+     * @param int $orderId The order.
+     * @param mixed $lines The draft's lines.
+     *
+     * @throws RuntimeException Naming what the draft lacks.
+     *
+     * @since  3.0.0
+     */
+    private static function guardShape(string $docType, int $orderId, mixed $lines): void
+    {
+        if (!\in_array($docType, DocumentHelper::types(), true)) {
+            throw new DocumentRefusedException(
+                message: "DocumentIssuer: unknown doc_type '{$docType}'.",
+                key:     'COM_ALFA_DOCUMENTS_REFUSED_TYPE',
+                values:  [DocumentHelper::typeText($docType)],
+            );
+        }
+
+        if ($orderId <= 0) {
+            throw new RuntimeException('DocumentIssuer: a draft needs id_order.');
+        }
+
+        if (!\is_array($lines) || $lines === []) {
+            throw new DocumentRefusedException(message: 'DocumentIssuer: a document needs at least one line.', key: 'COM_ALFA_DOCUMENTS_REFUSED_NO_LINES');
+        }
+    }
+
+    /**
+     * The refusal of a document whose order is not there any more.
+     *
+     * @param int $orderId The order.
+     *
+     * @since  3.0.0
+     */
+    public static function orderGone(int $orderId): DocumentRefusedException
+    {
+        return new DocumentRefusedException(message: "order #{$orderId} does not exist.", key: 'COM_ALFA_DOCUMENTS_REFUSED_ORDER_GONE', values: [$orderId]);
+    }
+
+    /**
+     * The refusal of a document whose type has no series to number it on.
+     *
+     * @param string $docType The document type.
+     *
+     * @since  3.0.0
+     */
+    public static function noSeries(string $docType): DocumentRefusedException
+    {
+        return new DocumentRefusedException(
+            message: "no series given and no default numbering series exists for '{$docType}'.",
+            key:     'COM_ALFA_DOCUMENTS_REFUSED_NO_SERIES',
+            values:  [DocumentHelper::typeText($docType)],
+        );
     }
 
     /**
@@ -796,7 +852,7 @@ final class DocumentIssuer
      * @param string $reason Mandatory human reason (audit).
      * @param int|null $actorId Acting admin; null = current identity. The
      *                          actor must hold Sales Documents: Change State
-     *                          (2.2.1, the service checks, whoever
+     *                          (the service checks, whoever
      *                          calls it).
      * @param bool $manageTransaction Own the transaction (default true).
      *
@@ -894,21 +950,21 @@ final class DocumentIssuer
             $document = self::load(db: $db, documentId: $documentId, forUpdate: true);
 
             if ((int) $document->status !== DocumentHelper::STATUS_ISSUED) {
-                throw new RuntimeException("document #{$documentId} is not issued; only issued documents can be voided.");
+                throw new DocumentRefusedException(
+                    message: "document #{$documentId} is not issued; only issued documents can be voided.",
+                    key:     'COM_ALFA_DOCUMENTS_VOID_REFUSED_NOT_ISSUED',
+                    values:  [(string) $document->number_formatted],
+                );
             }
 
-            $query = $db->getQuery(true)
-                ->select('COUNT(*)')
-                ->from($db->quoteName('#__alfa_documents'))
-                ->where([
-                    $db->quoteName('id_corrects') . ' = :docId',
-                    $db->quoteName('status') . ' != ' . DocumentHelper::STATUS_VOIDED,
-                ])
-                ->bind(':docId', $documentId);
-            $db->setQuery(query: $query);
+            $correctives = DocumentHelper::activeCorrectives(documentId: $documentId);
 
-            if ((int) $db->loadResult() > 0) {
-                throw new RuntimeException("document #{$documentId} has non-voided corrective documents; void those first.");
+            if ($correctives !== []) {
+                throw new DocumentRefusedException(
+                    message: "document #{$documentId} has non-voided corrective documents; void those first.",
+                    key:     'COM_ALFA_DOCUMENTS_VOID_REFUSED_CORRECTIVES',
+                    values:  [(string) $document->number_formatted, implode(', ', $correctives)],
+                );
             }
 
             // A wallet-credited credit note must take its money back when
@@ -952,9 +1008,14 @@ final class DocumentIssuer
                             actorId:         $actorId,
                         );
                     } catch (Throwable $e) {
-                        throw new RuntimeException(
-                            "document #{$documentId} credited {$walletNet} to customer #{$walletUser}'s wallet and it cannot be "
-                            . 'taken back (' . $e->getMessage() . '); reclaim the credit manually, then void.',
+                        throw new DocumentRefusedException(
+                            message:  "document #{$documentId} credited {$walletNet} to customer #{$walletUser}'s wallet and it cannot be "
+                                . 'taken back (' . $e->getMessage() . ').',
+                            key:      'COM_ALFA_DOCUMENTS_VOID_REFUSED_CREDIT',
+                            values:   [(string) $document->number_formatted, $e instanceof CreditNoteRefusedException
+                                ? $e->reasonWithoutHint()
+                                : Text::_('COM_ALFA_CREDIT_ACCOUNT_WRITE_FAILED')],
+                            previous: $e,
                         );
                     }
 
@@ -1018,10 +1079,19 @@ final class DocumentIssuer
                     context:    new InventoryContext(userId: $actorId, note: 'Void of document #' . $documentId),
                 );
             } catch (Throwable $e) {
-                throw new RuntimeException(
-                    "document #{$documentId} put stock back when it was issued and that cannot be undone ("
-                    . $e->getMessage() . '): the units may already be sold; correct stock manually, then void.',
-                );
+                $message = "document #{$documentId} put stock back when it was issued and that cannot be undone ("
+                    . $e->getMessage() . '): the units may already be sold; correct stock manually, then void.';
+                $why = InventoryWords::refusal($e);
+
+                // The failure itself rides along, so a caller can tell the database's from a refusal.
+                throw $why === null
+                    ? new RuntimeException($message, 0, $e)
+                    : new DocumentRefusedException(
+                        message:  $message,
+                        key:      'COM_ALFA_DOCUMENTS_VOID_REFUSED_STOCK',
+                        values:   [(string) $document->number_formatted, $why],
+                        previous: $e,
+                    );
             }
 
             $void = new stdClass();
@@ -1033,6 +1103,9 @@ final class DocumentIssuer
             $void->modified = $void->voided_at;
             $void->modified_by = $actorId;
             $db->updateObject('#__alfa_documents', $void, 'id');
+            // A document voided changes what its order's documents claimed: the kept reconciliation check is out of
+            // date once this commits.
+            ReconciliationStore::changed(db: $db);
 
             self::logAction(
                 db:       $db,
@@ -1162,10 +1235,9 @@ final class DocumentIssuer
     /**
      * Void a document and issue its replacement as ONE coordinated act.
      *
-     * The document reconciliation contract, section 14: "Do not
-     * implement Void & Replace as two unrelated UI button calls that can leave
-     * the system halfway through accidentally. Treat it as one explicit
-     * coordinated domain workflow." The only observable results are therefore
+     * Void & Replace is never two unrelated button calls that can leave the
+     * system halfway through: it is one explicit, coordinated domain workflow.
+     * The only observable results are therefore
      * two: the source still ACTIVE with no replacement, or the source VOIDED,
      * the replacement ISSUED and the replacement naming the source in
      * `id_replaces`. Every step below runs inside one transaction, and nothing
@@ -1325,7 +1397,7 @@ final class DocumentIssuer
             PostCommit::defer(db: $db, label: 'DocumentIssuer: the Void & Replace committed line', work: static function () use (&$source, &$replacement, $sourceId): void {
                 self::logQuietly(
                     entry:    'DocumentIssuer: Void & Replace committed: ' . self::describe($source, $sourceId)
-                              . ' voided and replaced by ' . self::describe($replacement, (int) ($replacement->id ?? 0)) . '.',
+                              . ' voided and replaced by ' . self::describe($replacement) . '.',
                     priority: Log::INFO,
                     category: 'com_alfa.documents',
                 );
@@ -1388,7 +1460,7 @@ final class DocumentIssuer
                 buyer:       self::buyerBlock($built->draft),
             );
 
-            // 8. The relationship, audited on its own (section 20)
+            // 8. The relationship, audited on its own
             self::logAction(
                 db:       $db,
                 orderId:  $orderId,
@@ -1425,7 +1497,7 @@ final class DocumentIssuer
             // "staged"; this is the line that tells a reader it went nowhere.
             self::logQuietly(
                 entry:    'DocumentIssuer: Void & Replace of ' . self::describe($source ?? $unlocked, $sourceId)
-                          . ' rolled back; nothing was voided or issued: ' . $e->getMessage(),
+                          . ' rolled back; nothing was voided or issued: ' . ErrorText::of($e),
                 priority: Log::WARNING,
                 category: 'com_alfa.documents',
             );
@@ -1516,6 +1588,8 @@ final class DocumentIssuer
                 );
             }
 
+            ReconciliationStore::changed(db: $db);
+
             $draft = $draftBuilder();
 
             if ($draft !== null) {
@@ -1582,7 +1656,7 @@ final class DocumentIssuer
             );
         }
 
-        // section 14 amendment, at the DOCUMENT level: a combined invoice moved the
+        // At the DOCUMENT level: a combined invoice moved the
         // goods even though its type moves none. Issuing its replacement
         // would execute that physical movement again. A document with no item
         // line moved nothing, so there is nothing to move twice.
@@ -1596,13 +1670,7 @@ final class DocumentIssuer
         }
 
         // Named, so staff know which documents to void first.
-        $db->setQuery(
-            'SELECT ' . $db->quoteName('number_formatted') . ' FROM ' . $db->quoteName('#__alfa_documents')
-            . ' WHERE ' . $db->quoteName('id_corrects') . ' = ' . $sourceId
-            . ' AND ' . $db->quoteName('status') . ' <> ' . DocumentHelper::STATUS_VOIDED
-            . ' ORDER BY ' . $db->quoteName('id'),
-        );
-        $correctives = $db->loadColumn() ?: [];
+        $correctives = DocumentHelper::activeCorrectives(documentId: $sourceId);
 
         if ($correctives !== []) {
             throw new DocumentRefusedException(
@@ -1631,9 +1699,9 @@ final class DocumentIssuer
         // customer has already spent cannot be, so nothing is voided.
         $shortfall = VoidAndReplace::walletShortfall(source: $source);
 
-        if ($shortfall !== '') {
+        if ($shortfall !== null) {
             throw new DocumentRefusedException(
-                message: "document #{$sourceId} credited the customer's wallet, which no longer holds it ({$shortfall}); the void could not take it back.",
+                message: "document #{$sourceId} credited the customer's wallet, which no longer holds it ({$shortfall[0]} credited, {$shortfall[1]} left); the void could not take it back.",
                 key:     'COM_ALFA_REPLACEMENT_REFUSED_WALLET_SPENT',
                 values:  [$number],
             );
@@ -1806,7 +1874,7 @@ final class DocumentIssuer
         $order = $db->loadObject();
 
         if ($order === null) {
-            throw new RuntimeException("order #{$orderId} does not exist.");
+            throw self::orderGone(orderId: $orderId);
         }
 
         return $order;
@@ -1832,11 +1900,15 @@ final class DocumentIssuer
         $series = $db->loadObject();
 
         if ($series === null || (int) $series->state !== 1) {
-            throw new RuntimeException("series #{$seriesId} does not exist or is unpublished.");
+            throw new DocumentRefusedException(message: "series #{$seriesId} does not exist or is unpublished.", key: 'COM_ALFA_DOCUMENTS_REFUSED_SERIES');
         }
 
         if ((string) $series->doc_type !== $docType) {
-            throw new RuntimeException("series #{$seriesId} serves '{$series->doc_type}', not '{$docType}'.");
+            throw new DocumentRefusedException(
+                message: "series #{$seriesId} serves '{$series->doc_type}', not '{$docType}'.",
+                key:     'COM_ALFA_DOCUMENTS_REFUSED_SERIES_TYPE',
+                values:  [(string) $series->code, DocumentHelper::typeText((string) $series->doc_type), DocumentHelper::typeText($docType)],
+            );
         }
 
         return $series;
@@ -1854,10 +1926,19 @@ final class DocumentIssuer
     private static function validateDraft(string $docType, array $draft, array $lines): void
     {
         if (DocumentHelper::requiresBuyerVat($docType)) {
-            if (trim((string) ($draft['buyer_vat_number'] ?? '')) === '' || trim((string) ($draft['buyer_name'] ?? '')) === '') {
+            $missing = array_values(array_filter(
+                ['buyer_name', 'buyer_vat_number'],
+                static fn (string $key): bool => trim((string) ($draft[$key] ?? '')) === '',
+            ));
+
+            if ($missing !== []) {
                 self::refuseIncompleteCorrectedBuyer(docType: $docType, correctsId: (int) ($draft['id_corrects'] ?? 0));
 
-                throw new RuntimeException("'{$docType}' requires buyer_name and, per configuration, buyer_vat_number (tax ID).");
+                throw new DocumentRefusedException(
+                    message: "'{$docType}' requires buyer_name and, per configuration, buyer_vat_number (tax ID).",
+                    key:     'COM_ALFA_DOCUMENTS_REFUSED_BUYER',
+                    values:  [DocumentHelper::typeText($docType), DocumentWords::buyerFields($missing)],
+                );
             }
         }
 
@@ -1873,7 +1954,11 @@ final class DocumentIssuer
             $length = mb_strlen($buyer[$key]);
 
             if ($length > $width) {
-                throw new RuntimeException("{$key} is {$length} characters long; a document holds at most {$width}.");
+                throw new DocumentRefusedException(
+                    message: "{$key} is {$length} characters long; a document holds at most {$width}.",
+                    key:     'COM_ALFA_DOCUMENTS_REFUSED_BUYER_LONG',
+                    values:  [DocumentWords::buyerFields([$key]), $length, $width],
+                );
             }
         }
 
@@ -1886,7 +1971,10 @@ final class DocumentIssuer
         $needsMovement = DocumentHelper::requiresMovement($docType) || !empty($draft['is_combined']);
 
         if ($needsMovement && trim((string) ($draft['movement_purpose'] ?? '')) === '') {
-            throw new RuntimeException("'{$docType}'" . (!empty($draft['is_combined']) ? ' (combined)' : '') . ' requires movement_purpose.');
+            throw new DocumentRefusedException(
+                message: "'{$docType}'" . (!empty($draft['is_combined']) ? ' (combined)' : '') . ' requires movement_purpose.',
+                key:     'COM_ALFA_DOCUMENTS_REFUSED_MOVEMENT',
+            );
         }
 
         foreach ($lines as $i => $line) {
@@ -1948,21 +2036,25 @@ final class DocumentIssuer
 
         $number = (string) ($corrected->number_formatted ?? '');
 
-        throw new RuntimeException(sprintf(
-            "'%s' requires the buyer's name and tax ID, and a credit is made out to the buyer %s (#%d) froze, which has no %s; a credit cannot complete it. A wrong buyer is corrected by Void & Replace of %s.",
-            $docType,
-            $number,
-            $correctsId,
-            implode(', ', $missing),
-            $number,
-        ));
+        throw new DocumentRefusedException(
+            message: sprintf(
+                "'%s' requires the buyer's name and tax ID, and a credit is made out to the buyer %s (#%d) froze, which has no %s; a credit cannot complete it. A wrong buyer is corrected by Void & Replace of %s.",
+                $docType,
+                $number,
+                $correctsId,
+                implode(', ', $missing),
+                $number,
+            ),
+            key:     'COM_ALFA_DOCUMENTS_REFUSED_CREDIT_BUYER',
+            values:  [DocumentHelper::typeText($docType), DocumentWords::buyerFields($missing), $number],
+        );
     }
 
     /**
      * Over-issue / over-credit guards: computed INSIDE the order lock so a
      * concurrent issuance cannot slip past the sums.
      *
-     * Also the corrected-document rules of a credit (since 2.0.0): its buyer
+     * Also the corrected-document rules of a credit: its buyer
      * and its language are the ones the corrected document froze, it credits
      * no more of a line than that document has left, and only a credit may
      * name a corrected document at all.
@@ -2020,7 +2112,7 @@ final class DocumentIssuer
                     : '';
 
                 // The message keeps the technical detail logs read; the
-                // operator is told the line by its row and product (C-4).
+                // operator is told the line by its row and product.
                 throw new DocumentRefusedException(
                     message: "line {$i}: quantity {$qty}{$context} exceeds the remaining {$remaining[$orderItemId]['remaining']} for order line #{$orderItemId}.",
                     key:     $context === '' ? 'COM_ALFA_DOCUMENTS_REFUSED_LINE_QUANTITY' : 'COM_ALFA_DOCUMENTS_REFUSED_LINE_QUANTITY_TOTAL',
@@ -2040,13 +2132,13 @@ final class DocumentIssuer
         // the quantity pool: a concurrent issuance cannot double-claim.
         self::guardCharges(db: $db, docType: $docType, orderId: $orderId, lines: $lines);
 
-        // A credit document must name what it corrects
-        // This whole block used to be gated on `$correctsId > 0`, which read
-        // as "validate the target when one was given". But the block is not
-        // only the target check; it is also the CUMULATIVE CREDIT CAP. So a
-        // credit note with no id_corrects had no target AND NO CEILING:
-        // measured, a 620.00 credit note issued against a 62.00 invoice,
-        // restoring stock and creditable to the customer's wallet.
+        // A document names what it corrects when its type requires it
+        // The type's family decides (DocumentHelper::requiresOriginal()): a
+        // credit must, every other type must not. The
+        // block below is not only the target check; it is also the CUMULATIVE
+        // CREDIT CAP. So a credit note with no id_corrects would have no target
+        // AND NO CEILING: measured, a 620.00 credit note issued against a 62.00
+        // invoice, restoring stock and creditable to the customer's wallet.
         //
         // Required HERE rather than in the screens because every issuance
         // path funnels through this guard: the order screen, the RMA
@@ -2061,11 +2153,11 @@ final class DocumentIssuer
         // stock movement, no wallet entry.
         $correctsId = (int) ($draft['id_corrects'] ?? 0);
 
-        if (\in_array($docType, DocumentHelper::creditTypes(), true)) {
+        if (DocumentHelper::requiresOriginal(docType: $docType)) {
             if ($correctsId <= 0) {
-                throw new RuntimeException(
-                    'a credit document must name the document it corrects (id_corrects); '
-                    . 'without one nothing caps what may be credited.',
+                throw new DocumentRefusedException(
+                    message: 'a credit document must name the document it corrects (id_corrects); without one nothing caps what may be credited.',
+                    key: 'COM_ALFA_DOCUMENTS_CORRECTS_REQUIRED',
                 );
             }
 
@@ -2241,8 +2333,9 @@ final class DocumentIssuer
             // The reverse of the rule above: naming a corrected document IS
             // being a credit. Stored on any other type, id_corrects would be
             // summed as a credit against its target and lend it its identity.
-            throw new RuntimeException(
-                "id_corrects #{$correctsId} is set on '{$docType}', which is not a credit document; only a credit corrects another document.",
+            throw new DocumentRefusedException(
+                message: "id_corrects #{$correctsId} is set on '{$docType}', which is not a credit document; only a credit corrects another document.",
+                key: 'COM_ALFA_DOCUMENTS_CORRECTS_NOT_TAKEN',
             );
         }
     }
@@ -2269,11 +2362,19 @@ final class DocumentIssuer
         $correctsId = (int) $target->id;
 
         if ((int) $target->status !== DocumentHelper::STATUS_ISSUED) {
-            throw new RuntimeException("id_corrects #{$correctsId} is not an issued document.");
+            throw new DocumentRefusedException(
+                message: "id_corrects #{$correctsId} is not an issued document.",
+                key:     'COM_ALFA_DOCUMENTS_REFUSED_CORRECTS_VOIDED',
+                values:  [(string) $target->number_formatted],
+            );
         }
 
         if ((int) $target->id_order !== $orderId) {
-            throw new RuntimeException("id_corrects #{$correctsId} belongs to a different order.");
+            throw new DocumentRefusedException(
+                message: "id_corrects #{$correctsId} belongs to a different order.",
+                key:     'COM_ALFA_DOCUMENTS_REFUSED_CORRECTS_ORDER',
+                values:  [(string) $target->number_formatted, (int) $target->id_order],
+            );
         }
 
         // And it must be something that CHARGED money. A delivery note is
@@ -2282,8 +2383,10 @@ final class DocumentIssuer
         // and, on the RMA path, wedges the return permanently. Refused on
         // its own terms rather than incidentally by the zero-total cap.
         if (!\in_array((string) $target->doc_type, DocumentHelper::salesTypes(), true)) {
-            throw new RuntimeException(
-                "id_corrects #{$correctsId} is not a sales document; a credit corrects what was charged.",
+            throw new DocumentRefusedException(
+                message: "id_corrects #{$correctsId} is not a sales document; a credit corrects what was charged.",
+                key:     'COM_ALFA_DOCUMENTS_REFUSED_CORRECTS_TYPE',
+                values:  [(string) $target->number_formatted, DocumentHelper::typeText((string) $target->doc_type)],
             );
         }
     }
@@ -2443,8 +2546,10 @@ final class DocumentIssuer
         }
 
         if ($draftIncl->isNegative()) {
-            throw new RuntimeException(
-                "draft totals {$draftIncl->getAmount()}: a sales document cannot be negative; issue a credit document instead.",
+            throw new DocumentRefusedException(
+                message: "draft totals {$draftIncl->getAmount()}: a sales document cannot be negative; issue a credit document instead.",
+                key:     'COM_ALFA_DOCUMENTS_REFUSED_NEGATIVE',
+                values:  [$draftIncl->format()],
             );
         }
 
@@ -2496,10 +2601,16 @@ final class DocumentIssuer
 
                 if (Money::of($claim, $chargeCurrency)
                         ->greaterThan(Money::of((float) $source->remaining_incl, $chargeCurrency))) {
-                    throw new RuntimeException(
-                        "charge line ({$type} #{$sourceId}): claim {$claim} exceeds the remaining "
-                        . "{$source->remaining_incl}; each order charge is claimable exactly once "
-                        . 'across all partial documents.',
+                    throw new DocumentRefusedException(
+                        message: "charge line ({$type} #{$sourceId}): claim {$claim} exceeds the remaining "
+                            . "{$source->remaining_incl}; each order charge is claimable exactly once "
+                            . 'across all partial documents.',
+                        key:     'COM_ALFA_DOCUMENTS_REFUSED_CHARGE_TAKEN',
+                        values:  [
+                            self::chargeName(lines: $lines, type: $type, sourceId: $sourceId),
+                            Money::of($claim, $chargeCurrency)->format(),
+                            Money::of((float) $source->remaining_incl, $chargeCurrency)->format(),
+                        ],
                     );
                 }
 
@@ -2525,6 +2636,26 @@ final class DocumentIssuer
                 }
             }
         }
+    }
+
+    /**
+     * A charge as the draft names it, for staff's sentence: the name of the first line that takes it.
+     *
+     * @param array $lines The draft's lines.
+     * @param string $type The charge's line type.
+     * @param int $sourceId The order row the charge is.
+     *
+     * @since  3.0.0
+     */
+    private static function chargeName(array $lines, string $type, int $sourceId): string
+    {
+        foreach ($lines as $line) {
+            if ((int) ($line['id_source'] ?? 0) === $sourceId && (string) ($line['line_type'] ?? '') === $type) {
+                return (string) ($line['name'] ?? '');
+            }
+        }
+
+        return '';
     }
 
     /**
@@ -2668,10 +2799,16 @@ final class DocumentIssuer
 
                 if (Money::of(abs($claim['incl']), $currency)
                         ->greaterThan(Money::of(abs((float) $source->remaining_incl), $currency))) {
-                    throw new RuntimeException(
-                        "charge line ({$type} #{$sourceId}): claim {$claim['incl']} exceeds the {$source->remaining_incl} "
-                        . "document #{$correctsId} has left for it; each invoice charge is creditable at most once "
-                        . 'across all credit notes correcting it.',
+                    throw new DocumentRefusedException(
+                        message: "charge line ({$type} #{$sourceId}): claim {$claim['incl']} exceeds the {$source->remaining_incl} "
+                            . "document #{$correctsId} has left for it; each invoice charge is creditable at most once "
+                            . 'across all credit notes correcting it.',
+                        key:     'COM_ALFA_DOCUMENTS_REFUSED_CREDIT_CHARGE_TAKEN',
+                        values:  [
+                            self::chargeName(lines: $lines, type: $type, sourceId: $sourceId),
+                            Money::of(abs($claim['incl']), $currency)->format(),
+                            Money::of(abs((float) $source->remaining_incl), $currency)->format(),
+                        ],
                     );
                 }
 
@@ -2769,11 +2906,12 @@ final class DocumentIssuer
      * at the rate it was frozen with, and nothing is resolved again from the
      * tax rules. A CREDIT takes it ONLY from the document it corrects, as it
      * takes the inventory identity: a line that document froze without a name
-     * carries none (every document issued before 2.2.0), and the order is
+     * carries none, and the order is
      * never read. Everything else takes an item line's from its order line
      * (#__alfa_order_items.tax_name) and a shipping line's from its parcel's
-     * tax chain (ShipmentLedger::chainTaxName()). A fee, an adjustment or a
-     * free-text line names none.
+     * tax chain (ShipmentLedger::chainTaxName()), or, for a charge split over
+     * several rates, from the part at the line's rate. A fee, an adjustment or
+     * a free-text line names none.
      *
      * @param int $orderId The documented order.
      * @param int $correctsId The corrected document, 0 when there is none.
@@ -2819,14 +2957,26 @@ final class DocumentIssuer
         }
 
         $query = $db->getQuery(true)
-            ->select($db->quoteName(['id', 'shipping_tax_rate', 'shipping_tax_chain']))
+            ->select($db->quoteName(['id', 'shipping_tax_rate', 'shipping_tax_chain', 'shipping_tax_parts']))
             ->from($db->quoteName('#__alfa_order_shipments'))
             ->where($db->quoteName('id_order') . ' = :orderId')
             ->bind(':orderId', $orderId, ParameterType::INTEGER);
+        $parcels = $db->setQuery(query: $query)->loadObjectList() ?: [];
+        $currency = $parcels === [] ? null : OrderCurrency::of(orderId: $orderId);
 
-        foreach ($db->setQuery(query: $query)->loadObjectList() ?: [] as $row) {
-            $names[self::taxNameKey(lineType: DocumentHelper::LINE_SHIPPING, anchor: (int) $row->id, rate: (float) $row->shipping_tax_rate)]
-                = ShipmentLedger::chainTaxName(stored: (string) $row->shipping_tax_chain);
+        foreach ($parcels as $row) {
+            // A charge split over several rates names each part's rule at the part's rate; a charge at one rate, the
+            // rules of its chain.
+            $parts = ShippingTaxPart::listOf(value: (string) ($row->shipping_tax_parts ?? '[]'), currency: $currency) ?? [];
+
+            foreach ($parts as $part) {
+                $names[self::taxNameKey(lineType: DocumentHelper::LINE_SHIPPING, anchor: (int) $row->id, rate: (float) $part->rate)] = $part->name;
+            }
+
+            if ($parts === []) {
+                $names[self::taxNameKey(lineType: DocumentHelper::LINE_SHIPPING, anchor: (int) $row->id, rate: (float) $row->shipping_tax_rate)]
+                    = ShipmentLedger::chainTaxName(stored: (string) $row->shipping_tax_chain);
+            }
         }
 
         return $names;
@@ -2937,6 +3087,10 @@ final class DocumentIssuer
             // never re-read from the order line. NULL when the draft states none.
             $row->custom_unit_price_tax_incl = isset($line['custom_unit_price_tax_incl'])
                 ? $unit($line['custom_unit_price_tax_incl']) : null;
+            // The stored price the units print as, as the draft states it (a whole line only): frozen here and never
+            // re-read from the order line. NULL when the draft states none.
+            $row->stated_unit_tax_excl = isset($line['stated_unit_tax_excl']) ? $unit($line['stated_unit_tax_excl']) : null;
+            $row->stated_unit_tax_incl = isset($line['stated_unit_tax_incl']) ? $unit($line['stated_unit_tax_incl']) : null;
             $row->discount_tax_excl = $unit($line['discount_tax_excl'] ?? 0);
             $row->tax_rate = (float) ($line['tax_rate'] ?? 0);
             $row->vat_category = isset($line['vat_category']) ? (int) $line['vat_category'] : null;
@@ -2952,6 +3106,8 @@ final class DocumentIssuer
                 $row->unit_price_tax_excl = $zero;
                 $row->unit_price_tax_incl = $zero;
                 $row->custom_unit_price_tax_incl = null;
+                $row->stated_unit_tax_excl = null;
+                $row->stated_unit_tax_incl = null;
                 $row->discount_tax_excl = $zero;
                 $row->total_tax_excl = $zero;
                 $row->tax_amount = $zero;
@@ -3054,7 +3210,7 @@ final class DocumentIssuer
 
         unset($draft[self::ASKED]);
 
-        // A before phase (2.2.0, mode A): Joomla's dispatch(), a listener's exception is the veto.
+        // A before phase (broadcast): Joomla's dispatch(), a listener's exception is the veto.
         $plugins = AlfaPluginHelper::get();
         $plugins->importGroup('alfa');
         $event = new DocumentBeforeIssueEvent('onDocumentBeforeIssue', ['draft' => $draft]);
@@ -3219,32 +3375,33 @@ final class DocumentIssuer
      * a caller that only meant to leave a savepoint no longer holds the
      * transaction it opened, and must not carry on as if it did.
      *
-     * @param object $db The driver.
+     * @param DatabaseDriver $db The driver.
      *
      * @return bool True when no transaction is left on the connection.
      *
      * @since   2.0.0
      */
-    private static function rollbackQuietly(object $db): bool
+    private static function rollbackQuietly(DatabaseDriver $db): bool
     {
         if (!TransactionState::isOpen($db)) {
             return true;
         }
 
-        try {
-            $db->transactionRollback(true);
-        } catch (Throwable $savepointGone) {
+        // Through the helper, so what the level deferred is dropped with it. A savepoint the server no longer holds
+        // makes the helper end the whole transaction: reported here, and answered true for the caller to refuse.
+        $level = TransactionState::level($db);
+        $noneLeft = TransactionState::rollBackLevel(db: $db);
+
+        if ($noneLeft && $level > 1) {
             self::logQuietly(
-                entry:    'DocumentIssuer: a savepoint rollback was refused (' . $savepointGone->getMessage()
-                          . '): the server most likely rolled the transaction back already; ending it in full.',
+                entry:    'DocumentIssuer: the rollback of the savepoint at level ' . $level . ' was refused: the server most'
+                          . ' likely rolled the transaction back already; it was ended in full.',
                 priority: Log::WARNING,
                 category: 'com_alfa.documents',
             );
-
-            return TransactionState::rollBackLevel(db: $db, failure: $savepointGone);
         }
 
-        return !TransactionState::isOpen($db);
+        return $noneLeft;
     }
 
     /**
@@ -3276,13 +3433,14 @@ final class DocumentIssuer
      * A document named for a log line: its number and its id, or the id alone.
      *
      * @param object|null $document The row, when it was read.
-     * @param int $id Its id.
+     * @param int|null $id Its id; null for the row's own.
      *
      *
      * @since   2.0.0
      */
-    private static function describe(?object $document, int $id): string
+    private static function describe(?object $document, ?int $id = null): string
     {
+        $id ??= (int) ($document->id ?? 0);
         $number = (string) ($document->number_formatted ?? '');
 
         return $number !== '' ? "document {$number} (#{$id})" : "document #{$id}";
@@ -3365,7 +3523,7 @@ final class DocumentIssuer
      * AT THE ORDER'S FROZEN SCALE, not today's. The document freezes the same
      * scale, so the money it computes now and the money it renders later are in
      * one scale for the life of the record. No fallback when the order has
-     * none: a pre-v1 order's scale is unknown, and inventing one here would put
+     * none: a legacy order's scale is unknown, and inventing one here would put
      * today's configuration into a fiscal record.
      *
      * An order that names no currency is issued nothing. No other currency is
@@ -3532,11 +3690,15 @@ final class DocumentIssuer
             $address = json_decode((string) $stored, true);
 
             if (!\is_array($address)) {
-                throw new RuntimeException(sprintf(
-                    'document %s (#%d) holds a buyer address that is not a JSON object, so its buyer cannot be carried.',
-                    (string) ($document->number_formatted ?? ''),
-                    (int) ($document->id ?? 0),
-                ));
+                throw new DocumentRefusedException(
+                    message: sprintf(
+                        'document %s (#%d) holds a buyer address that is not a JSON object, so its buyer cannot be carried.',
+                        (string) ($document->number_formatted ?? ''),
+                        (int) ($document->id ?? 0),
+                    ),
+                    key:     'COM_ALFA_DOCUMENTS_REFUSED_BUYER_UNREADABLE',
+                    values:  [(string) ($document->number_formatted ?? '')],
+                );
             }
         }
 
@@ -3660,13 +3822,13 @@ final class DocumentIssuer
         // document and the order it documents can never disagree about the
         // scale their shared money is in. A CREDIT inherits it from the
         // document it corrects, whose money it gives back. NULL stays
-        // NULL: a pre-v1 record cannot lend a scale it never recorded, and 0
+        // NULL: a legacy record cannot lend a scale it never recorded, and 0
         // is a real zero-decimal scale that must stay distinguishable from its
         // absence.
         $scaleSource = $isCredit ? self::load(db: $db, documentId: (int) $draft['id_corrects']) : $order;
         $doc->currency_scale = $scaleSource->currency_scale === null ? null : (int) $scaleSource->currency_scale;
 
-        // Buyer snapshot: draft wins, enterable at issue (spec 1g). The one
+        // Buyer snapshot: draft wins, enterable at issue. The one
         // normaliser, so what is previewed and fingerprinted is what lands.
         foreach (self::buyerBlock($draft) as $column => $value) {
             $doc->{$column} = $value;
@@ -3709,6 +3871,8 @@ final class DocumentIssuer
         $doc->modified_by = $actorId;
 
         $db->insertObject('#__alfa_documents', $doc, 'id');
+        // A document issued claims against its order: the kept reconciliation check is out of date once this commits.
+        ReconciliationStore::changed(db: $db);
 
         return (int) $doc->id;
     }
@@ -3726,7 +3890,7 @@ final class DocumentIssuer
      * @param string $summary Human-readable summary.
      * @param array $context Structured data.
      * @param int $actorId The acting user; 0 = System.
-     * @param bool $refuseOversize Refuse a record too large to store whole (since 2.0.0).
+     * @param bool $refuseOversize Refuse a record too large to store whole.
      *
      * @since  2.0.0
      */
@@ -3826,7 +3990,7 @@ final class DocumentIssuer
         $document = $db->loadObject();
 
         if ($document === null) {
-            throw new RuntimeException("document #{$documentId} does not exist.");
+            throw DocumentRefusedException::gone(documentId: $documentId);
         }
 
         return $document;
@@ -3868,7 +4032,7 @@ final class DocumentIssuer
     }
 
     /**
-     * Raise a document event on the shared dispatcher after the alfa group is imported (2.2.0, mode A, an after phase,
+     * Raise a document event on the shared dispatcher after the alfa group is imported (broadcast, an after phase,
      * isolated): a listener's failure is logged with its name and the next listener runs (non-blocking contract).
      *
      * @since  2.0.0
@@ -3881,14 +4045,14 @@ final class DocumentIssuer
 
             foreach ($plugins->dispatchIsolated($event) as $failure) {
                 self::logQuietly(
-                    entry:    "{$name} listener {$failure->listener} failed: " . $failure->error->getMessage(),
+                    entry:    "{$name} listener {$failure->listener} failed: " . ErrorText::of($failure->error),
                     priority: Log::ERROR,
                     category: 'com_alfa.documents',
                 );
             }
         } catch (Throwable $e) {
             self::logQuietly(
-                entry:    "{$name} listener failed: " . $e->getMessage() . "\n" . $e->getTraceAsString(),
+                entry:    "{$name} listener failed: " . ErrorText::of($e) . "\n" . $e->getTraceAsString(),
                 priority: Log::ERROR,
                 category: 'com_alfa.documents',
             );
@@ -3903,7 +4067,7 @@ final class DocumentIssuer
     private static function currentUserId(): int
     {
         try {
-            return (int) (Factory::getApplication()->getIdentity()?->id ?? 0);
+            return (int) (Factory::getApplication()->getIdentity()->id ?? 0);
         } catch (Throwable) {
             return 0;
         }
@@ -3932,20 +4096,6 @@ final class DocumentIssuer
     }
 
     /**
-     * Current identity display name ('System' outside a session).
-     *
-     * @since  2.0.0
-     */
-    private static function currentUserName(): string
-    {
-        try {
-            return (string) (Factory::getApplication()->getIdentity()?->name ?: 'System');
-        } catch (Throwable) {
-            return 'System';
-        }
-    }
-
-    /**
      * Tell the merchant a document's stock movement did not happen.
      *
      * The document stands (a numbered fiscal document is never undone by a stock
@@ -3955,17 +4105,17 @@ final class DocumentIssuer
      * @param int $documentId The issued document.
      * @param string $number Its formatted number, for the title.
      * @param string $reason Why the movement failed.
-     * @param mixed $notice The same reason as the notification's parameter, when it has its own words (language keys
-     *                      and their values); null for the reason as written.
+     * @param array|string $notice The same reason as staff read it, as the notification's parameter
+     *                             ({@see InventoryWords::failure()}).
      *
      *
      * @since  2.0.0
      */
-    private static function reportStockDeferred(int $documentId, string $number, string $reason, mixed $notice = null): void
+    private static function reportStockDeferred(int $documentId, string $number, string $reason, array|string $notice): void
     {
         self::logQuietly(
             entry:    "Document #{$documentId}: stock effect deferred: {$reason}"
-                      . ' (the obligation remains in the outbox; Tools > Database Sync applies it).',
+                      . ' (the obligation remains in the outbox; Apply outstanding stock movements (Background) applies it).',
             priority: Log::ERROR,
             category: 'com_alfa.inventory',
         );
@@ -3974,7 +4124,7 @@ final class DocumentIssuer
             NotificationHelper::push(
                 InventoryEffectOutbox::documentNoticeKey($documentId),
                 NotificationText::of('COM_ALFA_NOTIFY_STOCK_DOCUMENT_TITLE', $number !== '' ? $number : '#' . $documentId),
-                InventoryEffectOutbox::noticeOptions(NotificationText::of('COM_ALFA_NOTIFY_STOCK_DOCUMENT_MSG', $notice ?? $reason)),
+                InventoryEffectOutbox::noticeOptions(NotificationText::of('COM_ALFA_NOTIFY_STOCK_DOCUMENT_MSG', $notice)),
             );
         } catch (Throwable) {
             // Advisory only: a failed notification never un-issues a document.

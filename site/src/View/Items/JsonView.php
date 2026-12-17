@@ -11,10 +11,12 @@ namespace Alfa\Component\Alfa\Site\View\Items;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Site\Helper\PageParams;
+use Alfa\Component\Alfa\Site\Model\ItemsModel;
 use Joomla\CMS\Factory;
 use Joomla\CMS\MVC\View\JsonView as BaseJsonView;
 use Joomla\CMS\Response\JsonResponse;
-use Joomla\CMS\Router\Route;
 
 /**
  * JSON View class for a list of Alfa items.
@@ -85,16 +87,19 @@ class JsonView extends BaseJsonView
         header('Content-Type: application/json; charset=utf-8');
 
         $app = Factory::getApplication();
-        $this->params = $app->getParams('com_alfa');
+        $this->params = PageParams::of($app);
 
-        $itemsModel = $this->getModel();
+        $itemsModel = Models::of($this->getModel(), ItemsModel::class);
+
+        // The category first: a category whose page does not open to the visitor is refused with a 404 before its
+        // products are read, as its page is.
+        $this->category = $itemsModel->getItemsCategory();
 
         // Get data from model
         $this->items = $itemsModel->getItems();
         $this->pagination = $itemsModel->getPagination();
         $this->state = $itemsModel->getState();
         $this->categories = $itemsModel->getItemsCategories();
-        $this->category = $itemsModel->getItemsCategory();
 
         // Check for errors from the model
         if (count($errors = $this->get('Errors'))) {
@@ -102,12 +107,12 @@ class JsonView extends BaseJsonView
             $app->close();
         }
 
-        // THE SAME ATTRIBUTION AS THE LISTING (2.2.0): this read is the listing's, so a provider
+        // THE SAME ATTRIBUTION AS THE LISTING: this read is the listing's, so a provider
         // may mint for it. `event` and `order` for the result set, each item's global position
         // from 1, and no-store when the handle belongs to this response alone.
         $attribution = $itemsModel->getResultAttribution();
         $hasHandle = $attribution !== null && $attribution->hasHandle();
-        $offset = (int) ($this->pagination->limitstart ?? 0);
+        $offset = $this->pagination->limitstart;
 
         if ($hasHandle && \is_array($this->items)) {
             foreach (array_values($this->items) as $index => $item) {
@@ -178,25 +183,27 @@ class JsonView extends BaseJsonView
     {
         $links = [];
         $paginationDataObj = $this->pagination->getData();
+        // Joomla's pagination gives its links as a page prints them; this answer gives the address itself.
+        $address = static fn (mixed $link): string => htmlspecialchars_decode((string) $link, ENT_COMPAT);
 
         // Previous page link
         if ($this->pagination->pagesCurrent > 1 && !empty($paginationDataObj->previous->link)) {
-            $links['previous'] = Route::_($paginationDataObj->previous->link);
+            $links['previous'] = $address($paginationDataObj->previous->link);
         }
 
         // Next page link
         if ($this->pagination->pagesCurrent < $this->pagination->pagesTotal && !empty($paginationDataObj->next->link)) {
-            $links['next'] = Route::_($paginationDataObj->next->link);
+            $links['next'] = $address($paginationDataObj->next->link);
         }
 
         // First page link
         if (!empty($paginationDataObj->start->link)) {
-            $links['first'] = Route::_($paginationDataObj->start->link);
+            $links['first'] = $address($paginationDataObj->start->link);
         }
 
         // Last page link
         if (!empty($paginationDataObj->end->link)) {
-            $links['end'] = Route::_($paginationDataObj->end->link);
+            $links['end'] = $address($paginationDataObj->end->link);
         }
 
         // Individual page links
@@ -206,7 +213,7 @@ class JsonView extends BaseJsonView
             foreach ($paginationDataObj->pages as $page) {
                 $links['pages'][] = [
                     'number' => (int) $page->text,
-                    'link' => !empty($page->link) ? Route::_($page->link) : null,
+                    'link' => !empty($page->link) ? $address($page->link) : null,
                     'active' => (bool) ($page->active ?? false),
                 ];
             }

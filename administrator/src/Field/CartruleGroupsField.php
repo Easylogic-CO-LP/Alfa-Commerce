@@ -13,12 +13,15 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 
 use Alfa\Component\Alfa\Administrator\Field\Traits\HasCaptionLabelTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\FormField;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\MVC\Model\ListModel;
 use Joomla\CMS\Session\Session;
 use Throwable;
 
@@ -116,11 +119,18 @@ class CartruleGroupsField extends FormField
      */
     protected function getInput(): string
     {
-        $wa = Factory::getApplication()->getDocument()->getWebAssetManager();
+        $app = WebApp::of(Factory::getApplication());
+
+        // The field also renders outside the component (the Options screen, a plugin's or a module's form), where
+        // the component's asset registry is not read yet.
+        $wa = $app->getDocument()->getWebAssetManager();
+        $wa->getRegistry()->addExtensionRegistryFile('com_alfa');
         $wa->usePreset('choicesjs')
             ->useScript('webcomponent.field-fancy-select')
             ->useStyle('com_alfa.admin')
-            ->useScript('com_alfa.cartrule.conditions');
+            ->useScript('com_alfa.cartrule.conditions')
+            // The values search refused (the page outlived the session) says why under the picker (data-alfa-search).
+            ->useScript('com_alfa.admin.refusal');
 
         Text::script('JGLOBAL_SELECT_NO_RESULTS_MATCH');
         Text::script('JGLOBAL_SELECT_PRESS_TO_SELECT');
@@ -139,9 +149,9 @@ class CartruleGroupsField extends FormField
                 . '<span class="icon-plus" aria-hidden="true"></span> '
                 . $this->esc(Text::_('COM_ALFA_CARTRULE_GROUP_ADD')) . '</button>';
 
-        return '<div class="alfa-conditions" data-alfa-conditions'
+        return '<div class="conditions" data-conditions'
             . ' data-name="' . $this->esc($this->name) . '" data-id="' . $this->esc($this->id) . '">'
-            . '<div class="alfa-conditions-groups" data-groups>' . $rows . '</div>'
+            . '<div class="conditions-groups" data-groups>' . $rows . '</div>'
             . $addGroup
             . $this->templates()
             . '</div>';
@@ -229,20 +239,20 @@ class CartruleGroupsField extends FormField
                 . '<span class="icon-plus" aria-hidden="true"></span> '
                 . $this->esc(Text::_('COM_ALFA_CARTRULE_CONDITION_ADD')) . '</button>';
 
-        return '<fieldset class="alfa-condition-group" data-group>'
-            . '<div class="alfa-condition-group-head">'
+        return '<fieldset class="condition-group" data-group>'
+            . '<div class="condition-group-head">'
             . '<label for="' . $this->esc($quantityId) . '" data-min-qty-label>' . $this->esc(Text::_('COM_ALFA_CARTRULE_GROUP_MIN_QTY_LBL')) . '</label>'
             . '<input type="number" min="1" step="1" class="form-control"'
             . ' id="' . $this->esc($quantityId) . '"'
             . ' name="' . $this->esc($base . '[min_quantity]') . '"'
             . ' value="' . (int) ($group['min_quantity'] ?? 1) . '">'
-            . '<span class="alfa-condition-group-hint">'
+            . '<span class="condition-group-hint">'
             . $this->esc(Text::_('COM_ALFA_CARTRULE_GROUP_MIN_QTY_DESC')) . '</span>'
             . '<button type="button" class="btn btn-danger btn-sm ms-auto" data-remove-group'
             . ' title="' . $this->esc(Text::_('COM_ALFA_CARTRULE_GROUP_REMOVE')) . '">'
             . '<span class="icon-minus" aria-hidden="true"></span></button>'
             . '</div>'
-            . '<div class="alfa-conditions-rows" data-conditions>' . $conditions . '</div>'
+            . '<div class="conditions-rows" data-conditions>' . $conditions . '</div>'
             . $addCondition
             . '</fieldset>';
     }
@@ -284,8 +294,8 @@ class CartruleGroupsField extends FormField
             . $this->esc(Text::_('COM_ALFA_CARTRULE_CONDITION_OPERATOR_IS_NOT')) . '</option>'
             . '</select>';
 
-        return '<div class="alfa-condition-row" data-condition>'
-            . '<span class="alfa-condition-lead">' . $this->esc(Text::_('COM_ALFA_CARTRULE_CONDITION_TYPE_LBL')) . '</span>'
+        return '<div class="condition-row" data-condition>'
+            . '<span class="condition-lead">' . $this->esc(Text::_('COM_ALFA_CARTRULE_CONDITION_TYPE_LBL')) . '</span>'
             . $typeSelect
             . $operator
             . ($locked
@@ -341,10 +351,10 @@ class CartruleGroupsField extends FormField
         $url = 'index.php?option=com_alfa&task=cartrule.conditionValues&format=json'
             . '&type=' . $type . '&' . Session::getFormToken() . '=1';
 
-        return '<joomla-field-fancy-select class="alfa-condition-values"'
+        return '<joomla-field-fancy-select class="condition-values"'
             . ' placeholder="' . $this->esc(Text::_('JGLOBAL_TYPE_OR_SELECT_SOME_OPTIONS')) . '"'
             . ' remote-search term-key="term" min-term-length="1"'
-            . ' url="' . $this->esc($url) . '" data-alfa-condition-values>'
+            . ' url="' . $this->esc($url) . '" data-condition-values data-alfa-search>'
             . $select
             . '</joomla-field-fancy-select>';
     }
@@ -374,7 +384,7 @@ class CartruleGroupsField extends FormField
 
         $shown = $ids === [] ? '-' : implode(', ', array_map(static fn (int $id): string => '#' . $id, $ids));
 
-        return '<div class="alfa-condition-values alfa-condition-values-locked">'
+        return '<div class="condition-values condition-values-locked">'
             . '<select multiple hidden name="' . $this->esc($name) . '">' . $options . '</select>'
             . '<span class="form-control-plaintext">' . $this->esc($shown) . '</span>'
             . '<span class="form-text">'
@@ -423,14 +433,14 @@ class CartruleGroupsField extends FormField
             );
 
             $labels = [];
-            $tree = $type === 'categories' ? CategoryPickerPolicy::tree(db: $db) : [];
+            $tree = $type === 'categories' ? RecordPickerPolicy::categoryTree(db: $db) : [];
 
             foreach ($db->setQuery($query)->loadObjectList() ?: [] as $row) {
                 $label = (string) ($row->name ?: ('#' . $row->id));
 
                 // A chosen category is kept whatever its state or its parents', and the reason is said.
                 $labels[(int) $row->id] = $type === 'categories'
-                    ? CategoryPickerPolicy::label(text: $label, reason: CategoryPickerPolicy::reason(id: (int) $row->id, tree: $tree))
+                    ? RecordPickerPolicy::label(text: $label, reason: RecordPickerPolicy::categoryReason(id: (int) $row->id, tree: $tree))
                     : $label;
             }
 
@@ -453,12 +463,10 @@ class CartruleGroupsField extends FormField
     private function firstPage(string $type): array
     {
         try {
-            $model = Factory::getApplication()
-                ->bootComponent('com_alfa')
-                ->getMVCFactory()
-                ->createModel($type, 'Administrator', ['ignore_request' => true]);
+            // The list of the group's records; a type with no list model has nothing to offer.
+            $model = Models::factory()->createModel($type, 'Administrator', ['ignore_request' => true]);
 
-            if (!$model) {
+            if (!$model instanceof ListModel) {
                 return [];
             }
 
@@ -479,7 +487,7 @@ class CartruleGroupsField extends FormField
 
             // A new choice of category follows the picker rule: none archived or trashed, none inside an archived or
             // trashed category.
-            return $type === 'categories' ? CategoryPickerPolicy::offeredOptions(candidates: $rows) : $rows;
+            return $type === 'categories' ? RecordPickerPolicy::offeredCategories(candidates: $rows) : $rows;
         } catch (Throwable $e) {
             return [];
         }

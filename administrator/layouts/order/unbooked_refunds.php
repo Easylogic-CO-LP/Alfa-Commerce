@@ -20,18 +20,18 @@
  * exact amount in the order's currency shows the provider's figure as stated and
  * what to do. A gateway answer that cannot be read, or a malformed report, is
  * named with what is wrong. A refund reservation its provider settled while the books
- * refused the booking is listed as the core's own settled report (since 2.1.0), with
+ * refused the booking is listed as the core's own settled report, with
  * the same actions. When the provider sent more than one word about a refund core keeps
  * for staff (another figure, a hold after a settle or a settle after a hold, a failure
  * the provider reported), its line names every word, latest first, with its kind: the
- * report states the latest settled one, which Record this refund books (since 2.1.0).
+ * report states the latest settled one, which Record this refund books.
  *
  * The second notice, apart, lists what is reserved in the order's refundable
  * pool: the refunds the provider has accepted but not completed whose exact
  * amount is known (each with its payment, reference, the amount reserved and
  * when it was reported), and the order's refunds in the books that are not
  * settled, pending or authorized, every refund reservation among them (each
- * with its payment, row, amount, status and since when; since 2.1.0). Nothing
+ * with its payment, row, amount, status and since when). Nothing
  * is printed when nothing is reported or reserved.
  *
  * Layout path: administrator/components/com_alfa/layouts/order/unbooked_refunds.php
@@ -46,6 +46,7 @@
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Joomla\CMS\Language\Text;
 
@@ -74,7 +75,7 @@ $words = static function (array $refund): string {
         return '';
     }
 
-    return ' ' . Text::sprintf('COM_ALFA_UNBOOKED_REFUNDS_WORDS', implode('; ', array_map(
+    return ' ' . Text::sprintf('COM_ALFA_UNBOOKED_REFUNDS_WORDS', StaffWords::items(array_map(
         static fn (array $word): string => Text::sprintf(
             match ((string) ($word['kind'] ?? '')) {
                 PaymentLedger::REPORT_STATUS_PENDING => 'COM_ALFA_REFUND_WORD_HELD',
@@ -107,7 +108,7 @@ foreach ($refunds as $paymentId => $list) {
 }
 
 // A payment whose plugin of record cannot be asked has nothing reported to show: when that is the block's only cause it
-// gets a heading and a line of its own, which say so (UX-34); with other causes its line joins theirs.
+// gets a heading and a line of its own, which say so; with other causes its line joins theirs.
 $unavailable = (array) ($unbooked['unavailable'] ?? []);
 $pluginOnly = $refunds === [] && $unread !== [] && array_diff_key($unread, $unavailable) === [];
 
@@ -136,14 +137,14 @@ foreach ($rows as $paymentId => $list) {
 ?>
 <?php if ($pluginOnly) : ?>
     <?php foreach ($unavailable as $paymentId => $plugin) : ?>
-<div class="alert alert-warning" role="alert" data-alfa-unbooked-refunds data-alfa-refunds-plugin>
+<div class="alert alert-warning" role="alert" data-unbooked-refunds data-refunds-plugin>
     <h4 class="alert-heading h6 mb-2"><?php echo $escape(Text::sprintf('COM_ALFA_UNBOOKED_REFUNDS_PLUGIN_TITLE', (string) $plugin)); ?></h4>
     <p class="mb-0"><?php echo $escape(Text::sprintf('COM_ALFA_UNBOOKED_REFUNDS_PLUGIN_INTRO', (string) $plugin, (int) $paymentId)); ?></p>
 </div>
     <?php endforeach; ?>
 <?php endif; ?>
 <?php if ($lines !== []) : ?>
-<div class="alert alert-warning" role="alert" data-alfa-unbooked-refunds>
+<div class="alert alert-warning" role="alert" data-unbooked-refunds>
     <h4 class="alert-heading h6 mb-2"><?php echo $escape(Text::_('COM_ALFA_UNBOOKED_REFUNDS_TITLE')); ?></h4>
     <p class="mb-2"><?php echo $escape(Text::_('COM_ALFA_UNBOOKED_REFUNDS_INTRO')); ?></p>
     <ul class="mb-0">
@@ -154,7 +155,7 @@ foreach ($rows as $paymentId => $list) {
 </div>
 <?php endif; ?>
 <?php if ($reservations !== []) : ?>
-<div class="alert alert-info" role="status" data-alfa-refund-reservations>
+<div class="alert alert-info" role="status" data-refund-reservations>
     <h4 class="alert-heading h6 mb-2"><?php echo $escape(Text::_('COM_ALFA_REFUND_RESERVATIONS_TITLE')); ?></h4>
     <p class="mb-2"><?php echo $escape(Text::_('COM_ALFA_REFUND_RESERVATIONS_INTRO')); ?></p>
     <ul class="mb-0">

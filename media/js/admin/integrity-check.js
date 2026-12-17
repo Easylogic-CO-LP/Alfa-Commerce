@@ -10,7 +10,10 @@
  * Event-driven, no polling: it triggers as soon as the notification centre is ready:
  * either it already is (immediate) or on its 'alfa-notifications-ready' event.
  *
- * @package  Alfa Commerce
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
  * @since  1.0.0
  */
 (function () {

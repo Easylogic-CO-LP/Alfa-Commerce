@@ -7,6 +7,24 @@
  * @license    GNU General Public License version 3 or later; see LICENSE
  */
 
+namespace Alfa\Component\Alfa\Administrator\Helper;
+
+defined('_JEXEC') or die;
+
+use Alfa\Component\Alfa\Administrator\Model\ItemsModel;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderLineMoney;
+use Alfa\Component\Alfa\Site\Helper\PriceUnits;
+use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
+use Alfa\Component\Alfa\Site\Service\Pricing\Money;
+use Exception;
+use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\Log\Log;
+use Joomla\CMS\User\User;
+use RuntimeException;
+
 /**
  * OrderHelper V3 - With Money Objects
  *
@@ -28,24 +46,6 @@
  * back, decorates them with their item-field snapshot, and builds the customer's
  * price context for the admin order screen.
  */
-
-namespace Alfa\Component\Alfa\Administrator\Helper;
-
-defined('_JEXEC') or die;
-
-use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
-use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
-use Alfa\Component\Alfa\Administrator\Service\Order\OrderLineMoney;
-use Alfa\Component\Alfa\Site\Helper\PriceUnits;
-use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
-use Alfa\Component\Alfa\Site\Service\Pricing\Money;
-use Exception;
-use Joomla\CMS\Factory;
-use Joomla\CMS\Language\Text;
-use Joomla\CMS\Log\Log;
-use Joomla\CMS\User\User;
-use RuntimeException;
-
 class OrderHelper
 {
     /**
@@ -81,7 +81,7 @@ class OrderHelper
         try {
             $items = $db->loadObjectList();
         } catch (Exception $e) {
-            Log::add('Error loading order items: ' . $e->getMessage(), Log::ERROR, 'com_alfa.orders');
+            Log::add('Error loading order items: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
             return [];
         }
 
@@ -92,21 +92,26 @@ class OrderHelper
         // Convert prices to Money objects
         foreach ($items as $item) {
             // Frozen {lang: text} name -> the admin language (legacy plain passes through).
-            $item->name = MultilingualHelper::resolveLangMap($item->name);
+            // The map stays beside it, for a reader of another language (linesIn()).
+            $item->name_map = $item->name;
+            $item->name = MultilingualHelper::resolveLangMap($item->name_map);
 
             // The units stay the stored decimals and are shown by the one unit
-            // rule, from the line's own quantity and total in the same tax
-            // space, at the order's frozen scale. The agreed custom rate is a
+            // rule at the order's frozen scale: the stored price the line was
+            // priced at where it carries one, else from the line's own quantity
+            // and total in the same tax space. The agreed custom rate is a
             // gross rate, so it is passed beside the gross unit only. Totals
             // are Money.
-            $item->unit_price_tax_incl_formatted = $currency->formatUnit(
+            $item->unit_price_tax_incl_formatted = $currency->formatLineUnit(
                 unit: $item->unit_price_tax_incl,
+                stored: $item->stated_unit_tax_incl ?? null,
                 lineTotal: $item->total_price_tax_incl ?? 0,
                 quantity: $item->quantity,
                 rate: $item->custom_unit_price_tax_incl ?? null,
             );
-            $item->unit_price_tax_excl_formatted = $currency->formatUnit(
+            $item->unit_price_tax_excl_formatted = $currency->formatLineUnit(
                 unit: $item->unit_price_tax_excl,
+                stored: $item->stated_unit_tax_excl ?? null,
                 lineTotal: $item->total_price_tax_excl ?? 0,
                 quantity: $item->quantity,
             );
@@ -129,9 +134,6 @@ class OrderHelper
             $item->refunded_amount_tax_excl = Money::of($item->refunded_amount_tax_excl ?? 0, $currency);
             $item->refunded_amount_tax_incl = Money::of($item->refunded_amount_tax_incl ?? 0, $currency);
 
-            // Backward compatibility aliases (used by subform binding)
-            $item->total = $item->total_price_tax_incl; // Money object
-
             // No per-unit `price` alias: the line total divided at the currency's
             // scale printed a unit finer than it as 0.00, and nothing reads it. A
             // unit is the one rule's figure (unit_price_tax_*_formatted above).
@@ -146,10 +148,41 @@ class OrderHelper
     }
 
     /**
+     * The lines of {@see self::getOrderItems()} read in another language: their names and their choices as the order
+     * froze them in it, falling back to the default language. An e-mail and a document speak the order's language
+     * whoever asks for them.
+     *
+     * @param object[] $items The lines.
+     * @param string $language The language tag (el-GR).
+     *
+     * @return object[] Copies; the lines given are left as they were read.
+     *
+     * @since  3.0.0
+     */
+    public static function linesIn(array $items, string $language): array
+    {
+        return array_map(static function (object $item) use ($language): object {
+            $line = clone $item;
+            $line->name = MultilingualHelper::resolveLangMap($item->name_map ?? $item->name ?? '', $language);
+            $line->fields = array_map(static function (object $field) use ($language): object {
+                $read = clone $field;
+                $read->label = MultilingualHelper::resolveLangMap($field->label_map, $language);
+                $read->value = MultilingualHelper::resolveLangMap($field->value_map, $language);
+
+                return $read;
+            }, (array) ($item->fields ?? []));
+
+            return $line;
+        }, $items);
+    }
+
+    /**
      * Attach the frozen item-field snapshot to each order line as $item->fields,
      * each row resolved to the current (admin) language from its {lang:text} map,
-     * falling back to the default language. Display-only; the soft foreign keys
-     * and raw maps stay in #__alfa_order_item_fields for any-language rendering.
+     * falling back to the default language, the maps beside it for a reader of
+     * another language ({@see self::linesIn()}). of_variant says a value is one
+     * the line's combination is made of, while the catalogue still has it. What a
+     * page prints of them is {@see LineChoices}'s to say.
      *
      * @param array $items Order line objects (each carries ->id = order_items.id).
      *
@@ -172,20 +205,23 @@ class OrderHelper
         try {
             $db->setQuery(
                 $db->getQuery(true)
-                    ->select([
-                        $db->quoteName('id_order_item'),
-                        $db->quoteName('field_label'),
-                        $db->quoteName('value_text'),
-                        $db->quoteName('payload'),
-                        $db->quoteName('breakdown'),
-                        $db->quoteName('price_impact_tax_incl'),
-                    ])
-                    ->from($db->quoteName('#__alfa_order_item_fields'))
-                    ->whereIn($db->quoteName('id_order_item'), $ids)
-                    ->order($db->quoteName('id') . ' ASC'),
+                    ->select($db->quoteName(['f.id_order_item', 'f.id_item_field', 'f.id_item_field_value', 'f.field_label', 'f.value_text', 'f.payload', 'f.breakdown', 'f.price_impact_tax_incl']))
+                    ->select($db->quoteName('v.value_id', 'variant_value'))
+                    ->from($db->quoteName('#__alfa_order_item_fields', 'f'))
+                    ->join('LEFT', $db->quoteName('#__alfa_order_items', 'i'), $db->quoteName('i.id') . ' = ' . $db->quoteName('f.id_order_item'))
+                    ->join(
+                        'LEFT',
+                        $db->quoteName('#__alfa_item_combination_values', 'v'),
+                        $db->quoteName('v.combination_id') . ' = ' . $db->quoteName('i.id_combination')
+                        . ' AND ' . $db->quoteName('v.value_id') . ' = ' . $db->quoteName('f.id_item_field_value'),
+                    )
+                    ->whereIn($db->quoteName('f.id_order_item'), $ids)
+                    ->order($db->quoteName('f.id') . ' ASC'),
             );
             $rows = $db->loadObjectList() ?: [];
         } catch (Exception $e) {
+            Log::add('Error loading the choices of order lines ' . implode(', ', $ids) . ': ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
+
             return;
         }
 
@@ -225,8 +261,13 @@ class OrderHelper
                 }
 
                 $fields[] = (object) [
+                    'id_item_field' => $row->id_item_field !== null ? (int) $row->id_item_field : null,
+                    'id_item_field_value' => $row->id_item_field_value !== null ? (int) $row->id_item_field_value : null,
                     'label' => MultilingualHelper::resolveLangMap($row->field_label),
+                    'label_map' => $row->field_label,
                     'value' => MultilingualHelper::resolveLangMap($row->value_text),
+                    'value_map' => $row->value_text,
+                    'of_variant' => $row->variant_value !== null && $row->payload === null,
                     'has_payload' => $row->payload !== null,
                     'impact' => $signed($row->price_impact_tax_incl ?? 0, $currency),
                     // The stored impact as its decimal text: a consumer derives the
@@ -329,10 +370,6 @@ class OrderHelper
         // join + the name/sku/gtin/mpn search), then attach customer pricing below.
         $model = self::bootItemsModel();
 
-        if (!$model) {
-            return [];
-        }
-
         $model->setState('filter.state', 1);            // published only
         $model->setState('filter.search', $searchTerm); // name / sku / gtin / mpn
         $model->setState('list.limit', $limit);
@@ -343,7 +380,7 @@ class OrderHelper
         try {
             $items = $model->getItems() ?: [];
         } catch (Exception $e) {
-            Log::add('Product search error: ' . $e->getMessage(), Log::ERROR, 'com_alfa.orders');
+            Log::add('Product search error: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
             return [];
         }
 
@@ -365,7 +402,7 @@ class OrderHelper
                 self::attachPriceResult($item, $priceResult);
             }
         } catch (Exception $e) {
-            Log::add('PriceCalculator failed, falling back to raw prices: ' . $e->getMessage(), Log::WARNING, 'com_alfa.orders');
+            Log::add('PriceCalculator failed, falling back to raw prices: ' . ErrorText::of($e), Log::WARNING, 'com_alfa.orders');
             $rawPrices = self::getBaseProductPrices(array_column($items, 'id'));
             foreach ($items as $item) {
                 self::attachPriceResult($item, null, $rawPrices[$item->id] ?? 0);
@@ -376,26 +413,16 @@ class OrderHelper
     }
 
     /**
-     * Boot the admin Items list model with populateState() already run, so the
-     * caller's setState() values aren't overwritten inside getItems(). Rows come
-     * back with the per-language name resolved by the model: single source of
-     * the item query (search, joins, translation) for the order screens.
-     *
-     * @return \Joomla\CMS\MVC\Model\ListModel|null
+     * Boot the admin Items list model for the order screens' product search, reading no request and no remembered
+     * list state: the Products list's filters (category, manufacturer, stock, label and the rest) never narrow the
+     * search of an order or a cart. The caller sets every state it needs. Rows come back with the per-language name
+     * resolved by the model: single source of the item query (search, joins, translation) for the order screens.
      *
      * @since  1.0.0
      */
-    private static function bootItemsModel()
+    private static function bootItemsModel(): ItemsModel
     {
-        $factory = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory();
-        $model = $factory->createModel('Items', 'Administrator');
-
-        if ($model) {
-            // Force populateState() now; later setState() calls then take effect.
-            $model->getState('list.ordering');
-        }
-
-        return $model ?: null;
+        return Models::create(ItemsModel::class, ['ignore_request' => true]);
     }
 
     /**
@@ -422,10 +449,6 @@ class OrderHelper
         // state (order items may reference unpublished products).
         $model = self::bootItemsModel();
 
-        if (!$model) {
-            return null;
-        }
-
         $model->setState('filter.state', '*');
         $model->setState('filter.search', 'id:' . $productId);
         $model->setState('list.limit', 1);
@@ -448,7 +471,7 @@ class OrderHelper
             $priceResult = $calculator->calculate($productId, $quantity, $context);
             self::attachPriceResult($item, is_object($priceResult) ? $priceResult : null);
         } catch (Exception $e) {
-            Log::add('PriceCalculator failed for product ' . $productId . ': ' . $e->getMessage(), Log::WARNING, 'com_alfa.orders');
+            Log::add('PriceCalculator failed for product ' . $productId . ': ' . ErrorText::of($e), Log::WARNING, 'com_alfa.orders');
             $rawPrices = self::getBaseProductPrices([$productId]);
             self::attachPriceResult($item, null, $rawPrices[$productId] ?? 0);
         }
@@ -469,7 +492,8 @@ class OrderHelper
      */
     protected static function attachPriceResult(object $item, $priceResult, float $fallbackPrice = 0): void
     {
-        if ($priceResult && is_object($priceResult)) {
+        // A product with no price applying has no figure to map: it takes the no-authority branch below.
+        if ($priceResult instanceof \Alfa\Component\Alfa\Site\Service\Pricing\PriceResult && $priceResult->isPriced()) {
             $item->price_result = $priceResult;
 
             // Correct price mapping:
@@ -569,7 +593,7 @@ class OrderHelper
             ->where('p.state = 1')
             ->where('(p.user_id = 0 OR p.user_id IS NULL)')
             ->where('(p.country_id = 0 OR p.country_id IS NULL)')
-            ->order('p.ordering ASC');
+            ->order('p.ordering ASC, p.id ASC');
 
         // Currency filter: match specific or default (0 = default currency)
         if ($currencyId !== null && $currencyId > 0) {

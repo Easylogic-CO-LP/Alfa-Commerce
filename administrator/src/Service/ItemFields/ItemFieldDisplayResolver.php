@@ -27,8 +27,8 @@ use Throwable;
  *
  * The rule: the translated name from the per-language table
  * (#__alfa_item_fields_<lang>.name / #__alfa_item_field_values_<lang>.name),
- * across every content language, falling back, in this one place, to the
- * field's own machine name and finally to "#<id>" when nothing else exists.
+ * across every content language, falling back, in this one place, to "#<id>"
+ * when nothing else exists.
  *
  * Two lifetimes consume it, and the difference is the caller's, not the
  * service's. A live reading resolves the map to the current language now
@@ -43,8 +43,8 @@ final class ItemFieldDisplayResolver
 {
     /**
      * The label map for each field id: {langCode: name} across content
-     * languages, the current language populated (machine name, then "#<id>")
-     * when neither it nor the default language has a translation.
+     * languages, the current language populated ("#<id>") when neither it nor
+     * the default language has a translation.
      *
      * @param int[] $fieldIds Field definition ids.
      *
@@ -56,18 +56,15 @@ final class ItemFieldDisplayResolver
     {
         return self::labelMaps(
             ids:        $fieldIds,
-            baseTable:  '#__alfa_item_fields',
             langTable:  '#__alfa_item_fields_',
             foreignKey: 'id_item_field',
-            nameColumn: 'field_name',
         );
     }
 
     /**
      * The value-name map for each value id: {langCode: name} across content
-     * languages, the current language populated ("#<id>"; a value carries no
-     * machine name of its own) when neither it nor the default language has a
-     * translation.
+     * languages, the current language populated ("#<id>") when neither it nor
+     * the default language has a translation.
      *
      * @param int[] $valueIds Field-value ids.
      *
@@ -79,10 +76,8 @@ final class ItemFieldDisplayResolver
     {
         return self::labelMaps(
             ids:        $valueIds,
-            baseTable:  '#__alfa_item_field_values',
             langTable:  '#__alfa_item_field_values_',
             foreignKey: 'id_item_field_value',
-            nameColumn: null,
         );
     }
 
@@ -119,22 +114,20 @@ final class ItemFieldDisplayResolver
     /**
      * Build the {langCode: name} map for a set of ids over one field/value
      * domain. The map is never empty: when neither the current nor the default
-     * language has a translation, the current language gets the machine name
-     * (fields) and finally "#<id>". A default-language translation is left for
-     * the reader to fall back to ({@see MultilingualHelper::resolveLangMap()}),
-     * never written into the current language.
+     * language has a translation, the current language gets "#<id>". A
+     * default-language translation is left for the reader to fall back to
+     * ({@see MultilingualHelper::resolveLangMap()}), never written into the
+     * current language.
      *
      * @param int[] $ids Field or value ids.
-     * @param string $baseTable The definition table (for the fallback name).
      * @param string $langTable The per-language table prefix (trailing underscore).
-     * @param string $foreignKey The id column both tables key on.
-     * @param string|null $nameColumn The base-table column holding the machine name, or null.
+     * @param string $foreignKey The id column the language tables key on.
      *
      * @return array<int, array<string, string>>
      *
      * @since  2.0.0
      */
-    private static function labelMaps(array $ids, string $baseTable, string $langTable, string $foreignKey, ?string $nameColumn): array
+    private static function labelMaps(array $ids, string $langTable, string $foreignKey): array
     {
         $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
 
@@ -170,29 +163,12 @@ final class ItemFieldDisplayResolver
             }
         }
 
-        // The last fallback: machine name, then "#<id>", pinned to the current
-        // language so a live read and a frozen snapshot both have something, but
-        // only where the default language has no name either: that one is read
-        // before any machine name.
-        $fallbacks = [];
-
-        if ($nameColumn !== null) {
-            $rows = $db->setQuery(
-                $db->getQuery(true)
-                    ->select([$db->quoteName('id'), $db->quoteName($nameColumn)])
-                    ->from($db->quoteName($baseTable))
-                    ->whereIn($db->quoteName('id'), $ids),
-            )->loadObjectList('id') ?: [];
-
-            foreach ($rows as $id => $row) {
-                $fallbacks[(int) $id] = (string) ($row->{$nameColumn} ?? '');
-            }
-        }
-
+        // The last fallback, "#<id>", pinned to the current language so a live
+        // read and a frozen snapshot both have something, but only where the
+        // default language has no name either.
         foreach ($ids as $id) {
             if (($maps[$id][$current] ?? '') === '' && ($maps[$id][$default] ?? '') === '') {
-                $machine = $fallbacks[$id] ?? '';
-                $maps[$id][$current] = $machine !== '' ? $machine : '#' . $id;
+                $maps[$id][$current] = '#' . $id;
             }
         }
 

@@ -9,15 +9,18 @@
     // No direct access
     defined('_JEXEC') or die;
 
+    use Alfa\Component\Alfa\Administrator\Button\FeaturedButton;
     use Alfa\Component\Alfa\Administrator\Service\Cart\CartQuantityPolicy;
     use Alfa\Component\Alfa\Administrator\Service\Inventory\CombinationState;
     use Alfa\Component\Alfa\Administrator\Service\Inventory\InventoryAvailabilityService;
     use Joomla\CMS\HTML\HTMLHelper;
+    use Alfa\Component\Alfa\Administrator\Button\RowLock;
     use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
     use Joomla\CMS\Factory;
     use Joomla\CMS\Router\Route;
     use Alfa\Component\Alfa\Administrator\Helper\Actions;
     use Alfa\Component\Alfa\Administrator\Helper\Columns;
+    use Alfa\Component\Alfa\Administrator\Helper\ItemListCells;
     use Joomla\CMS\Layout\LayoutHelper;
     use Joomla\CMS\Language\Text;
     use Joomla\CMS\Session\Session;
@@ -29,7 +32,12 @@
         ->usePreset('com_alfa.toast')
         ->useStyle('com_alfa.multilingual-fields')
         ->useStyle('com_alfa.admin.inline-edit')
-        ->useScript('com_alfa.admin.inline-edit');
+        ->useScript('com_alfa.admin.inline-edit')
+        // The Price column opens each product's price window in the shared action frame (Alfa.openActionFrame over
+        // Bootstrap's modal) and takes the product's new figure back from it.
+        ->useScript('bootstrap.modal')
+        ->useScript('com_alfa.actions')
+        ->useScript('com_alfa.admin.item-window');
 
     // Only JS-side strings need registering: the injected pencil's label and a
     // generic fallback for load/network errors. Save success/failure text comes
@@ -71,13 +79,20 @@
                 		<?php echo \Joomla\CMS\Language\Text::_("JGLOBAL_NO_MATCHING_RESULTS"); ?>
                 	</div>
                 <?php else : ?>
+                <?php if ($this->pricesBounded) : ?>
+                    <?php // A page of more products than it prices: the ones past the bound open their prices instead. ?>
+                    <div class="alert alert-info">
+                        <span class="icon-info-circle" aria-hidden="true"></span>
+                        <?php echo Text::sprintf('COM_ALFA_ITEMS_PRICE_PAGE_BOUND', \count($this->items), \Alfa\Component\Alfa\Administrator\Service\Catalog\ItemListPrices::PAGE_PRODUCTS); ?>
+                    </div>
+                <?php endif; ?>
                 <div class="table-responsive">
-                <table class="table table-striped" id="itemList">
+                <table class="table table-striped" id="itemList" data-name="com_alfa.items">
                     <thead>
                     <tr>
-                        <th class="w-1 text-center">
+                        <td class="w-1 text-center">
                             <?php echo HTMLHelper::_('grid.checkall'); ?>
-                        </th>
+                        </td>
 
                         <?php if (isset($this->items[0]->ordering)): ?>
                             <th scope="col" class="w-1 text-center d-none d-md-table-cell">
@@ -87,6 +102,9 @@
                             </th>
                         <?php endif; ?>
 
+                        <th scope="col" class="w-1 text-center d-none d-md-table-cell">
+                            <?php echo HTMLHelper::_('searchtools.sort', 'COM_ALFA_ITEMS_FEATURED', 'a.featured', $listDirn, $listOrder); ?>
+                        </th>
 
                         <th  scope="col" class="w-1 text-center">
                             <?php echo HTMLHelper::_('searchtools.sort', 'JSTATUS', 'a.state', $listDirn, $listOrder); ?>
@@ -103,6 +121,10 @@
                         </th>
                         <th class='left'>
                             <?php echo HTMLHelper::_('searchtools.sort',  'COM_ALFA_ITEMS_SKU', 'a.sku', $listDirn, $listOrder); ?>
+                        </th>
+                        <?php // Worked out after the page's query, so not a sort. ?>
+                        <th scope="col" class="left" title="<?php echo $this->escape(Text::sprintf('COM_ALFA_ITEMS_PRICE_HINT', $this->priceCurrency)); ?>">
+                            <?php echo Text::_('COM_ALFA_ITEMS_PRICE'); ?>
                         </th>
                         <th class='left'>
                             <?php echo HTMLHelper::_('searchtools.sort',  'COM_ALFA_ITEMS_STOCK', 'a.stock', $listDirn, $listOrder); ?>
@@ -123,7 +145,6 @@
                     <?php foreach ($this->items as $i => $item) :
                         $ordering   = ($listOrder == 'a.ordering');
                         $canEdit    = AlfaHelper::can(section: 'items', action: 'edit', user: $user);
-                        $canCheckin = $canEdit;
                         $canChange  = AlfaHelper::can(section: 'items', action: 'edit.state', user: $user);
                         ?>
                         <tr class="row<?php echo $i % 2; ?>" data-draggable-group='1' data-transition>
@@ -150,6 +171,15 @@
                                 </td>
                             <?php endif; ?>
 
+                            <td class="text-center d-none d-md-table-cell">
+                                <?php // The star: a click features the product or takes it off (items.featured,
+                                      // items.unfeatured), for those who may change its state. ?>
+                                <?php echo (new FeaturedButton())->render((int) $item->featured, $i, [
+                                    'task_prefix' => 'items.',
+                                    'disabled'    => !$canChange,
+                                    'id'          => 'featured-' . (int) $item->id,
+                                ]); ?>
+                            </td>
 
                             <td class="text-center">
                                 <?php // An archived product leaves the archive only through the
@@ -158,9 +188,9 @@
                                 <?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'items.', $canChange && CombinationState::isCurrent(state: $item->state), 'cb'); ?>
                             </td>
 
-                            <td>
+                            <td class="has-context">
                                 <?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-                                    <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor, $item->checked_out_time, 'items.', $canCheckin); ?>
+                                    <?php echo RowLock::icon(index: $i, row: $item, list: 'items', user: $user); ?>
                                 <?php endif; ?>
                                 <?php echo LayoutHelper::render('inline.field', [
                                     'view'     => 'item',
@@ -170,17 +200,25 @@
                                     'display'  => $item->name,
                                     'editHref' => Route::_('index.php?option=com_alfa&task=item.edit&id=' . (int) $item->id, false),
                                     'canEdit'  => $canEdit,
-                                ]); ?>
+                                ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
+                                <?php // The labels the product carries, read once for the page (ItemsModel::getItems()). ?>
+                                <?php echo LayoutHelper::render('item.labels', [
+                                    'labels' => $item->label_chips ?? [],
+                                ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
+                                <?php // Who sees it, only when not everyone does, read once for the page (ItemsModel::getItems()). ?>
+                                <?php echo LayoutHelper::render('audience.tag', [
+                                    'audience' => $item->audience ?? null,
+                                ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                             </td>
                             <td class="d-none d-md-table-cell">
                                 <?php echo !empty($item->categories)
                                     ? $this->escape(implode(', ', array_column($item->categories, 'name')))
-                                    : '<span class="text-muted">&ndash;</span>'; ?>
+                                    : '<span class="text-muted">-</span>'; ?>
                             </td>
                             <td class="d-none d-md-table-cell">
                                 <?php echo !empty($item->manufacturers)
                                     ? $this->escape(implode(', ', array_column($item->manufacturers, 'name')))
-                                    : '<span class="text-muted">&ndash;</span>'; ?>
+                                    : '<span class="text-muted">-</span>'; ?>
                             </td>
                             <?php
                                 $hasVariants = (int) ($item->combination_count ?? 0) > 0;
@@ -196,13 +234,29 @@
                                         // filled this in"; the variant count says where the real
                                         // codes live, mirroring the Stock column's "per variant".
                                         $variantCount = (int) $item->combination_count;
+                                        // Up to the editor's bound the count is the list's inline editor of the
+                                        // variants' SKUs, a box per variant, as the other cells' editors.
+                                        $skusInline = $canEdit && $variantCount <= ItemListCells::SKU_VARIANTS;
                                     ?>
-                                    <span class="alfa-cell text-muted"
-                                          title="<?php echo $this->escape(Text::_('COM_ALFA_INLINE_SKU_VARIANT_OWNED')); ?>">
+                                    <span class="cell text-muted"
+                                          title="<?php echo $this->escape(Text::_($skusInline ? 'COM_ALFA_INLINE_SKU_VARIANTS_HINT' : 'COM_ALFA_INLINE_SKU_VARIANT_OWNED')); ?>">
                                         <?php if ((string) $item->sku !== '') : ?>
-                                            <span class="alfa-cell-value"><?php echo $this->escape($item->sku); ?></span>
+                                            <span class="cell-value"><?php echo $this->escape($item->sku); ?></span>
                                         <?php endif; ?>
-                                        <span class="alfa-cell-meta"><?php echo Text::plural('COM_ALFA_ITEMS_SKU_VARIANT_COUNT', $variantCount); ?></span>
+                                        <span class="cell-meta">
+                                            <?php if ($skusInline) : ?>
+                                                <?php echo LayoutHelper::render('inline.field', [
+                                                    'view'    => 'item',
+                                                    'element' => 'sku',
+                                                    'id'      => (int) $item->id,
+                                                    'type'    => 'skus',
+                                                    'display' => Text::plural('COM_ALFA_ITEMS_SKU_VARIANT_COUNT', $variantCount),
+                                                    'canEdit' => true,
+                                                ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
+                                            <?php else : ?>
+                                                <?php echo Text::plural('COM_ALFA_ITEMS_SKU_VARIANT_COUNT', $variantCount); ?>
+                                            <?php endif; ?>
+                                        </span>
                                     </span>
                                 <?php else : ?>
                                     <?php echo LayoutHelper::render('inline.field', [
@@ -212,21 +266,40 @@
                                         'type'    => 'text',
                                         'display' => (string) $item->sku,
                                         'canEdit' => $canEdit,
-                                    ]); ?>
+                                    ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
+                                <?php endif; ?>
+                            </td>
+                            <td>
+                                <?php // What a visitor pays, as the product's price card shows it; a click opens its
+                                      // price window, read only while another user holds the product. The figure is
+                                      // com_alfa's layout prices/figure, an administrator template's override first. ?>
+                                <?php if ($this->priceFigures !== null) : ?>
+                                    <?php echo LayoutHelper::render('prices.figure', [
+                                        'id'     => (int) $item->id,
+                                        'figure' => $this->priceFigures[(int) $item->id] ?? null,
+                                        'name'   => (string) $item->name,
+                                        'url'    => $canEdit ? Route::_('index.php?option=com_alfa&view=item&layout=prices&id=' . (int) $item->id, false) : '',
+                                    ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                                 <?php endif; ?>
                             </td>
                             <td>
                                 <?php // Variants BEFORE manage_stock: a variant product with the flag
-                                      // off is stocked per variant, not untracked. No visible
-                                      // qualifier: the SKU cell on this row already says
-                                      // "N variants", and the location breakdown is what the editor
-                                      // opens with. The tooltip and the absent pencil carry it.
-                                      // A tracked product whose stock is not edited inline (an
-                                      // archived one) shows its figure without the pencil. ?>
-                                <?php if ($hasVariants) : ?>
-                                    <span class="text-muted" title="<?php echo $this->escape(Text::_('COM_ALFA_ITEMS_STOCK_PER_VARIANT_HINT')); ?>">
-                                        <?php echo $this->escape($stockShown); ?>
-                                    </span>
+                                      // off is stocked per variant, not untracked. Its total says how
+                                      // many variants hold it, and a click opens its stock window, where
+                                      // the variants' stock is changed (read only while another user
+                                      // holds the product). On a shop with several locations a product
+                                      // without variants opens the same window, its stock at each
+                                      // location; on a shop with one it keeps the inline editor. A
+                                      // tracked one whose stock is not edited here (an archived one)
+                                      // shows its figure without the pencil. ?>
+                                <?php if ($hasVariants || ($this->stockPerLocation && !empty($item->stock_inline_editable))) : ?>
+                                    <?php echo LayoutHelper::render('inventory.stock', [
+                                        'id'       => (int) $item->id,
+                                        'name'     => (string) $item->name,
+                                        'stock'    => $stockShown,
+                                        'variants' => (int) $item->combination_count,
+                                        'url'      => $canEdit ? Route::_('index.php?option=com_alfa&view=item&layout=stock&id=' . (int) $item->id, false) : '',
+                                    ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                                 <?php elseif ((int) ($item->manage_stock ?? 0) !== 1) : ?>
                                     <span class="text-muted"><?php echo Text::_('COM_ALFA_ITEMS_STOCK_NOT_TRACKED'); ?></span>
                                 <?php else : ?>
@@ -237,7 +310,7 @@
                                         'type'    => 'locations',
                                         'display' => $stockShown,
                                         'canEdit' => $canEdit && !empty($item->stock_inline_editable),
-                                    ]); ?>
+                                    ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                                 <?php endif; ?>
                             </td>
                             <td>
@@ -274,7 +347,7 @@
                                     ) ?: null,
                                     'minQty'        => (float) ($item->min_qty ?? 0),
                                     'backorder'     => (string) ($item->backorder ?? ''),
-                                ]); ?>
+                                ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
                             </td>
 
                             <?php echo Columns::cells($columnsByAnchor, 'available', $item); ?>

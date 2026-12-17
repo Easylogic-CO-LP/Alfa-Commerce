@@ -14,9 +14,14 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Extension\AlfaComponent;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\TourHelper;
+use Alfa\Component\Alfa\Administrator\Model\TaxesModel;
+use Alfa\Component\Alfa\Administrator\Toolbar\DeleteButton;
+use Alfa\Component\Alfa\Administrator\Toolbar\ListActions;
 use Alfa\Component\Alfa\Administrator\View\AlfaHtmlView as BaseHtmlView;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Router\Route;
 use Joomla\CMS\Toolbar\ToolbarHelper;
 
 /**
@@ -51,7 +56,7 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), TaxesModel::class);
 
         $this->items = $model->getItems();
         $this->pagination = $model->getPagination();
@@ -83,7 +88,7 @@ class HtmlView extends BaseHtmlView
         $canEdit = AlfaHelper::can(section: 'taxes', action: 'edit', user: $user);
         $canChange = AlfaHelper::can(section: 'taxes', action: 'edit.state', user: $user);
         $canDelete = AlfaHelper::can(section: 'taxes', action: 'delete', user: $user);
-        $toolbar = $this->getDocument()->getToolbar();
+        $toolbar = $this->htmlDocument()->getToolbar();
 
         ToolbarHelper::title(Text::_('COM_ALFA_TITLE_TAXES'), 'generic');
 
@@ -108,25 +113,27 @@ class HtmlView extends BaseHtmlView
                 $childBar->archive('taxes.archive')->listCheck(true);
 
                 if ($this->state->get('filter.state') != AlfaComponent::CONDITION_TRASHED) {
-                    $childBar->trash('taxes.trash')->listCheck(true);
+                    ListActions::moveToTrash(menu: $childBar, task: 'taxes.trash');
                 }
             }
 
             if ($canEdit) {
-                $childBar->checkin('taxes.checkin')->listCheck(true);
+                ListActions::unlock(menu: $childBar, task: 'taxes.checkin');
             }
         }
 
         // Emptying the trash is a delete: it needs the delete permission alone, not edit.state.
         if ($this->state->get('filter.state') == AlfaComponent::CONDITION_TRASHED && $canDelete) {
-            $toolbar->delete('taxes.delete')
-            ->text('JTOOLBAR_EMPTY_TRASH')
-            ->message('JGLOBAL_CONFIRM_DELETE')
-            ->listCheck(true);
+            DeleteButton::fromTrash(toolbar: $toolbar, task: 'taxes.delete', asks: 'COM_ALFA_DELETE_ASKS_TAXES', says: 'COM_ALFA_DELETE_SAYS_TAXES');
         }
 
-        // Options opens com_config, which itself requires core.admin.
+        // Options opens com_config, which itself requires core.admin; the price check answers to core.admin only.
         if ($user->authorise('core.admin', 'com_alfa')) {
+            $toolbar->linkButton('price-audit')
+                ->text('COM_ALFA_TOOLBAR_PRICE_AUDIT')
+                ->url(Route::_('index.php?option=com_alfa&view=priceaudit'))
+                ->icon('icon-search');
+
             $toolbar->preferences('com_alfa');
         }
 

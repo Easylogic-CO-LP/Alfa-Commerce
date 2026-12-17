@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 // No direct access.
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 
@@ -47,7 +48,6 @@ class ItemfieldsModel extends AlfaListModel
                 'state', 'a.state',
                 'type', 'a.type',
                 'informational', 'a.informational',
-                'field_name', 'a.field_name',
                 // Translatable: resolved via the lang-table COALESCE alias.
                 'name',
             ];
@@ -67,33 +67,14 @@ class ItemfieldsModel extends AlfaListModel
      */
     protected function getStoreId($id = '')
     {
-        // Serialise EVERY filter into the cache identity, including filters a plugin
-        // declared through onAlfaAdminListFilters, which a hand-enumerated list would
-        // silently omit (stale cache + the contract's list phases skipping re-runs).
-        // Same discipline as the orders grid.
-        $filters = [];
-
-        // toArray(), not (array): the model State keeps LITERAL dotted keys, so an
-        // object cast returns its protected properties and matches nothing.
-        foreach ($this->getState()->toArray() as $key => $value) {
-            if (str_starts_with((string) $key, 'filter.')) {
-                $filters[$key] = \is_array($value) ? implode(',', $value) : (string) $value;
-            }
-        }
-
-        ksort($filters);
-
-        foreach ($filters as $key => $value) {
-            $id .= ':' . $key . '=' . $value;
-        }
-
-        return parent::getStoreId($id);
+        // Every filter of the state goes into the identity, nested ones as JSON.
+        return parent::getStoreId(AlfaHelper::listStoreId($id, $this->getState()->toArray()));
     }
 
     /**
      * Build an SQL query to load the list data.
      *
-     * @return \Joomla\Database\DatabaseQuery
+     * @return \Joomla\Database\QueryInterface
      *
      * @since  2.0.0
      */
@@ -109,7 +90,11 @@ class ItemfieldsModel extends AlfaListModel
             ),
         );
 
-        $query->from($db->qn('#__alfa_item_fields', 'a'));
+        $query->from($db->quoteName('#__alfa_item_fields', 'a'));
+
+        // The name of the user holding the record's edit lock, for the list's padlock.
+        $query->select($db->quoteName('uc.name', 'uEditor'))
+            ->join('LEFT', $db->quoteName('#__users', 'uc'), $db->quoteName('uc.id') . ' = ' . $db->quoteName('a.checked_out'));
 
         // MULTILINGUAL: resolve the field name in the active language from the
         // per-language tables (LEFT JOIN + COALESCE keeps untranslated rows).
@@ -143,7 +128,7 @@ class ItemfieldsModel extends AlfaListModel
             $query->where('a.informational = ' . (int) $informational);
         }
 
-        // Filter by search in name / machine key.
+        // Filter by search in the name.
         $search = $this->getState('filter.search');
 
         if (!empty($search)) {
@@ -152,8 +137,7 @@ class ItemfieldsModel extends AlfaListModel
             } else {
                 $search = $db->quote('%' . $db->escape($search, true) . '%');
                 // HAVING: `name` is the COALESCE alias from the lang join.
-                $query->having('( ' . $db->quoteName('name') . ' LIKE ' . $search
-                    . ' OR a.field_name LIKE ' . $search . ' )');
+                $query->having($db->quoteName('name') . ' LIKE ' . $search);
             }
         }
 
@@ -163,6 +147,7 @@ class ItemfieldsModel extends AlfaListModel
 
         if ($orderCol && $orderDirn) {
             $query->order($db->quoteName($orderCol) . ' ' . (strtoupper((string) $orderDirn) === 'DESC' ? 'DESC' : 'ASC'));
+            $this->orderByKeyLast($query, (string) $orderCol, (string) $orderDirn);
         }
 
         return $query;

@@ -45,7 +45,7 @@ final class DocumentMoney
      * The scale a document with no frozen fact was actually printed at.
      *
      * NOT a fallback to the live currency row, and deliberately not a guess
-     * about what that document "should" have been: every pre-v1 document was
+     * about what that document "should" have been: every legacy document was
      * rendered by a hardcoded two decimals, so two decimals IS what it printed
      * and what it must keep printing. Inferring anything else, least of all
      * from today's configuration, would change a fiscal record after the
@@ -58,48 +58,61 @@ final class DocumentMoney
      *
      * Every partial of a document layout takes its formatter from here, so a
      * document cannot print its lines at one scale and its totals at another.
+     * A printed document hands it the separators of its own language
+     * ({@see DocumentRenderer::separators()}); the back office's own screens
+     * of a document's money keep a comma for decimals and a point for
+     * thousands.
      *
      * @param object|null $document The document row; its `currency_scale` is the authority.
+     * @param string $decimalSeparator The decimal separator to print.
+     * @param string $thousandsSeparator The thousands separator to print.
      *
      * @return callable(float): string
      *
      * @since  2.0.0
      */
-    public static function formatter(?object $document): callable
+    public static function formatter(?object $document, string $decimalSeparator = ',', string $thousandsSeparator = '.'): callable
     {
         $scale = self::scaleOf($document);
 
-        return static fn (float $value): string => number_format($value, $scale, ',', '.');
+        return static fn (float $value): string => number_format($value, $scale, $decimalSeparator, $thousandsSeparator);
     }
 
     /**
      * A unit-price formatter for one document: the one unit rule
      * ({@see Currency::unitFigure()}) at the document's frozen scale, under the
-     * shop's unit display setting, in the same separators formatter() prints.
+     * shop's unit display setting, in the separators formatter() is handed.
      *
      * A unit is presentation and the line's total is the money, so a unit is
      * shown from the line's own quantity and total in the same tax space: 100.81
      * over 1000 prints 0,10081 under Auto, never a 0,10 that times 1000 is not
      * the line, and a stored division tail that its line does not need is never
      * printed. The agreed custom rate is passed beside the gross unit only.
-     * Totals keep formatter().
+     * A line that froze the stored price it was priced at (its stated_unit_tax_*
+     * columns, beside the unit) prints that price by the stored-price rule, as
+     * the storefront did ({@see Currency::formatLineUnit()}); a document issued
+     * without one prints as it always printed. Totals keep formatter().
      *
      * @param object|null $document The document row; its `currency_scale` is the scale.
+     * @param string $decimalSeparator The decimal separator to print.
+     * @param string $thousandsSeparator The thousands separator to print.
      *
-     * @return callable(float|int|string, float|int|string, float|int|string, float|int|string|null=): string
-     *                                                                                                        (unit, lineTotal, quantity, rate)
+     * @return callable(float|int|string, float|int|string, float|int|string, float|int|string|null=, float|int|string|null=): string
+     *                                                                                                                                (unit, lineTotal, quantity, rate, stored)
      *
      * @since  2.0.0
      */
-    public static function unitFormatter(?object $document): callable
+    public static function unitFormatter(?object $document, string $decimalSeparator = ',', string $thousandsSeparator = '.'): callable
     {
         $scale = self::scaleOf(document: $document);
         $auto = Currency::unitPrecisionIsAuto();
 
-        return static fn (float|int|string $unit, float|int|string $lineTotal, float|int|string $quantity, float|int|string|null $rate = null): string => Currency::groupFigure(
-            figure: Currency::unitFigure(unit: $unit, lineTotal: $lineTotal, quantity: $quantity, scale: $scale, rate: $rate, auto: $auto)['figure'],
-            decimalSeparator: ',',
-            thousandSeparator: '.',
+        return static fn (float|int|string $unit, float|int|string $lineTotal, float|int|string $quantity, float|int|string|null $rate = null, float|int|string|null $stored = null): string => Currency::groupFigure(
+            figure: ($stored === null || $stored === ''
+                ? Currency::unitFigure(unit: $unit, lineTotal: $lineTotal, quantity: $quantity, scale: $scale, rate: $rate, auto: $auto)
+                : Currency::unitFigure(unit: $stored, lineTotal: $lineTotal, quantity: $quantity, scale: $scale, rate: null, auto: $auto, stated: true))['figure'],
+            decimalSeparator: $decimalSeparator,
+            thousandSeparator: $thousandsSeparator,
         );
     }
 

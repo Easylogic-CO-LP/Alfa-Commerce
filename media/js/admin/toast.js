@@ -25,6 +25,9 @@
  * Any type can be forced to any duration by passing it explicitly.
  *
  * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
  * @version    4.2.0
  * @since  1.0.0
  */
@@ -56,11 +59,11 @@
      * Auto-creates on first call; no PHP template changes needed.
      */
     function getNotificationElement() {
-        var el = document.getElementById('alfa-notification');
+        var el = document.getElementById('notification-toasts');
 
         if (!el) {
             el = document.createElement('div');
-            el.id = 'alfa-notification';
+            el.id = 'notification-toasts';
             el.setAttribute('role', 'alert');
             el.setAttribute('aria-live', 'polite');
             document.body.appendChild(el);
@@ -145,7 +148,7 @@
      * Alfa.dismissNotify()
      */
     window.Alfa.dismissNotify = function() {
-        var el = document.getElementById('alfa-notification');
+        var el = document.getElementById('notification-toasts');
         if (el) {
             dismissNotification(el);
         }

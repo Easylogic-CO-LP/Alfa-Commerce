@@ -25,8 +25,10 @@
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\Actions;
+use Alfa\Component\Alfa\Administrator\Button\RowLock;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
+use Alfa\Component\Alfa\Administrator\Helper\EmailAddress;
 use Alfa\Component\Alfa\Administrator\Helper\OrderLabels;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Router\Route;
@@ -43,6 +45,12 @@ $wa->useStyle('com_alfa.admin')
 	->useScript('com_alfa.actions');
 
 Text::script('JCLOSE'); //used by actions modal popups
+
+// The words orders-list.js says after a status change from the list, and when the list cannot be drawn again.
+Text::script('COM_ALFA_ORDERS_STATUS_SAVED');
+Text::script('COM_ALFA_ORDERS_STATUS_NOT_SAVED');
+Text::script('COM_ALFA_ORDERS_STATUS_NO_ANSWER');
+Text::script('COM_ALFA_ORDERS_REFRESH_FAILED');
 
 // NOTE: table.columns deliberately NOT loaded; it adds "X/X Columns"
 // dropdown to ALL <table> elements including inner detail panel tables.
@@ -62,7 +70,6 @@ $listOrder     = $this->escape($this->state->get('list.ordering'));
 $listDirn      = $this->escape($this->state->get('list.direction'));
 $user          = $this->getCurrentUser();
 $canEdit       = AlfaHelper::can(section: 'orders', action: 'edit', user: $user);
-$canCheckin    = $canEdit; // releasing an edit lock is part of editing
 // The inline status select: exactly what order.updateOrder asks for a status-only change.
 $canChange     = AlfaHelper::can(section: 'orders', action: 'edit.state', user: $user);
 $orderStatuses = $this->orderStatuses;
@@ -76,8 +83,22 @@ $columnsByAnchor = Columns::prepare(
 );
 // The core columns: checkbox, attention, order (with its Quick view), customer,
 // amount, date, payment, shipment and status.
-$colspan = 9 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRowActions ?? []);
+$colspan = 8 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRowActions ?? []);
 ?>
+
+<?php // While a reconciliation filter is on, the orders it lists are those the reconciliation check kept: where the
+      // check stands (when it ran, out of date, running, failed) and its Check again, above the list's own form. ?>
+<?php if (!empty($this->reconciliationStatus) && !$this->isModal) : ?>
+    <div class="orders-reconciliation-note">
+        <p class="mb-1"><?php echo Text::_('COM_ALFA_ORDERS_RECONCILIATION_KEPT'); ?></p>
+        <?php echo LayoutHelper::render('stored.state', [
+            'status' => $this->reconciliationStatus,
+            'recheck' => Route::_('index.php?option=com_alfa&task=orders.recheckReconciliation', false),
+            'words' => ['never' => 'COM_ALFA_RECONCILIATION_STATE_NEVER', 'stale' => 'COM_ALFA_RECONCILIATION_STATE_STALE'],
+            'follow' => false,
+        ], null, ['component' => 'com_alfa', 'client' => 1]); ?>
+    </div>
+<?php endif; ?>
 
 <form action="<?php echo Route::_('index.php?option=com_alfa&view=orders'
           . ($this->isModal ? '&tmpl=component&modal=1' : '')); ?>"
@@ -126,19 +147,17 @@ $colspan = 9 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRo
                 <?php echo $this->renderSlot('before-grid'); ?><?php echo Actions::bulkBar($this->pluginBulkActions ?? []); ?>
 
 
-                <?php // data-alfa-list is the refresh hook: orders-list.js replaces this node
+                <?php // data-records-list is the refresh hook: orders-list.js replaces this node
                       // in place after an action. Keep it if you override the id. Below 480 px an
-                      // order's row folds (alfa-fold, 2.2.1 A4): its cells wrap under the order
-                      // number, each named by its data-alfa-label, the select-all box kept. ?>
-                <table class="table table-striped table-hover alfa-fold" id="orderList" data-alfa-list="orders">
+                      // order's row folds (fold): its cells wrap under the order
+                      // number, each named by its data-cell-label, the select-all box kept. ?>
+                <div class="table-responsive">
+                <table class="table table-striped table-hover fold" id="orderList" data-records-list="orders">
 
                     <!--  HEADER                                      -->
                     <thead>
                     <tr>
-                        <th style="width:1%"  class="text-center alfa-fold-keep"><?php echo HTMLHelper::_('grid.checkall'); ?></th>
-                        <th style="width:1%"  class="text-center" title="<?php echo Text::_('COM_ALFA_LIST_ATTENTION'); ?>">
-							<span class="icon-info-circle" aria-hidden="true"></span>
-                        </th>
+                        <td style="width:1%"  class="text-center fold-keep"><?php echo HTMLHelper::_('grid.checkall'); ?></td>
                         <th style="width:4%"  class="text-center"><?php echo HTMLHelper::_('searchtools.sort', 'ID', 'a.id', $listDirn, $listOrder); ?></th>
                         <?php echo Columns::heads($columnsByAnchor, 'id'); ?>
                         <th><?php echo Text::_('COM_ALFA_CUSTOMER'); ?></th>
@@ -195,35 +214,10 @@ $colspan = 9 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRo
 									<?php echo HTMLHelper::_('grid.id', $i, $item->id); ?>
                                 </td>
 
-                                <!-- Attention
-                                     DERIVED AND REASON-BEARING. One dot, but it
-                                     names every reason behind it, because
-                                     "something is up with this order" is not an
-                                     answer an operator can act on. A defect
-                                     (reconciliation, an order that names no
-                                     currency) reads red; work (overpaid, an
-                                     unsettled credit note) reads amber, and
-                                     the two never merge. -->
-                                <td class="text-center"<?php echo !empty($item->needs_attention) ? ' data-alfa-label="' . $this->escape(Text::_('COM_ALFA_LIST_ATTENTION')) . '"' : ''; ?>>
-									<?php if (!empty($item->needs_attention)) : ?>
-										<?php
-											$reasons = array_map(
-												static fn (string $r): string => Text::_('COM_ALFA_ATTENTION_' . strtoupper($r)),
-												$item->attention_reasons ?? [],
-											);
-										?>
-                                        <span class="badge <?php echo !empty($item->needs_reconciliation) || ($item->currency_notice ?? '') !== '' ? 'bg-danger' : 'bg-warning text-dark'; ?>"
-                                              data-alfa-attention="<?php echo htmlspecialchars(implode(',', $item->attention_reasons ?? []), ENT_QUOTES, 'UTF-8'); ?>"
-                                              title="<?php echo htmlspecialchars(implode(' - ', $reasons), ENT_QUOTES, 'UTF-8'); ?>">
-											<?php echo \count($reasons); ?>
-                                        </span>
-									<?php endif; ?>
-                                </td>
-
                                 <!-- Order ID + reference + Quick view -->
                                 <td class="text-center">
 									<?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-										<?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->editor, $item->checked_out_time, 'orders.', $canCheckin); ?>
+										<?php echo RowLock::icon(index: $i, row: $item, list: 'orders', user: $user); ?>
 									<?php endif; ?>
 
 									<?php if ($canEdit) : ?>
@@ -235,6 +229,31 @@ $colspan = 9 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRo
                                         </a>
 									<?php else : ?>
                                         <span class="badge bg-secondary">#<?php echo (int) $item->id; ?></span>
+									<?php endif; ?>
+									<?php if (!empty($item->needs_attention)) : ?>
+										<?php
+											// The attention mark sits by the order number: one badge that names every
+											// reason behind it in its title, red for a defect (reconciliation, an order
+											// that names no currency), amber for work (overpaid, an unsettled credit note).
+											$reasons = array_map(
+												static fn (string $r): string => Text::_('COM_ALFA_ATTENTION_' . strtoupper($r)),
+												$item->attention_reasons ?? [],
+											);
+										?>
+                                        <span class="badge <?php echo !empty($item->needs_reconciliation) || ($item->currency_notice ?? '') !== '' ? 'bg-danger' : 'bg-warning text-dark'; ?> ms-1"
+                                              data-attention="<?php echo htmlspecialchars(implode(',', $item->attention_reasons ?? []), ENT_QUOTES, 'UTF-8'); ?>"
+                                              title="<?php echo htmlspecialchars(implode(' - ', $reasons), ENT_QUOTES, 'UTF-8'); ?>">
+                                            <span class="visually-hidden"><?php echo Text::_('COM_ALFA_LIST_ATTENTION'); ?>:</span>
+											<?php echo \count($reasons); ?>
+                                        </span>
+									<?php endif; ?>
+
+									<?php if (trim((string) ($item->note ?? '')) !== '') : ?>
+										<?php // Staff's internal note on the order: the whole note is its hover text, and the Quick view
+										      // below prints it in full. ?>
+                                        <span class="icon-comment ms-1 text-muted" role="img"
+                                              title="<?php echo $this->escape(trim((string) $item->note)); ?>"
+                                              aria-label="<?php echo $this->escape(Text::_('COM_ALFA_INTERNAL_NOTE')); ?>"></span>
 									<?php endif; ?>
 
 									<?php if (!empty($item->reference)) : ?>
@@ -255,14 +274,13 @@ $colspan = 9 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRo
                                 <?php echo Columns::cells($columnsByAnchor, 'id', $item); ?>
 
                                 <!-- Customer: the order's snapshot (guests and deleted accounts included) -->
-                                <td data-alfa-label="<?php echo $this->escape(Text::_('COM_ALFA_CUSTOMER')); ?>">
+                                <td data-cell-label="<?php echo $this->escape(Text::_('COM_ALFA_CUSTOMER')); ?>">
 									<?php $customer = \Alfa\Component\Alfa\Administrator\Service\Order\OrderIdentity::forOrder($item); ?>
 									<?php if ($customer['name'] !== '') : ?>
                                         <div class="customer-name"><?php echo $this->escape($customer['name']); ?></div>
 									<?php endif; ?>
 									<?php if ($customer['email'] !== '') : ?>
-                                        <?php // A long address may break after its @, so the row still fits the window. ?>
-                                        <div class="customer-email"><?php echo str_replace('@', '@<wbr>', $this->escape($customer['email'])); ?></div>
+                                        <div class="customer-email"><?php echo EmailAddress::markup($customer['email']); ?></div>
 									<?php endif; ?>
 									<?php if ($customer['name'] === '' && $customer['email'] === '') : ?>
                                         <span class="text-muted"><?php echo Text::_('COM_ALFA_GUEST'); ?></span>
@@ -276,7 +294,7 @@ $colspan = 9 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRo
                                 <?php echo Columns::cells($columnsByAnchor, 'customer', $item); ?>
 
                                 <!-- Amount: held / total + payment status badge -->
-                                <td class="text-center" data-alfa-label="<?php echo $this->escape(Text::_('COM_ALFA_AMOUNT')); ?>">
+                                <td class="text-center" data-cell-label="<?php echo $this->escape(Text::_('COM_ALFA_AMOUNT')); ?>">
 									<?php if (($item->currency_notice ?? '') !== '') : ?>
 										<?php // The order names no currency: it has no amount and no payment state to show. ?>
                                     <span class="badge bg-danger"><?php echo $this->escape($item->currency_notice); ?></span>
@@ -291,10 +309,10 @@ $colspan = 9 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRo
 									if ((float) ($item->contributions_total ?? 0) > 0 && isset($item->contributions_total_money))
 										$ttParts[] = Text::_('COM_ALFA_CONTRIBUTIONS') . ': ' . $item->contributions_total_money->format();
 									if ((float) ($item->discount_total ?? 0) > 0 && isset($item->discount_total_money))
-										$ttParts[] = Text::_('COM_ALFA_DISCOUNTS') . ': −' . $item->discount_total_money->format();
+										$ttParts[] = Text::_('COM_ALFA_DISCOUNTS') . ": \u{2212}" . $item->discount_total_money->format();
 									$tt = implode('<br>', $ttParts);
 									?>
-                                    <div class="price-display alfa-tip"
+                                    <div class="price-display tip"
 									     <?php if ($tt) : ?>data-tip="<?php echo $this->escape($tt); ?>"<?php endif; ?>
                                          style="cursor:<?php echo $tt ? 'help' : 'default'; ?>">
                                         <?php // What the shop holds now: completed payments less refunds and
@@ -328,6 +346,9 @@ $colspan = 9 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRo
 	                                            default:        echo Text::_('COM_ALFA_UNPAID');
                                             } ?>
                                         </span>
+                                        <?php if (!empty($item->disputes_undecided)) : ?>
+                                            <span class="badge bg-danger"><?php echo Text::_('COM_ALFA_DISPUTE_BADGE'); ?></span>
+                                        <?php endif; ?>
 										<?php if (!empty($item->total_refunded_real)) : ?>
                                             <small class="d-block text-muted" style="font-weight:normal;font-size:0.76em">
                                                 <?php echo Text::_('COM_ALFA_REFUNDED'); ?>:
@@ -362,7 +383,7 @@ $colspan = 9 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRo
                                 <?php echo Columns::cells($columnsByAnchor, 'amount', $item); ?>
 
                                 <!-- Created date + age -->
-                                <td class="text-center" data-alfa-label="<?php echo $this->escape(Text::_('COM_ALFA_DATE')); ?>">
+                                <td class="text-center" data-cell-label="<?php echo $this->escape(Text::_('COM_ALFA_DATE')); ?>">
 									<?php if (!empty($item->created)) : ?>
 										<?php echo HTMLHelper::_('date', $item->created, Text::_('DATE_FORMAT_LC2')); ?>
                                         <span class="order-age d-block">
@@ -374,7 +395,7 @@ $colspan = 9 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRo
                                 <?php echo Columns::cells($columnsByAnchor, 'date', $item); ?>
 
                                 <!-- Payment method badge -->
-                                <td class="text-center" data-alfa-label="<?php echo $this->escape(Text::_('COM_ALFA_PAYMENT')); ?>">
+                                <td class="text-center" data-cell-label="<?php echo $this->escape(Text::_('COM_ALFA_PAYMENT')); ?>">
 									<?php if (!empty($item->payment_method_name)) : ?>
                                         <span class="method-badge"
                                               style="color:<?php echo $this->escape($item->payment_color ?? '#000'); ?>;
@@ -389,7 +410,7 @@ $colspan = 9 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRo
                                 <?php echo Columns::cells($columnsByAnchor, 'payment', $item); ?>
 
                                 <!-- Shipments: each shipment row + fulfillment summary -->
-                                <td class="text-center" data-alfa-label="<?php echo $this->escape(Text::_('COM_ALFA_SHIPMENT')); ?>">
+                                <td class="text-center" data-cell-label="<?php echo $this->escape(Text::_('COM_ALFA_SHIPMENT')); ?>">
 									<?php if (!empty($item->_shipments)) : ?>
 										<?php foreach ($item->_shipments as $si => $sh) :
 											$shStatus   = $sh->status ?? 'pending';
@@ -432,10 +453,10 @@ $colspan = 9 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRo
                                 <?php echo Columns::cells($columnsByAnchor, 'shipment', $item); ?>
 
                                 <!-- Order status: editable dropdown or read-only badge -->
-                                <td class="text-center" data-alfa-label="<?php echo $this->escape(Text::_('COM_ALFA_STATUS')); ?>">
+                                <td class="text-center" data-cell-label="<?php echo $this->escape(Text::_('COM_ALFA_STATUS')); ?>">
 									<?php if ($canChange) : ?>
                                         <!-- Editable: styled <select> with AJAX on change -->
-                                        <select class="alfa-status-select"
+                                        <select class="status-select"
                                                 id="order-status-<?php echo (int) $item->id; ?>"
                                                 aria-label="<?php echo $this->escape(Text::_('COM_ALFA_STATUS')); ?>"
                                                 data-order-id="<?php echo (int) $item->id; ?>"
@@ -481,7 +502,7 @@ $colspan = 9 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRo
                             <!-- Collapsible row: expands below the main row.      -->
                             <!-- Each section delegates to its own sub-template.   -->
                             <tr class="detail-row">
-                                <td colspan="<?php echo $colspan; ?>" class="p-0 alfa-fold-line">
+                                <td colspan="<?php echo $colspan; ?>" class="p-0 fold-line">
                                     <div class="collapse" id="<?php echo $detailId; ?>" data-order-id="<?php echo (int) $item->id; ?>">
                                         <div class="dp">
 
@@ -522,6 +543,7 @@ $colspan = 9 + count($this->pluginColumns ?? []) + Actions::span($this->pluginRo
 
                     </tbody>
                 </table>
+                </div>
 
                 <?php echo $this->pagination->getListFooter(); ?>
 

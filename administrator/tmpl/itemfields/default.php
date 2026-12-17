@@ -11,6 +11,7 @@ defined('_JEXEC') or die;
 
 use Joomla\CMS\HTML\HTMLHelper;
 
+use Alfa\Component\Alfa\Administrator\Button\RowLock;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Router\Route;
@@ -59,12 +60,12 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                     </div>
                 <?php else : ?>
                 <div class="table-responsive">
-                <table class="table table-striped" id="itemfieldList">
+                <table class="table table-striped" id="itemfieldList" data-name="com_alfa.itemfields">
                     <thead>
                     <tr>
-                        <th class="w-1 text-center">
+                        <td class="w-1 text-center">
                             <?php echo HTMLHelper::_('grid.checkall'); ?>
-                        </th>
+                        </td>
 
                         <?php if (isset($this->items[0]->ordering)): ?>
                             <th scope="col" class="w-1 text-center d-none d-md-table-cell">
@@ -78,10 +79,6 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
 
                         <th class='left'>
                             <?php echo HTMLHelper::_('searchtools.sort', 'COM_ALFA_ITEMFIELDS_NAME', 'a.name', $listDirn, $listOrder); ?>
-                        </th>
-
-                        <th class="d-none d-md-table-cell">
-                            <?php echo Text::_('COM_ALFA_ITEMFIELDS_FIELD_NAME'); ?>
                         </th>
 
                         <th class="d-none d-md-table-cell">
@@ -114,7 +111,6 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                     <tbody <?php if (!empty($saveOrder)) :?> class="js-draggable" data-url="<?php echo $saveOrderingUrl; ?>" data-direction="<?php echo strtolower($listDirn); ?>" <?php endif; ?>>
                     <?php foreach ($this->items as $i => $item) :
                         $canEdit    = AlfaHelper::can(section: 'itemfields', action: 'edit', user: $user);
-                        $canCheckin = $canEdit;
                         $canChange  = AlfaHelper::can(section: 'itemfields', action: 'edit.state', user: $user);
                         ?>
                         <tr class="row<?php echo $i % 2; ?>" data-draggable-group='1' data-transition>
@@ -146,9 +142,9 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                                 <?php echo HTMLHelper::_('jgrid.published', $item->state, $i, 'itemfields.', $canChange, 'cb'); ?>
                             </td>
 
-                            <td>
+                            <td class="has-context">
                                 <?php if (isset($item->checked_out) && $item->checked_out && ($canEdit || $canChange)) : ?>
-                                    <?php echo HTMLHelper::_('jgrid.checkedout', $i, $item->uEditor ?? '', $item->checked_out_time, 'itemfields.', $canCheckin); ?>
+                                    <?php echo RowLock::icon(index: $i, row: $item, list: 'itemfields', user: $user); ?>
                                 <?php endif; ?>
                                 <?php if ($canEdit) : ?>
                                     <a href="<?php echo Route::_('index.php?option=com_alfa&task=itemfield.edit&id=' . (int) $item->id); ?>">
@@ -169,15 +165,11 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                                        href="<?php echo Route::_('index.php?option=com_alfa&view=items'
                                            . '&filter[fields][' . (int) $item->id . ']=&filter[state]=*', false); ?>"
                                        title="<?php echo $this->escape(Text::_('COM_ALFA_ITEMFIELDS_SHOW_ITEMS_DESC')); ?>">
-                                        <span class="alfa-icon" aria-hidden="true"
+                                        <span class="icon" aria-hidden="true"
                                               style="--alfa-icon:url('<?php echo Uri::root(true); ?>/media/com_alfa/images/admin/menu/items.svg')"></span>
                                         <?php echo Text::_('COM_ALFA_ITEMFIELDS_SHOW_ITEMS'); ?>
                                     </a>
                                 </div>
-                            </td>
-
-                            <td class="d-none d-md-table-cell">
-                                <code class="raw-value"><?php echo $this->escape($item->field_name); ?></code>
                             </td>
 
                             <td class="d-none d-md-table-cell">
@@ -192,7 +184,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                                         <?php echo $this->escape($showonText); ?>
                                     </span>
                                 <?php else : ?>
-                                    <span class="text-muted">&mdash;</span>
+                                    <span class="text-muted">-</span>
                                 <?php endif; ?>
                             </td>
 
@@ -200,7 +192,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                                 <?php if ((int) $item->informational === 1) : ?>
                                     <span class="icon-info-circle text-info" aria-hidden="true" title="<?php echo Text::_('COM_ALFA_ITEMFIELDS_INFORMATIONAL'); ?>"></span>
                                 <?php else : ?>
-                                    <span class="text-muted">&mdash;</span>
+                                    <span class="text-muted">-</span>
                                 <?php endif; ?>
                             </td>
 
@@ -208,7 +200,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                                 <?php if ((int) $item->filterable === 1) : ?>
                                     <span class="icon-check text-success" aria-hidden="true"></span>
                                 <?php else : ?>
-                                    <span class="text-muted">&mdash;</span>
+                                    <span class="text-muted">-</span>
                                 <?php endif; ?>
                             </td>
 
@@ -216,7 +208,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                                 <?php if ((int) $item->searchable === 1) : ?>
                                     <span class="icon-check text-success" aria-hidden="true"></span>
                                 <?php else : ?>
-                                    <span class="text-muted">&mdash;</span>
+                                    <span class="text-muted">-</span>
                                 <?php endif; ?>
                             </td>
 

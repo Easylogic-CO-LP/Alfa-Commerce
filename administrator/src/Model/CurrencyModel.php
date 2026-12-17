@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartPersistenceException;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartRepository;
@@ -35,10 +36,26 @@ use Throwable;
 class CurrencyModel extends AlfaAdminModel
 {
     /**
+     * The records carry an edit lock: their form takes it and the list's Check-in releases it.
+     *
+     * @var bool
+     * @since  3.0.0
+     */
+    protected $checks_out = true;
+
+    /**
      * @var string The entity a plugin targets with $context->targets('currency').
      * @since  2.0.0
      */
     protected string $alfaEntity = 'currency';
+
+    /**
+     * The states its list's Change status sets: Publish, Unpublish, Archive and Trash.
+     *
+     * @var list<int>
+     * @since  3.0.0
+     */
+    protected array $listStates = [1, 0, 2, -2];
     /**
      * @var string The prefix to use with controller messages.
      *
@@ -67,9 +84,8 @@ class CurrencyModel extends AlfaAdminModel
      * their payment currency), order payments / shipments, product prices and
      * places, since those rows freeze or depend on the currency and would break
      * without it. Transient (cart) and rebuildable (price index) references are not
-     * guarded. In-use ids are dropped from the batch with a message; the rest delete. When every id asked for is in
-     * use, the refusal is the model's DeleteRefusedException (2.2.1): the back office prints the sentence, and the REST
-     * delete answers 409 with it instead of 204 for a currency that is still there.
+     * guarded. The default currency and the last published one are kept too. What is kept is dropped from the batch
+     * with a message and the rest delete; with nothing left the delete is refused ({@see self::alfaKeepsOut()}).
      *
      * @param array $pks The ids to delete.
      *
@@ -82,16 +98,13 @@ class CurrencyModel extends AlfaAdminModel
 
         // Permission first: the guards below read the store and name protected or in-use
         // currencies, which a user who may not delete must not be shown.
-        if (!AlfaHelper::can(section: $this->alfaEntity, action: 'delete', user: $this->getCurrentUser())) {
-            // The same refusal as AlfaAdminModel::delete(): a message the controller shows, and
-            // nothing reported as deleted.
-            $this->setError(Text::_('JLIB_APPLICATION_ERROR_DELETE_NOT_PERMITTED'));
-            $pks = [];
-
+        if (!$this->alfaMayDelete(pks: $pks)) {
             return false;
         }
 
-        if (!$this->guardProtectedCurrencies($pks)) {
+        ['keep' => $pks, 'refusals' => $refusals] = $this->protectedCurrencies($pks);
+
+        if (!$this->alfaKeepsOut(left: $pks, refusals: $refusals, delete: true)) {
             return false;
         }
 
@@ -104,17 +117,13 @@ class CurrencyModel extends AlfaAdminModel
         }
 
         if ($blocked) {
-            $refusal = Text::sprintf('COM_ALFA_CURRENCY_IN_USE_CANNOT_DELETE', implode(', ', $blocked));
+            $refusal = Text::sprintf('COM_ALFA_CURRENCY_IN_USE_CANNOT_DELETE', $this->currencyNames(ids: $blocked));
             $pks = array_values(array_diff($pks, $blocked));
 
-            if (!$pks) {
-                $this->setError(new DeleteRefusedException($refusal));
-
+            // Those that are free go, and the ones in use are named.
+            if (!$this->alfaKeepsOut(left: $pks, refusals: [$refusal], delete: true)) {
                 return false;
             }
-
-            // Some of them are free: those go, and the ones in use are named.
-            Factory::getApplication()->enqueueMessage($refusal, 'error');
         }
 
         $deleted = $pks;
@@ -135,14 +144,13 @@ class CurrencyModel extends AlfaAdminModel
      * the merchant in currencyInUse(), but leaving the pointer dangling is not
      * free either: every such row then resolves its currency through
      * HydratedCart::currency()'s fallback for the rest of its life, and the
-     * column says something untrue. The demo carried 24 carts pointing at a
-     * currency id that had never existed.
+     * column says something untrue.
      *
      * The row is corrected to what the shopper is ALREADY being shown; the
      * repository does not stamp it, because this is maintenance and not the
      * shopper's activity.
      *
-     * The default currency itself can never be in $ids: guardProtectedCurrencies()
+     * The default currency itself can never be in $ids: protectedCurrencies()
      * refuses to delete it.
      *
      * @param int[] $ids The currency ids that were deleted.
@@ -170,8 +178,8 @@ class CurrencyModel extends AlfaAdminModel
             // The driver's own text, whether it arrived wrapped by the
             // repository or raw from the currency lookup.
             $detail = $e instanceof CartPersistenceException
-                ? (string) $e->getPrevious()?->getMessage()
-                : $e->getMessage();
+                ? ErrorText::of((string) $e->getPrevious()?->getMessage())
+                : ErrorText::of($e);
 
             // The currency is already gone and the carts still render through
             // the fallback. A tidy-up that fails is untidy, never wrong.
@@ -203,13 +211,12 @@ class CurrencyModel extends AlfaAdminModel
             if (!AlfaHelper::can(section: $this->alfaEntity, action: 'edit.state', user: $this->getCurrentUser())) {
                 Log::add(Text::_('JLIB_APPLICATION_ERROR_EDITSTATE_NOT_PERMITTED'), Log::WARNING, 'jerror');
 
-                // Nothing changed: an empty list keeps the controller from reporting a count.
-                $pks = [];
-
                 return false;
             }
 
-            if (!$this->guardProtectedCurrencies($pks)) {
+            ['keep' => $pks, 'refusals' => $refusals] = $this->protectedCurrencies($pks);
+
+            if (!$this->alfaKeepsOut(left: $pks, refusals: $refusals)) {
                 return false;
             }
         }
@@ -218,29 +225,38 @@ class CurrencyModel extends AlfaAdminModel
     }
 
     /**
-     * Drop protected ids from a take-out-of-service batch, with a message per rule:
-     * the DEFAULT currency (component Options) is never removable, and the batch may
-     * not take the LAST published currency out of service. Filters $pks in place;
-     * false when nothing survives (the caller refuses the whole operation).
+     * The store's default currency and the last published one are never deleted, and never moved to the trash either.
      *
-     * @param array &$pks The candidate ids, already normalised to ints.
+     * @param int $id The currency.
      *
-     * @return bool Whether any ids remain to operate on.
-     *
-     * @since  2.0.0
+     * @since  3.0.0
      */
-    protected function guardProtectedCurrencies(array &$pks): bool
+    public function keptForGood(int $id): ?DeleteRefusedException
     {
-        if (!$pks) {
-            return false;
-        }
+        $refusals = $this->protectedCurrencies([$id])['refusals'];
 
-        $app = Factory::getApplication();
+        return $refusals === [] ? null : DeleteRefusedException::of(sentence: implode(' ', $refusals));
+    }
+
+    /**
+     * What may leave service, for the list's change, its delete and the edit form's save: the store's default currency
+     * (component Options) and the last published one may not. The ids that may go, and the sentence of each rule that
+     * keeps one standing.
+     *
+     * @param list<int> $pks The candidate ids, already normalised to ints.
+     *
+     * @return array{keep: list<int>, refusals: list<string>}
+     *
+     * @since  3.0.0
+     */
+    private function protectedCurrencies(array $pks): array
+    {
+        $refusals = [];
         $db = $this->getDatabase();
 
         // The param stores the ISO-4217 NUMBER; resolve it to the row id the batch
         // actually carries.
-        $defaultNumber = (int) ComponentHelper::getParams('com_alfa')->get('default_currency', 0);
+        $defaultNumber = (int) ComponentHelper::getParams('com_alfa')->get('default_currency', 978);
         $defaultId = 0;
 
         if ($defaultNumber > 0) {
@@ -255,12 +271,12 @@ class CurrencyModel extends AlfaAdminModel
         }
 
         if ($defaultId > 0 && \in_array($defaultId, $pks, true)) {
-            $app->enqueueMessage(Text::sprintf('COM_ALFA_CURRENCY_ERR_DEFAULT_PROTECTED', $defaultId), 'error');
+            $refusals[] = Text::sprintf('COM_ALFA_CURRENCY_ERR_DEFAULT_PROTECTED', $this->currencyNames(ids: [$defaultId]));
 
             $pks = array_values(array_diff($pks, [$defaultId]));
 
             if (!$pks) {
-                return false;
+                return ['keep' => [], 'refusals' => $refusals];
             }
         }
 
@@ -276,15 +292,43 @@ class CurrencyModel extends AlfaAdminModel
         // The batch would take every published currency out of service: keep the
         // active ones standing and let the rest of the batch proceed.
         if ($activeIds && \count($affectedActive) >= \count($activeIds)) {
-            $app->enqueueMessage(
-                Text::sprintf('COM_ALFA_CURRENCY_ERR_LAST_ACTIVE', implode(', ', $affectedActive)),
-                'error',
-            );
+            $refusals[] = Text::sprintf('COM_ALFA_CURRENCY_ERR_LAST_ACTIVE', $this->currencyNames(ids: $affectedActive));
 
             $pks = array_values(array_diff($pks, $affectedActive));
         }
 
-        return $pks !== [];
+        return ['keep' => $pks, 'refusals' => $refusals];
+    }
+
+    /**
+     * The currencies as a refusal names them, for the person who reads it: each one's name with its ISO code in
+     * brackets when it has one ("Euro (EUR)"), in the order of the ids, separated by commas. An id with no row left is
+     * said as the id, the only name it still has. Plain text: a page escapes the sentence they go into.
+     *
+     * @param list<int> $ids The currency ids.
+     *
+     * @return string The names.
+     *
+     * @since  3.0.0
+     */
+    private function currencyNames(array $ids): string
+    {
+        $db = $this->getDatabase();
+        $rows = $ids === [] ? [] : $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['id', 'name', 'code']))
+                ->from($db->quoteName('#__alfa_currencies'))
+                ->whereIn($db->quoteName('id'), $ids),
+        )->loadObjectList('id');
+        $names = [];
+
+        foreach ($ids as $id) {
+            $row = $rows[$id] ?? null;
+            $code = trim((string) ($row->code ?? ''));
+            $names[] = $row === null ? (string) $id : trim((string) $row->name) . ($code !== '' ? ' (' . $code . ')' : '');
+        }
+
+        return implode(', ', $names);
     }
 
     /**
@@ -428,8 +472,7 @@ class CurrencyModel extends AlfaAdminModel
         // column; there used to be dead slug-generation code here.
 
         if (!str_contains($data['format_pattern'], '{number}')) {
-            $app->enqueueMessage(Text::_('COM_ALFA_ERROR_FORMAT_PATTERN'), 'error');
-            return false;
+            return $this->refuseField(pointer: '/format_pattern', sentence: Text::_('COM_ALFA_ERROR_FORMAT_PATTERN'));
         }
 
         // decimal_place is Alfa's authoritative monetary scale for this
@@ -446,17 +489,25 @@ class CurrencyModel extends AlfaAdminModel
             || (int) $rawScale < Currency::SCALE_MIN
             || (int) $rawScale > Currency::SCALE_MAX
         ) {
-            $app->enqueueMessage(
-                Text::sprintf(
-                    'COM_ALFA_ERROR_CURRENCY_DECIMAL_PLACE_RANGE',
-                    Currency::SCALE_MIN,
-                    Currency::SCALE_MAX,
-                    var_export($rawScale, true),
-                ),
-                'error',
-            );
+            return $this->refuseField(pointer: '/decimal_place', sentence: Text::sprintf(
+                'COM_ALFA_ERROR_CURRENCY_DECIMAL_PLACE_RANGE',
+                Currency::SCALE_MIN,
+                Currency::SCALE_MAX,
+                var_export($rawScale, true),
+            ));
+        }
 
-            return false;
+        // The Status field takes a currency out of service as the list's Unpublish, Archive and Trash do, so it keeps
+        // the same two standing: the store's default currency and the last published one, refused with the
+        // same sentence, which the edit screen and the REST API show.
+        $id = (int) ($data['id'] ?? 0);
+
+        if ($id > 0 && \array_key_exists('state', $data) && (int) $data['state'] !== 1) {
+            $refusals = $this->protectedCurrencies([$id])['refusals'];
+
+            if ($refusals !== []) {
+                return $this->refuseField(pointer: '/state', sentence: $refusals[0], code: 'in_use');
+            }
         }
 
         return parent::save($data);
@@ -482,6 +533,6 @@ class CurrencyModel extends AlfaAdminModel
         $table->modified = Factory::getDate()->toSql();
         $table->modified_by = $user->id;
 
-        return parent::prepareTable($table);
+        parent::prepareTable($table);
     }
 }

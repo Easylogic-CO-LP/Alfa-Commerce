@@ -25,6 +25,7 @@
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\Dialogs;
 use Joomla\CMS\Language\Text;
 
 /** @var \Alfa\Component\Alfa\Administrator\Plugin\PluginAction $action */
@@ -35,18 +36,6 @@ $data    = (array) ($displayData['data'] ?? []);
 
 if (!$action || !$action->isValid()) {
 	return;
-}
-
-// Build onclick handler
-$onclick = '';
-
-if ($action->requires_confirmation) {
-	// json_encode makes the translation a valid JS string literal (quotes, newlines,
-	// unicode); the ONE htmlspecialchars at the echo below is what makes the whole
-	// handler a valid HTML attribute. addslashes was neither: a double quote in a
-	// translated message ended the attribute mid-handler.
-	$confirmMsg = $action->confirmation_message ?? 'Are you sure?';
-	$onclick   .= 'if(!confirm(' . json_encode(Text::_($confirmMsg)) . ')) return false; ';
 }
 
 // The action opens its own page (view=action), where it runs once and renders
@@ -61,8 +50,15 @@ $args = json_encode([
     // refuses a GET so a refresh or a back button cannot re-run it.
     'mutates' => $action->mutates,
 ]);
-$onclick .= "Alfa.openAction({$args}); return false;";
-$onclick  = htmlspecialchars($onclick, ENT_QUOTES, 'UTF-8');
+$onclick = "Alfa.openAction({$args}); return false;";
+
+// A question first, in the administrator's own popup. json_encode (in Dialogs) makes the translation a valid JS
+// string literal; the ONE htmlspecialchars below makes the whole handler a valid HTML attribute.
+if ($action->requires_confirmation) {
+	$onclick = Dialogs::confirmThen(message: Text::_($action->confirmation_message ?? $action->label), then: "Alfa.openAction({$args});");
+}
+
+$onclick = htmlspecialchars($onclick, ENT_QUOTES, 'UTF-8');
 
 // Tooltip
 $tooltipAttr = '';

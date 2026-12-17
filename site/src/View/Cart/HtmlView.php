@@ -12,30 +12,32 @@ namespace Alfa\Component\Alfa\Site\View\Cart;
 // No direct access
 defined('_JEXEC') or die;
 
-use Alfa\Component\Alfa\Administrator\Event\Payments\OrderCompleteViewEvent as PaymentsOrderCompleteViewEvent;
 use Alfa\Component\Alfa\Administrator\Event\Payments\OrderProcessViewEvent as PaymentsOrderProcessViewEvent;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
-use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
-use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
-use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
 use Alfa\Component\Alfa\Site\Helper\PageCache;
+use Alfa\Component\Alfa\Site\Helper\PageParams;
+use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Helper\SlotResolver;
+use Alfa\Component\Alfa\Site\Model\CartModel;
 use Alfa\Component\Alfa\Site\Service\Cart\CartService;
 use Alfa\Component\Alfa\Site\Service\Cart\CartSnapshot;
 use Alfa\Component\Alfa\Site\Service\Checkout\SessionOrder;
+use Alfa\Component\Alfa\Site\Service\Order\GatewayOfRecord;
 use Alfa\Component\Alfa\Site\Service\Order\OrderConfirmation;
+use Alfa\Component\Alfa\Site\Service\Order\PayAgain;
 use Alfa\Component\Alfa\Site\View\HtmlView as BaseHtmlView;
 use Exception;
-use InvalidArgumentException;
 use Joomla\CMS\Access\Exception\NotAllowed;
+use Joomla\CMS\Application\CMSApplication;
+use Joomla\CMS\Document\HtmlDocument;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\Log\Log;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Uri\Uri;
-use stdClass;
-use Throwable;
 
 /**
  * View class for a list of Alfa.
@@ -59,7 +61,12 @@ class HtmlView extends BaseHtmlView
 
     protected $items;
 
-    protected $app;
+    /**
+     * The site application serving the page, set first thing in display().
+     *
+     * @since  1.0.0
+     */
+    protected CMSApplication $app;
 
     protected $payment_methods;
 
@@ -67,7 +74,14 @@ class HtmlView extends BaseHtmlView
 
     protected $params;
 
-    protected $event;
+    /**
+     * What the order's gateway of record drew on the order process or order completed page: one surface descriptor
+     * (layout, layoutData, layoutPluginType, layoutPluginName), its owner the gateway's plugin unless it named
+     * another; null when it drew nothing there.
+     *
+     * @since  3.0.0
+     */
+    protected ?array $gatewayBlock = null;
 
     protected $savedUserInfo = [];
 
@@ -82,7 +96,7 @@ class HtmlView extends BaseHtmlView
     protected $newBillingPicked = false;
 
     /**
-     * The order-completed page's order, the one read-only value its template reads (2.2.0, design 2.17); null when the
+     * The order-completed page's order, the one read-only value its template reads; null when the
      * order is not available to this visitor.
      *
      * @since  2.2.0
@@ -91,14 +105,36 @@ class HtmlView extends BaseHtmlView
 
     /**
      * Whether the order's gateway of record cannot be loaded now: the order pages show the neutral line and change
-     * nothing (2.2.0, design 2.15.5).
+     * nothing.
      *
      * @since  2.2.0
      */
     protected bool $providerUnavailable = false;
 
     /**
-     * The process page when the gateway of record cannot be loaded (2.2.0, UX-72): the number the customer quotes, and
+     * The confirmation page's Pay now address, while the order may be paid again (PayAgain); '' otherwise.
+     *
+     * @since  3.0.0
+     */
+    protected string $payAgainUrl = '';
+
+    /**
+     * The order's page in the account, for its customer logged in; '' for anyone else and in the print view.
+     *
+     * @since  3.0.0
+     */
+    protected string $accountOrderUrl = '';
+
+    /**
+     * Whether the order completed page offers Order again: to the order's customer logged in, while the shop sells
+     * online, never in the print view.
+     *
+     * @since  3.0.0
+     */
+    protected bool $reorder = false;
+
+    /**
+     * The process page when the gateway of record cannot be loaded: the number the customer quotes, and
      * the process address, which asks the gateway again (Try again). Empty on every other page.
      *
      * @since  2.2.0
@@ -109,7 +145,7 @@ class HtmlView extends BaseHtmlView
     protected string $retryUrl = '';
 
     /**
-     * The order-not-available page's Log in address for a visitor not logged in, back to this address (2.2.0, UX-57);
+     * The order-not-available page's Log in address for a visitor not logged in, back to this address;
      * empty for a logged-in customer.
      *
      * @since  2.2.0
@@ -117,7 +153,7 @@ class HtmlView extends BaseHtmlView
     protected string $loginUrl = '';
 
     /**
-     * The order-completed page's print view (2.2.0, UX-81), Joomla's own print pattern: the same keyed address with
+     * The order-completed page's print view, Joomla's own print pattern: the same keyed address with
      * tmpl=component and print=1 shows the order alone, and its root is marked for the page's script to print it.
      *
      * @since  2.2.0
@@ -151,25 +187,35 @@ class HtmlView extends BaseHtmlView
      */
     public function display($tpl = null)
     {
-        $this->app = $app = Factory::getApplication();
+        $this->app = $app = WebApp::of(Factory::getApplication());
         $user = $app->getIdentity();
-        $input = $app->input;
 
-        $model = $this->getModel();
+        $model = Models::of($this->getModel(), CartModel::class);
 
         $this->state = $model->getState();
-        $this->params = $app->getParams('com_alfa');
+        $this->params = PageParams::of($app);
 
-        // EVERY PAGE OF THIS VIEW IS ONE VISITOR'S OWN (2.2.1): the cart, the checkout details typed, the coupon and the
+        // EVERY PAGE OF THIS VIEW IS ONE VISITOR'S OWN: the cart, the checkout details typed, the coupon and the
         // methods chosen, the order of the session, at addresses every visitor shares. None is ever stored in Joomla's
         // page cache, whatever plugin is enabled. The empty cart too: a stored copy would be served to the next shopper
         // whose cart holds products, before this view runs, wherever System - Alfa Commerce Sync does not run.
         PageCache::excludeResponse();
 
-        // THE ORDER-COMPLETED PAGE (2.2.0, design 2.17): an order read by the site read service, never the cart, its
+        // THE ORDER-COMPLETED PAGE: an order read by the site read service, never the cart, its
         // form or the checkout's state.
         if ($this->_layout == 'default_order_completed') {
             $this->displayOrderCompleted($tpl);
+
+            return;
+        }
+
+        // CATALOGUE ONLY: the cart and the checkout show one sentence instead of the cart, HTTP 200 and no form,
+        // and no cart is read; a stored cart is kept untouched and comes back when selling is switched on again. The
+        // order pages above and below go on for orders already placed.
+        if (!ShopMode::sellsOnline() && \in_array($this->_layout, ['default', 'default_cart_empty'], true)) {
+            $this->_layout = 'default_catalogue_only';
+            $this->_prepareDocument();
+            parent::display($tpl);
 
             return;
         }
@@ -240,8 +286,13 @@ class HtmlView extends BaseHtmlView
 
             // THE PANELS' CODE, DECLARED WHILE THE PAGE CAN STILL TAKE IT. The
             // AJAX re-renders bring markup only, so every method plugin is
-            // asked here, once, whether or not its method is offered yet.
-            $reading->declareAssets($this->getDocument());
+            // asked here, once, whether or not its method is offered yet. A page with no head (a raw or JSON answer)
+            // has nowhere to declare them.
+            $document = $this->getDocument();
+
+            if ($document instanceof HtmlDocument) {
+                $reading->declareAssets($document);
+            }
         }
 
         if ($this->_layout == 'default_order_process') {
@@ -253,8 +304,8 @@ class HtmlView extends BaseHtmlView
                 $app->redirect(Uri::root());
             }
 
-            // ONLY AN ORDER THIS SESSION MAY SHOW (2.2.1): placed here, or a return a gateway authenticated. Any other
-            // id is one a request named, and the page would ask that order's gateway for a payment page; refused
+            // ONLY AN ORDER THIS SESSION MAY SHOW: placed here, a return a gateway authenticated, or opened by its pay
+            // again address. Any other id is one a request named, and the page would ask that order's gateway for a payment page; refused
             // before the order is read, with nothing of it shown.
             if (!SessionOrder::isEntitled($app, $orderId)) {
                 SessionOrder::refuse($app, $orderId, 'process');
@@ -263,8 +314,24 @@ class HtmlView extends BaseHtmlView
                 return;
             }
 
-            $ordersModel = Factory::getApplication()->bootComponent('com_alfa')
-                ->getMVCFactory()->createModel('Order', 'Administrator', ['ignore_request' => true]);
+            // PAY AGAIN: an order the buyer came back to pay is asked again whether it may still be paid, right before
+            // its gateway is asked. Refused, the session forgets it and the buyer reads why on its confirmation page.
+            if (SessionOrder::isPayAgain($app, $orderId)) {
+                $verdict = PayAgain::verdict(orderId: $orderId);
+
+                if ($verdict !== PayAgain::OPEN) {
+                    SessionOrder::clear($app);
+                    $app->enqueueMessage(PayAgain::sentence($verdict), 'notice');
+                    $key = Models::of($this->getModel(), CartModel::class)->getCompletedOrderKey(id: $orderId);
+                    $app->redirect(Route::_($key === ''
+                        ? 'index.php?option=com_alfa&view=cart'
+                        : 'index.php?option=com_alfa&view=cart&layout=default_order_completed&id=' . $orderId . '&key=' . rawurlencode($key), false), 303);
+
+                    return;
+                }
+            }
+
+            $ordersModel = Models::create(OrderModel::class, ['ignore_request' => true]);
 
             $orderData = $ordersModel->getItem($orderId);
 
@@ -274,10 +341,7 @@ class HtmlView extends BaseHtmlView
                 $app->redirect(Uri::root());
             }
 
-            // Always present so the layout templates can safely check it.
-            $this->event = new stdClass();
-
-            // THE GATEWAY OF RECORD (2.2.0, design 2.15.5): the order's own snapshot of the plugin
+            // THE GATEWAY OF RECORD: the order's own snapshot of the plugin
             // that took its payment, never the live method row, which staff may have edited.
             $selectedPayment = $orderData->selected_payment ?? null;
             $paymentType = (string) ($orderData->payment_method_type ?? '');
@@ -287,16 +351,15 @@ class HtmlView extends BaseHtmlView
                 'method' => $selectedPayment,
             ]);
 
-            if ($paymentType !== '' && $this->askGatewayOfRecord($paymentType, $paymentEvent) !== 'asked') {
+            if ($paymentType !== '' && GatewayOfRecord::ask(paymentType: $paymentType, event: $paymentEvent) !== GatewayOfRecord::ASKED) {
                 // The gateway of record cannot be loaded, or its handler failed: the page says so in
                 // neutral words and changes nothing; it never moves on to the completed page for it,
-                // which would read as a payment taken (2.2.0, s96).
+                // which would read as a payment taken.
                 $this->providerUnavailable = true;
-                $this->event->onOrderProcessView = $paymentEvent;
-                // Never a dead end (2.2.0, UX-72): the number the customer quotes, and this same address, which asks
+                // Never a dead end: the number the customer quotes, and this same address, which asks
                 // the gateway again.
                 $this->orderNumber = EmailService::orderNumber(order: $orderData);
-                $this->retryUrl = Route::_('index.php?option=com_alfa&view=cart&layout=default_order_process');
+                $this->retryUrl = Route::_('index.php?option=com_alfa&view=cart&layout=default_order_process', false);
                 $this->_prepareDocument();
 
                 parent::display($tpl);
@@ -305,7 +368,7 @@ class HtmlView extends BaseHtmlView
             }
 
             if ($paymentEvent->hasRedirect()) {
-                $this->app->redirect(
+                $app->redirect(
                     $paymentEvent->getRedirectUrl(),
                     $paymentEvent->getRedirectCode() ?? 303,
                 );
@@ -313,17 +376,17 @@ class HtmlView extends BaseHtmlView
                 return;
             }
 
-            // No payment, or the plugin produced no layout -> show the completed page.
-            if (empty($paymentEvent->getLayout())) {
-                $this->app->redirect(
+            // No payment, or the gateway drew no process page: on to the completed page.
+            $this->gatewayBlock = $paymentType !== '' ? GatewayOfRecord::block(paymentType: $paymentType, event: $paymentEvent) : null;
+
+            if ($this->gatewayBlock === null) {
+                $app->redirect(
                     Route::_('index.php?option=com_alfa&view=cart&layout=default_order_completed', false),
                     $paymentEvent->getRedirectCode() ?? 303,
                 );
 
                 return;
             }
-
-            $this->event->onOrderProcessView = $paymentEvent;
         }
 
         $this->_prepareDocument();
@@ -332,57 +395,7 @@ class HtmlView extends BaseHtmlView
     }
 
     /**
-     * Ask the order's gateway of record for its page (2.2.0, mode B): its ambient subscriptions engaged, the view event
-     * delivered to its declared handler, the layout owner defaulted to it. A gateway with no handler for the page is
-     * asked nothing. Any Throwable leaving the handler is its failure: logged, and the caller renders no plugin block
-     * (the process page shows the neutral line and stays).
-     *
-     * @param string $paymentType The order's snapshot of the gateway's plugin element.
-     * @param PaymentsOrderProcessViewEvent|PaymentsOrderCompleteViewEvent $event The view event.
-     *
-     * @return string 'asked'; 'unavailable' when the gateway of record is disabled, missing or cannot be loaded;
-     *                'failed' when its handler threw.
-     *
-     * @since  2.2.0
-     */
-    private function askGatewayOfRecord(string $paymentType, PaymentsOrderProcessViewEvent|PaymentsOrderCompleteViewEvent $event): string
-    {
-        $plugins = AlfaPluginHelper::get();
-
-        try {
-            $id = PluginId::from('alfa-payments', $paymentType);
-            $gateway = $plugins->bootSingle($id);
-        } catch (PluginUnavailable|InvalidArgumentException $e) {
-            Log::add('Order page: the gateway of record cannot be loaded (' . $e->getMessage() . '); the page shows the neutral line.', Log::WARNING, 'com_alfa.payments');
-
-            return 'unavailable';
-        }
-
-        $plugins->importSingle($id);
-
-        if ($plugins->declares($gateway, $event->getName())) {
-            try {
-                $plugins->dispatchTo($gateway, $event);
-            } catch (Throwable $e) {
-                Log::add('Order page: ' . $id . ' failed in ' . $event->getName() . ' (' . $e::class . ': ' . $e->getMessage() . '); the page renders without it.', Log::ERROR, 'com_alfa.payments');
-
-                return 'failed';
-            }
-        }
-
-        if (empty($event->getLayoutPluginName())) {
-            $event->setLayoutPluginName($paymentType);
-        }
-
-        if (empty($event->getLayoutPluginType())) {
-            $event->setLayoutPluginType('alfa-payments');
-        }
-
-        return 'asked';
-    }
-
-    /**
-     * The order-completed page (2.2.0, design 2.17): two addresses, one page.
+     * The order-completed page: two addresses, one page.
      *
      * The ARRIVAL address (layout=default_order_completed, no id and no key) is where every gateway and the process
      * page land the buyer: it reads the order the checkout completed from the session, clears it (the page's one
@@ -416,20 +429,21 @@ class HtmlView extends BaseHtmlView
             return;
         }
 
-        // The address's two values, read raw and judged here (A-C16-7): each one plain value, the id a positive whole
-        // number as the arrival writes it. Anything else (an array such as id[]=, a malformed number) is no order of
+        // The address's two values, read raw and judged here: each one plain value, the id a positive whole
+        // number as the arrival writes it, the key not empty (this is the keyed address; a customer's own order with no
+        // key is the account's order page). Anything else (an array such as id[]=, a malformed number) is no order of
         // this visitor's and gets the page's own answer, never a thrown error page.
         $id = $input->get('id', null, 'raw');
         $key = $input->get('key', null, 'raw');
 
-        if (!self::isPlain($id) || !preg_match('/^[1-9][0-9]{0,9}$/', (string) $id) || !self::isPlain($key)) {
+        if (!self::isPlain($id) || !preg_match('/^[1-9][0-9]{0,9}$/', (string) $id) || !self::isPlain($key) || (string) $key === '') {
             $this->displayOrderNotAvailable($tpl);
 
             return;
         }
 
         try {
-            $this->confirmation = $this->getModel()->getCompletedOrder(id: (int) $id, key: (string) $key);
+            $this->confirmation = Models::of($this->getModel(), CartModel::class)->getCompletedOrder(id: (int) $id, key: (string) $key);
         } catch (NotAllowed) {
             // A customer account's order: its customer logs in and comes back to this address. The page's own words,
             // never an exception's.
@@ -448,30 +462,34 @@ class HtmlView extends BaseHtmlView
             return;
         }
 
-        // THE GATEWAY'S BLOCK (mode B, design 2.15.5): the completion view goes to the order's gateway of record alone,
-        // the plugin the order recorded, with the order's own row as its subject. A gateway that cannot be loaded or
-        // whose handler throws leaves its block out, and the page says so in neutral words: never a word of payment
-        // the order does not hold.
-        $this->event = new stdClass();
-        $paymentEvent = new PaymentsOrderCompleteViewEvent('onOrderCompleteView', [
-            'subject' => $this->confirmation->gatewaySubject(),
-            'method' => $this->confirmation->gatewayMethod(),
-        ]);
+        // PAY NOW, while the order still owes money and may be paid again: the address of its payment step. Never in
+        // the print view.
+        if (!RequestScalar::bool($input, 'print', false)) {
+            $this->payAgainUrl = $this->confirmation->payAgainUrl();
 
-        if ($this->confirmation->gateway !== '') {
-            if ($this->askGatewayOfRecord($this->confirmation->gateway, $paymentEvent) !== 'asked') {
-                $this->providerUnavailable = true;
-            } elseif ($paymentEvent->hasRedirect()) {
-                // The gateway's own choice, as before.
-                $app->redirect($paymentEvent->getRedirectUrl(), $paymentEvent->getRedirectCode() ?? 303);
+            // The order's customer, logged in, is shown the order's page in their account.
+            $viewerId = (int) $app->getIdentity()->id;
 
-                return;
+            if ($viewerId > 0 && $this->confirmation->accountId === $viewerId) {
+                $this->accountOrderUrl = Route::_('index.php?option=com_alfa&view=order&id=' . $this->confirmation->id, false);
+                $this->reorder = ShopMode::sellsOnline();
             }
         }
 
-        $this->event->onOrderCompleteView = $paymentEvent;
+        // THE GATEWAY'S BLOCK (targeted): the completion view goes to the order's gateway of record alone,
+        // the plugin the order recorded, with the order's own row as its subject. A gateway that cannot be loaded or
+        // whose handler throws leaves its block out, and the page says so in neutral words: never a word of payment
+        // the order does not hold.
+        ['event' => $paymentEvent, 'unavailable' => $this->providerUnavailable, 'block' => $this->gatewayBlock] = GatewayOfRecord::completeView(order: $this->confirmation);
 
-        // PRINT, JOOMLA'S WAY (2.2.0, UX-81): the same keyed address with tmpl=component and print=1 is the print view,
+        if (!$this->providerUnavailable && $paymentEvent->hasRedirect()) {
+            // The gateway's own choice.
+            $app->redirect($paymentEvent->getRedirectUrl(), $paymentEvent->getRedirectCode() ?? 303);
+
+            return;
+        }
+
+        // PRINT, JOOMLA'S WAY: the same keyed address with tmpl=component and print=1 is the print view,
         // which shows the order alone; the page's script opens it from the address it was asked by, so the key is
         // never written into the page.
         $this->print = RequestScalar::bool($input, 'print', false);
@@ -498,8 +516,8 @@ class HtmlView extends BaseHtmlView
     /**
      * The arrival address: the session's order, cleared once, then 303 to its keyed address. The query a gateway added
      * to the arrival address (a result flag its completion view reads) goes along, so no gateway changes. The order
-     * must be one this session placed or a gateway authenticated a return for (2.2.1): any other is refused, and the
-     * visitor goes to the cart with the neutral message.
+     * must be one this session placed, a gateway authenticated a return for, or the buyer opened by its pay again
+     * address: any other is refused, and the visitor goes to the cart with the neutral message.
      *
      * @param string|null $tpl Template name.
      *
@@ -519,8 +537,8 @@ class HtmlView extends BaseHtmlView
             return;
         }
 
-        // ONLY AN ORDER THIS SESSION MAY SHOW (2.2.1): placed here, or a return a gateway authenticated. Any other id
-        // is one a request named, and its keyed address would open that order's page to whoever sent it.
+        // ONLY AN ORDER THIS SESSION MAY SHOW: placed here, a return a gateway authenticated, or opened by its pay again
+        // address. Any other id is one a request named, and its keyed address would open that order's page to whoever sent it.
         if (!SessionOrder::isEntitled($app, $orderId)) {
             SessionOrder::refuse($app, $orderId, 'completed');
             $app->redirect(Route::_('index.php?option=com_alfa&view=cart', false));
@@ -533,7 +551,7 @@ class HtmlView extends BaseHtmlView
         // with its mark, so a stale id never re-enters the process page.
         SessionOrder::clear($app);
 
-        $key = $this->getModel()->getCompletedOrderKey(id: $orderId);
+        $key = Models::of($this->getModel(), CartModel::class)->getCompletedOrderKey(id: $orderId);
 
         if ($key === '') {
             $this->displayOrderNotAvailable($tpl);
@@ -562,12 +580,12 @@ class HtmlView extends BaseHtmlView
         $this->confirmation = null;
 
         // A customer's order shows only to that customer logged in: a visitor not logged in is offered the login, back
-        // to this address (2.2.0, UX-57), as the keyed page sends one there itself.
+        // to this address, as the keyed page sends one there itself.
         if ($this->app->getIdentity()->guest) {
-            $this->loginUrl = Route::_('index.php?option=com_users&view=login&return=' . base64_encode(Uri::getInstance()->toString()));
+            $this->loginUrl = Route::_('index.php?option=com_users&view=login&return=' . base64_encode(Uri::getInstance()->toString()), false);
         }
 
-        $this->app->setHeader('status', 404, true);
+        $this->app->setHeader('status', '404', true);
         $this->getDocument()->setMetaData('robots', 'noindex, nofollow');
         $this->_prepareDocument();
 
@@ -584,13 +602,9 @@ class HtmlView extends BaseHtmlView
      */
     protected function _prepareDocument()
     {
-        $app = Factory::getApplication();
-        $menus = $app->getMenu();
-        $title = null;
-
         // Because the application sets a default page title,
         // We need to get it from the menu manufacturer itself
-        $menu = $menus->getActive();
+        $menu = $this->app->getMenu()->getActive();
 
         if ($menu) {
             $this->params->def('page_heading', $this->params->get('page_title', $menu->title));

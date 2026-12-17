@@ -52,7 +52,7 @@ $statusLine = function (array $extension): string {
     return $html . '</li>';
 };
 ?>
-<div class="com-alfa-cleardata p-3">
+<div class="cleardata-page p-3">
 
 <?php if ($state !== null) : ?>
     <?php
@@ -140,6 +140,7 @@ $statusLine = function (array $extension): string {
         <div class="card-body">
             <h3 class="h6"><?php echo Text::sprintf('COM_ALFA_CLEAR_TABLES', \count($preview['tables']), (int) $preview['rows']); ?></h3>
             <div class="mb-3" style="max-height: 20rem; overflow: auto;">
+                <div class="table-responsive">
                 <table class="table table-sm">
                     <thead><tr><th scope="col"><?php echo Text::_('COM_ALFA_CLEAR_TABLE'); ?></th><th scope="col" class="text-end"><?php echo Text::_('COM_ALFA_CLEAR_ROWS'); ?></th></tr></thead>
                     <tbody>
@@ -148,6 +149,7 @@ $statusLine = function (array $extension): string {
                     <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
             </div>
 
             <?php $store = $preview['store']; ?>
@@ -204,6 +206,14 @@ $statusLine = function (array $extension): string {
                     <?php endforeach; ?>
                 </ul>
             <?php endif; ?>
+            <?php if (($preview['work'] ?? []) !== []) : ?>
+                <h3 class="h6 mt-3"><?php echo Text::_('COM_ALFA_CLEAR_WORK_TITLE'); ?></h3>
+                <ul class="list-unstyled mb-0">
+                    <?php foreach ($preview['work'] as $work) : ?>
+                        <li><?php echo Text::sprintf('COM_ALFA_CLEAR_WORK_LINE', '<strong>' . $this->escape((string) $work['name']) . '</strong>', (int) $work['waiting'], (int) $work['failed'], (int) $work['held']); ?></li>
+                    <?php endforeach; ?>
+                </ul>
+            <?php endif; ?>
         </div>
     </div>
 
@@ -213,7 +223,7 @@ $statusLine = function (array $extension): string {
         <div class="alert alert-danger"><?php echo $this->escape((string) $preview['refusal']); ?></div>
     <?php else : ?>
         <form action="<?php echo $action; ?>" method="post" class="card card-body border-danger" autocomplete="off">
-            <?php echo LayoutHelper::render('actions.typedconfirm', ['phrase' => FactoryReset::PHRASE, 'id' => 'alfa-clear-phrase'], JPATH_ADMINISTRATOR . '/components/com_alfa/layouts'); ?>
+            <?php echo LayoutHelper::render('actions.typedconfirm', ['phrase' => FactoryReset::PHRASE, 'id' => 'clear-phrase'], null, ['component' => 'com_alfa', 'client' => 1]); ?>
             <div>
                 <button type="submit" class="btn btn-danger">
                     <span class="icon-trash" aria-hidden="true"></span>

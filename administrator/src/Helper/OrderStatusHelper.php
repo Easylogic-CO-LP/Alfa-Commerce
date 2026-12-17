@@ -14,6 +14,8 @@ defined('_JEXEC') or die;
 use Exception;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
+use Joomla\Database\ParameterType;
+use RuntimeException;
 
 /**
  * OrderStatusHelper
@@ -21,7 +23,7 @@ use Joomla\CMS\Log\Log;
  * Semantic lookups over `#__alfa_orders_statuses`. Statuses are user-defined
  * (no seeded IDs, no constants) so any code that needs "the brand-new-order
  * status" or "the cancellation family" must ask this helper rather than
- * hardcoding an ID. Admin marks which rows own each role via the three
+ * hardcoding an ID. Admin marks which rows own each role via the role
  * flags in the orderstatus form; OrderstatusModel enforces the invariants:
  *
  *   - is_initial   - singleton: exactly one row across the whole table.
@@ -29,11 +31,14 @@ use Joomla\CMS\Log\Log;
  *                    Refunded, Cancelled all carry it).
  *   - is_completed - multi-row family: any number of rows (Delivered,
  *                    Picked up, Paid all carry it).
+ *   - is_customer_cancel - singleton, optional: one row at most, of the
+ *                    cancelled family (the status a customer's cancel
+ *                    moves an order to).
  *
- * Hence getInitialId() returns a single id while getCancelledIds() /
- * getCompletedIds() return arrays; callers that need "is this status
- * in the cancelled family?" should use isCancelled($id) instead of
- * walking the ids list.
+ * Hence getInitialId() and getCustomerCancelId() return a single id while
+ * getCancelledIds() / getCompletedIds() return arrays; callers that need
+ * "is this status in the cancelled family?" should use isCancelled($id)
+ * instead of walking the ids list.
  *
  * Results are memoised for the lifetime of the request. Callers that need
  * fresh data after writing should call self::clearCache().
@@ -58,6 +63,15 @@ class OrderStatusHelper
      * @var array<string, array<int, object>>
      */
     protected static array $statusesCache = [];
+
+    /**
+     * Request-scoped cache of the names customers read, keyed "<status id>|<language tags tried>".
+     *
+     * @var array<string, string>
+     *
+     * @since  3.0.0
+     */
+    private static array $customerNames = [];
 
     /**
      * Load every status row keyed by id, ordered by the requested column.
@@ -101,7 +115,7 @@ class OrderStatusHelper
             $rows = $db->loadObjectList('id') ?: [];
         } catch (Exception $e) {
             Log::add(
-                entry:    'OrderStatusHelper::getAll failed: ' . $e->getMessage(),
+                entry:    'OrderStatusHelper::getAll failed: ' . ErrorText::of($e),
                 priority: Log::ERROR,
                 category: 'com_alfa.orderstatus',
             );
@@ -125,6 +139,105 @@ class OrderStatusHelper
     public static function clearCache(): void
     {
         self::$statusesCache = [];
+        self::$customerNames = [];
+    }
+
+    /**
+     * The name staff read for a status, in the request's language: "#12" when it has none, or is gone.
+     *
+     * @param int $statusId The status.
+     *
+     * @since  3.0.0
+     */
+    public static function name(int $statusId): string
+    {
+        $name = trim((string) (AlfaHelper::getOrderStatuses()[$statusId]->name ?? ''));
+
+        return $name !== '' ? $name : '#' . $statusId;
+    }
+
+    /**
+     * The same name as a parameter of a text that a notice or the order's history keeps ({@see NotificationText}): the
+     * name in every content language, so each reader reads it in their own.
+     *
+     * @param int $statusId The status.
+     *
+     * @return array{ml: array<string, string>}|string
+     *
+     * @throws RuntimeException When the names cannot be read ({@see MultilingualHelper::getMultilingualData()}).
+     *
+     * @since  3.0.0
+     */
+    public static function nameText(int $statusId): array|string
+    {
+        $names = array_filter(array_map(
+            static fn (array $texts): string => trim((string) ($texts['name'] ?? '')),
+            MultilingualHelper::getMultilingualData($statusId, 'id_orderstatus', '#__alfa_orders_statuses'),
+        ));
+
+        return $names !== [] ? NotificationText::content($names) : '#' . $statusId;
+    }
+
+    /**
+     * The name a customer reads for a status, in one language: the customer-facing name the shop gave it in that
+     * language, else its internal name in that language; a language that has neither reads the default content
+     * language the same way. The internal name stays the administration's.
+     *
+     * Every surface a customer reads asks this, so the rule lives here alone: the account's orders and its order page,
+     * the order-completed page and the {status_customer} token of the status e-mails.
+     *
+     * @param int $statusId The status.
+     * @param string $langTag The language, as Joomla writes it ("el-GR") or as the tables do ("el_gr"); '' for the
+     *                        language of the request.
+     *
+     * @return string '' when the status has no name in either language.
+     *
+     * @since  3.0.0
+     */
+    public static function customerName(int $statusId, string $langTag = ''): string
+    {
+        if ($statusId <= 0) {
+            return '';
+        }
+
+        $tags = array_values(array_unique([
+            $langTag !== '' ? MultilingualHelper::normaliseTag(tag: $langTag) : MultilingualHelper::getCurrentLanguageTag(),
+            MultilingualHelper::getDefaultLanguageTag(),
+        ]));
+        $key = $statusId . '|' . implode(',', $tags);
+
+        if (isset(self::$customerNames[$key])) {
+            return self::$customerNames[$key];
+        }
+
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $name = '';
+
+        foreach ($tags as $tag) {
+            if (!MultilingualHelper::hasLanguageTable(tableName: '#__alfa_orders_statuses', langTag: $tag)) {
+                continue;
+            }
+
+            $row = $db->setQuery(
+                $db->getQuery(true)
+                    ->select('*')
+                    ->from($db->quoteName('#__alfa_orders_statuses_' . $tag))
+                    ->where($db->quoteName('id_orderstatus') . ' = :id')
+                    ->bind(':id', $statusId, ParameterType::INTEGER),
+            )->loadObject();
+
+            foreach (['name_customer', 'name'] as $column) {
+                $value = trim((string) ($row->{$column} ?? ''));
+
+                if ($value !== '') {
+                    $name = $value;
+
+                    break 2;
+                }
+            }
+        }
+
+        return self::$customerNames[$key] = $name;
     }
 
     /**
@@ -177,6 +290,22 @@ class OrderStatusHelper
     public static function getCompletedIds(): array
     {
         return self::resolveRoleIds(flag: 'is_completed');
+    }
+
+    /**
+     * Resolve the ID of the row marked is_customer_cancel = 1: the status an order moves to when its customer
+     * cancels it from their account.
+     *
+     * No fallback: a shop with no row in the role offers its customers no cancel. The row is read as stored, whatever
+     * its state; whether a cancel may move an order to it is CustomerCancel::target()'s question.
+     *
+     * @return int|null The status PK, or null when no row holds the role.
+     *
+     * @since  3.0.0
+     */
+    public static function getCustomerCancelId(): ?int
+    {
+        return self::resolveRoleId(flag: 'is_customer_cancel', allowFallback: false);
     }
 
     /**
@@ -242,8 +371,9 @@ class OrderStatusHelper
     /**
      * Resolve the id of the row that owns a given singleton role flag.
      *
-     * Used only by getInitialId() now that is_cancelled / is_completed
-     * are multi-row families (which go through resolveRoleIds() instead).
+     * Used by getInitialId() and getCustomerCancelId(), the singleton
+     * roles; is_cancelled / is_completed are multi-row families (which
+     * go through resolveRoleIds() instead).
      *
      * @param string $flag The singleton role flag column.
      * @param bool $allowFallback When true and no row owns the role,

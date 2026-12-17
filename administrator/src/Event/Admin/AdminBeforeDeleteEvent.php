@@ -37,9 +37,9 @@ namespace Alfa\Component\Alfa\Administrator\Event\Admin;
  *     }
  *
  * VETO IS DATA, NOT AN EXCEPTION: a non-empty errors list refuses the delete cleanly, before
- * anything is touched, with every handler heard; throwing stops at the first one. The model
- * holds every objection, and the list's Delete (Joomla's AdminController::delete()) shows staff
- * the last one only, so word each objection to stand on its own.
+ * anything is touched, with every handler heard; throwing stops at the first one. The list's
+ * Delete and the REST API say every objection, each once, one after the other, so word each to
+ * stand on its own.
  *
  * This is also the last moment the records still exist, so a handler that needs to READ them
  * before they go (to archive, to log what was there) must do it here. Cleaning up the plugin's

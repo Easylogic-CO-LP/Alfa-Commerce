@@ -32,26 +32,19 @@ use Joomla\CMS\HTML\HTMLHelper;
 use Alfa\Component\Alfa\Administrator\Event\ItemFields\ItemListSurface;
 use Alfa\Component\Alfa\Site\Helper\Layout;
 use Alfa\Component\Alfa\Site\Helper\Surface;
-use Joomla\CMS\Language\Text;
 
 $item          = $this->item;
 $priceSettings = $this->priceSettings;
 
-// A card's link must always say what it leads to. A name can be missing (an
-// item never translated into the active language has no row to read it from),
-// and an empty <a></a> is a link nobody using a screen reader can identify.
-// The SKU is the next best identifier; failing that, the id at least names it.
-$itemName = trim((string) ($item->name ?? ''));
-
-if ($itemName === '') {
-    $itemName = trim((string) ($item->sku ?? '')) ?: Text::sprintf('COM_ALFA_ITEM_UNNAMED', (int) $item->id);
-}
+// A card's link must always say what it leads to: an empty <a></a> is a link nobody using a screen reader can
+// identify. The name, else the SKU, else the id ($this->cardItemName()); the card's image is named the same way.
+$itemName = $this->cardItemName($item);
 ?>
-<?php // The card's global position through the view's call (2.2.0): only on a result set with a handle, or on a
+<?php // The card's global position through the view's call: only on a result set with a handle, or on a
       // reload that carried it; an override keeps the call. ?>
 <article class="list-item" data-item-id="<?php echo (int) $item->id; ?>"<?php echo $this->resultAttributes(position: isset($this->itemPosition) ? (int) $this->itemPosition : null); ?>>
 
-    <?php // The card's images, a part of its own (2.2.1): the first image (default_card_images.php) or a variant of it,
+    <?php // The card's images, a part of its own: the first image (default_card_images.php) or a variant of it,
           // the slider among them, chosen per item, category, menu item or in the Options. An override of this card
           // that keeps its own image markup keeps showing its first image. ?>
     <?php echo $this->loadTemplate($this->cardImagesTplFor($item)); ?>
@@ -62,15 +55,22 @@ if ($itemName === '') {
     <?php echo Surface::render($item, ItemListSurface::Title); ?>
 
     <?php
-        // Always a buy form (same as the product page). reloadUrl is empty when the
-        // item has no interactive fields: variant.js just skips the reload; the
-        // add-to-cart still works (JS reads item_id + quantity). One path, no fork.
+        // A buy form (same as the product page) when the shop sells online. reloadUrl
+        // is empty when the item has no interactive fields: variant.js just skips the
+        // reload; the add-to-cart still works (JS reads item_id + quantity). In
+        // catalogue-only mode ($item->sellsOnline false) a plain block, no
+        // form: the fields arrive as read-only lists and there is no add to cart.
+        $sellsOnline = (bool) ($item->sellsOnline ?? true);
     ?>
+    <?php if ($sellsOnline): ?>
     <form class="list-item-buy-form" data-item-form
           data-action="<?php echo $this->escape($item->reloadUrl); ?>"
           action="<?php echo $this->escape($item->addToCartUrl); ?>" method="post">
         <input type="hidden" name="item_id" value="<?php echo (int) $item->id; ?>">
         <?php echo HTMLHelper::_('form.token'); ?>
+    <?php else: ?>
+    <div class="list-item-catalogue">
+    <?php endif; ?>
 
         <div class="item-fields-surfaces">
             <?php echo Surface::render($item, ItemListSurface::BuyForm); ?>
@@ -86,6 +86,6 @@ if ($itemName === '') {
         <?php echo Layout::render('item.price', ['item' => $item, 'settings' => $priceSettings]); ?>
         <?php echo Layout::render('item.stock_info', ['item' => $item]); ?>
         <?php echo Layout::render('cart.wrapper', $item); ?>
-    </form>
+    <?php echo $sellsOnline ? '</form>' : '</div>'; ?>
 
 </article>

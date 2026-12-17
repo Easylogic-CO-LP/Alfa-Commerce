@@ -10,15 +10,13 @@
 defined('_JEXEC') or die;
 
 use \Joomla\CMS\Language\Text;
+use Alfa\Component\Alfa\Site\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Site\Helper\Layout;
 
 // Import CSS
 $wa = $this->document->getWebAssetManager();
 $wa->useStyle('com_alfa.list');
 ?>
-<?php // The listing's root, as every storefront page has one (com-alfa): a template's own rules for Alfa Commerce's
-      // pages reach the listing through it. ?>
-<div class="com-alfa manufacturers-list-page">
 
 <?php if ($this->showFilters): ?>
 <?php echo Layout::render('list.filter_form', ['view' => $this]); ?>
@@ -29,9 +27,11 @@ $wa->useStyle('com_alfa.list');
 		<?php foreach ($this->items as $item) : ?>
             <article>
                 <div class="manufacturer-item list-item">
-                    <a href="<?php echo $item->link; ?>">
+                    <a href="<?php echo $this->escape($item->link); ?>">
                         <?php if (!empty($item->medias[0])): ?>
-                            <img src="<?= $item->medias[0]->url ?>">
+                            <?php // The logo is this link's only content: it names the link and says whose it is, by its own
+                                  // description, else the manufacturer's name. ?>
+                            <img src="<?php echo htmlspecialchars((string) $item->medias[0]->thumbnail_url, ENT_QUOTES, 'UTF-8'); ?>" alt="<?php echo htmlspecialchars(trim((string) ($item->medias[0]->alt ?? '')) ?: (string) ($item->name ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
                         <?php endif; ?>
                     </a>
 
@@ -40,15 +40,16 @@ $wa->useStyle('com_alfa.list');
                     </div>
 
                     <div class="manufacturer-description">
-                        <?php echo $item->desc; // editor (HTML) field: output raw, not escaped ?>
+                        <?php // The editor's HTML as saved, without its content plugins' tokens: the list never shows one as typed. ?>
+                        <?php echo AlfaHelper::withoutPluginTokens(html: (string) ($item->desc ?? '')); ?>
                     </div>
                     <div class="manufacturer-products">
-                        <a href="<?php echo $item->link; ?>">
+                        <a href="<?php echo $this->escape($item->link); ?>">
                             <?php echo Text::_('COM_ALFA_MANUFACTURER_SHOW_ALL_PRODUCTS'); ?> </a>
                     </div>
 
                     <div class="manufacturer-url">
-                        <a href="<?php echo $item->details_link; ?>">
+                        <a href="<?php echo $this->escape($item->details_link); ?>">
                             <?php echo Text::_('COM_ALFA_MANUFACTURER_DETAILS'); ?> </a>
                     </div>
                 </div>
@@ -56,5 +57,3 @@ $wa->useStyle('com_alfa.list');
 		<?php endforeach; ?>
     </div>
 </section>
-
-</div>

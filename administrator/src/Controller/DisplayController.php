@@ -15,7 +15,9 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\BaseController;
+use Joomla\CMS\MVC\Controller\FormController;
 use Joomla\CMS\Router\Route;
+use UnexpectedValueException;
 
 /**
  * Alfa master display controller.
@@ -55,8 +57,10 @@ class DisplayController extends BaseController
     /**
      * Refuse a record's form for an id the edit task did not hold for this operator, as Joomla's own
      * components do. The edit task checks the record out and clears its kept post, so a direct link,
-     * a bookmark or Back after Close lands on the record's list with Joomla's message. A new record
-     * (no id) is not refused. View, layout and id are read as the dispatcher reads them.
+     * a bookmark or Back after Close lands on the record's list with Joomla's message. The form in a
+     * window (its modal layout) lands on the window's end page instead, with the same message
+     * ({@see AlfaHelper::modalReturn()}): no list is drawn inside the window. A new record (no id) is
+     * not refused. View, layout and id are read as the dispatcher reads them.
      *
      * @return bool True when the request was refused and redirected.
      *
@@ -83,7 +87,9 @@ class DisplayController extends BaseController
             $this->setMessage(text: Text::sprintf('JLIB_APPLICATION_ERROR_UNHELD_ID', $id), type: 'error');
         }
 
-        $this->setRedirect(url: Route::_(url: 'index.php?option=com_alfa&view=' . $this->recordList(view: $view), xhtml: false));
+        $this->setRedirect(url: AlfaHelper::recordLayout(layout: $layout) === 'modal'
+            ? AlfaHelper::modalReturn(view: $view, id: $id, fromTask: 'refused')
+            : Route::_(url: 'index.php?option=com_alfa&view=' . $this->recordList(view: $view), xhtml: false));
 
         return true;
     }
@@ -122,6 +128,11 @@ class DisplayController extends BaseController
     private function recordList(string $view): string
     {
         $controller = $this->factory->createController(name: $view, prefix: 'Administrator', config: [], app: $this->app, input: $this->input);
+
+        // A record screen is a FormController's, which keeps the list it belongs to in its protected view_list.
+        if (!$controller instanceof FormController) {
+            throw new UnexpectedValueException('The record screen ' . $view . ' has no form controller; ' . get_debug_type($controller) . ' came.');
+        }
 
         return (fn (): string => (string) $this->view_list)->call($controller);
     }

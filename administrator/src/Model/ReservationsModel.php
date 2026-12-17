@@ -103,6 +103,8 @@ class ReservationsModel extends AlfaListModel
             column:     'a.created',
             localStart: (string) $this->getState('filter.date_start', ''),
             localEnd:   (string) $this->getState('filter.date_end', ''),
+            // UTC bounds from the REST API; the screen's are the shop's.
+            zone:       AlfaHelper::boundsZone(stated: $this->getState('filter.date_zone')),
         );
 
         $search = trim((string) $this->getState('filter.search', ''));
@@ -136,6 +138,8 @@ class ReservationsModel extends AlfaListModel
             $db->escape($this->getState('list.ordering', 'a.id')) . ' '
             . $db->escape($this->getState('list.direction', 'DESC')),
         );
+
+        $this->orderByKeyLast($query, (string) $this->getState('list.ordering', 'a.id'), (string) $this->getState('list.direction', 'DESC'));
 
         return $query;
     }

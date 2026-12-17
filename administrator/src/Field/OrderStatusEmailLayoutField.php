@@ -12,6 +12,7 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\EmailLayouts;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\FormField;
 use Joomla\CMS\HTML\HTMLHelper;
@@ -25,7 +26,7 @@ use Joomla\CMS\Language\Text;
  * emails/order/ (siblings like emails/invoice/ belong to other email
  * types). Lists every wrapper LayoutHelper can resolve for the
  * administrator client (emails render with client = 1), from the folders
- * every mail renders through ({@see EmailLayouts}, 2.2.1):
+ * every mail renders through ({@see EmailLayouts}):
  *
  *   - administrator/templates/<the default administrator template>/html/layouts/com_alfa/emails/order/*.php
  *     (overrides / additions; then the template it inherits from)
@@ -66,10 +67,12 @@ class OrderStatusEmailLayoutField extends FormField
      */
     protected function getInput(): string
     {
+        $app = WebApp::of(Factory::getApplication());
+
         $layouts = [];
 
         // The default administrator template's additions, its parent's, then the component's defaults: the folders
-        // every mail renders through, whatever application sends it (2.2.1).
+        // every mail renders through, whatever application sends it.
         foreach (EmailLayouts::includePaths() as $folder) {
             foreach ($this->scanFolder($folder . '/emails/order') as $name) {
                 $layouts['emails.order.' . $name] ??= $this->layoutLabel(name: $name);
@@ -93,8 +96,11 @@ class OrderStatusEmailLayoutField extends FormField
         // the newly-selected layout. FormController::reload rebinds the
         // POSTed data; EmailPositionsField::setup overlays it so unsaved
         // content survives the reload.
-        Factory::getApplication()->getDocument()->getWebAssetManager()
-            ->useScript('com_alfa.admin-field-typehaschanged')
+        // The field also renders outside the component (the Options screen, a plugin's or a module's form), where
+        // the component's asset registry is not read yet.
+        $assets = $app->getDocument()->getWebAssetManager();
+        $assets->getRegistry()->addExtensionRegistryFile('com_alfa');
+        $assets->useScript('com_alfa.admin-field-typehaschanged')
             ->useScript('com_alfa.core-loader');
 
         $class = $this->element['class'] ? (string) $this->element['class'] : 'form-select';

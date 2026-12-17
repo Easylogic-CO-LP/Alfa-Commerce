@@ -11,12 +11,19 @@ namespace Alfa\Component\Alfa\Administrator\Service\Search;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Site\Model\CategoriesModel;
+use Alfa\Component\Alfa\Site\Model\ItemsModel;
+use Alfa\Component\Alfa\Site\Model\ManufacturersModel;
 use InvalidArgumentException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
+use Joomla\CMS\MVC\Model\ListModel;
 use Joomla\Database\DatabaseInterface;
 use Throwable;
+use UnexpectedValueException;
 
 /**
  * Multi-entity catalogue search, as a capability the component owns.
@@ -25,7 +32,7 @@ use Throwable;
  * products, categories and manufacturers (with per-entity caps, per-entity failure
  * isolation and engine-discovered completions) is a CAPABILITY. A module is a
  * LOCATION: somewhere on a page that a capability gets rendered into. While this logic
- * lived inside `mod_alfa_search`, every other surface that wanted the same behaviour had
+ * lived inside a search module, every other surface that wanted the same behaviour had
  * exactly two options, and both were wrong: reimplement it, or reach into a module and
  * inherit its parameters, its language keys and its layout path. The storefront filter
  * input and an installed engine's own search module are both such surfaces.
@@ -157,19 +164,13 @@ final class CatalogSearchService
      * consumer can supply its own factory without an application in the way.
      *
      *
-     * @throws InvalidArgumentException When com_alfa cannot be booted.
+     * @throws UnexpectedValueException When com_alfa booted without an MVC factory.
      *
      * @since  2.0.0
      */
     public static function create(): self
     {
-        $component = Factory::getApplication()->bootComponent('com_alfa');
-
-        if (!method_exists($component, 'getMVCFactory')) {
-            throw new InvalidArgumentException('com_alfa does not expose an MVC factory.');
-        }
-
-        return new self(mvcFactory: $component->getMVCFactory());
+        return new self(mvcFactory: Models::factory());
     }
 
     /**
@@ -230,8 +231,6 @@ final class CatalogSearchService
         // LISTING (a stray letter must not blank the catalogue), catastrophic here: the
         // unfiltered first page of the catalogue would be presented AS RESULTS for "s".
         // Refuse the search whole instead: every section answers empty, honestly.
-        // The real sub-minimum retrieval (high-value fields, capped, popularity-ranked)
-        // is designed as its own slice; see DESIGN-Incremental-Retrieval-Pipeline.
         if ((new QueryNormalizer())->normalize($keyword) === '') {
             return new CatalogSearchResults();
         }
@@ -247,7 +246,7 @@ final class CatalogSearchService
         // Products: the engine path. The model's passback carries the analytics handle
         // out of retrieval; this envelope is how it reaches the SURFACE, which is the
         // only party that can stamp it on a click beacon.
-        ['rows' => $rows, 'eventId' => $eventId, 'responseSpecific' => $responseSpecific, 'order' => $order] = $this->itemRows(
+        ['rows' => $rows, 'eventId' => $eventId, 'responseSpecific' => $responseSpecific, 'order' => $order, 'partial' => $partial] = $this->itemRows(
             keyword:     $keyword,
             limit:       $request->productLimit,
             withLayouts: $request->withLayouts,
@@ -294,6 +293,7 @@ final class CatalogSearchService
             eventId:     $eventId,
             responseSpecific: $responseSpecific,
             order:       $order,
+            partial:     $partial,
         );
     }
 
@@ -406,7 +406,7 @@ final class CatalogSearchService
             try {
                 $hits[] = CatalogSearchHit::fromRow(entity: $entity, row: $row);
             } catch (InvalidArgumentException $e) {
-                $this->log(\sprintf('%s row skipped', $entity->value), ['error' => $e->getMessage()]);
+                $this->log(\sprintf('%s row skipped', $entity->value), ['error' => ErrorText::of($e)]);
             }
         }
 
@@ -429,18 +429,14 @@ final class CatalogSearchService
      * @param bool $withLayouts Item-field display surfaces on the rows.
      * @param SearchIntent $intent Why this search runs; reaches the engine's recorder.
      *
-     * @return array{rows: object[], eventId: int|string|null, responseSpecific: bool, order: string}
+     * @return array{rows: object[], eventId: int|string|null, responseSpecific: bool, order: string, partial: bool}
      *
      * @since  2.0.0
      */
     private function itemRows(string $keyword, int $limit, bool $withLayouts, bool $withImage, bool $withPrice, SearchIntent $intent): array
     {
         try {
-            $model = $this->mvcFactory->createModel('Items', 'Site', ['ignore_request' => true]);
-
-            if (!$model) {
-                return ['rows' => [], 'eventId' => null, 'responseSpecific' => false, 'order' => ResultSetContext::RELEVANCE];
-            }
+            $model = Models::create(ItemsModel::class, ['ignore_request' => true], $this->mvcFactory);
 
             // Under `ignore_request` the constructor marks state as already set, so
             // populateState() NEVER runs on this model: the setters below are the only
@@ -460,31 +456,29 @@ final class CatalogSearchService
             $model->setState('list.media', $withImage);
             $model->setState('list.price', $withPrice);
 
-            // THE ORDER IS THE MODEL'S, READ ONCE ITS STATE IS SET (2.2.0, A-C11-1): this read takes no sort from the page
+            // THE ORDER IS THE MODEL'S, READ ONCE ITS STATE IS SET: this read takes no sort from the page
             // request (ignore_request), so it is shown by relevance from its first row, and what the context tells a
             // provider and what the payload says is what the model shows, never a constant. A caller that declares
             // intent=search renders its own results: this read backs a rendered result set, so a provider may mint a
             // handle for it. No other intent carries a context.
-            $order = method_exists($model, 'shownOrder') ? $model->shownOrder() : ResultSetContext::RELEVANCE;
-
-            if (method_exists($model, 'setResultSetContext')) {
-                $model->setResultSetContext($intent === SearchIntent::SEARCH ? new ResultSetContext(order: $order, offset: 0) : null);
-            }
+            $order = $model->shownOrder();
+            $model->setResultSetContext($intent === SearchIntent::SEARCH ? new ResultSetContext(order: $order, offset: 0) : null);
 
             $items = $model->getItems();
 
-            $attribution = method_exists($model, 'getResultAttribution') ? $model->getResultAttribution() : null;
+            $attribution = $model->getResultAttribution();
 
             return [
                 'rows' => \is_array($items) ? $items : [],
                 'eventId' => $attribution?->handle,
                 'responseSpecific' => (bool) $attribution?->responseSpecific,
                 'order' => $order,
+                'partial' => $model->searchPartial(),
             ];
         } catch (Throwable $e) {
-            $this->log('Items search failed', ['keyword' => $keyword, 'error' => $e->getMessage()]);
+            $this->log('Items search failed', ['keyword_length' => self::length($keyword), 'error' => ErrorText::of($e)]);
 
-            return ['rows' => [], 'eventId' => null, 'responseSpecific' => false, 'order' => ResultSetContext::RELEVANCE];
+            return ['rows' => [], 'eventId' => null, 'responseSpecific' => false, 'order' => ResultSetContext::RELEVANCE, 'partial' => false];
         }
     }
 
@@ -522,12 +516,10 @@ final class CatalogSearchService
      */
     private function auxiliaryRows(SearchEntity $entity, string $keyword, string $lang, int $limit, SearchIntent $intent): array
     {
-        $modelName = $entity === SearchEntity::CATEGORY ? 'Categories' : 'Manufacturers';
-
         $ranked = $this->engineEntityIds(entity: $entity, keyword: $keyword, lang: $lang, intent: $intent);
 
         if ($ranked === null) {
-            return $this->rows(entity: $modelName, keyword: $keyword, limit: $limit);
+            return $this->rows(entity: $entity, keyword: $keyword, limit: $limit);
         }
 
         if ($ranked === []) {
@@ -535,11 +527,7 @@ final class CatalogSearchService
         }
 
         try {
-            $model = $this->mvcFactory->createModel($modelName, 'Site', ['ignore_request' => true]);
-
-            if (!$model) {
-                return [];
-            }
+            $model = $this->entityModel($entity);
 
             $model->getState('list.ordering');
 
@@ -563,7 +551,7 @@ final class CatalogSearchService
 
             return \array_slice($rows, 0, max(1, $limit));
         } catch (Throwable $e) {
-            $this->log(\sprintf('%s hydration failed', $entity->value), ['keyword' => $keyword, 'error' => $e->getMessage()]);
+            $this->log(\sprintf('%s hydration failed', $entity->value), ['keyword_length' => self::length($keyword), 'error' => ErrorText::of($e)]);
 
             return [];
         }
@@ -631,10 +619,26 @@ final class CatalogSearchService
 
             return array_map('intval', $result->ids());
         } catch (Throwable $e) {
-            $this->log(\sprintf('%s engine search failed', $entity->value), ['keyword' => $keyword, 'error' => $e->getMessage()]);
+            $this->log(\sprintf('%s engine search failed', $entity->value), ['keyword_length' => self::length($keyword), 'error' => ErrorText::of($e)]);
 
             return null;
         }
+    }
+
+    /**
+     * The Site list model an auxiliary entity is read through, request-blind (`ignore_request`, see {@see rows()}).
+     *
+     * @param SearchEntity $entity CATEGORY or MANUFACTURER.
+     *
+     * @return CategoriesModel|ManufacturersModel
+     *
+     * @since  3.0.0
+     */
+    private function entityModel(SearchEntity $entity): ListModel
+    {
+        return $entity === SearchEntity::CATEGORY
+            ? Models::create(CategoriesModel::class, ['ignore_request' => true], $this->mvcFactory)
+            : Models::create(ManufacturersModel::class, ['ignore_request' => true], $this->mvcFactory);
     }
 
     /**
@@ -647,7 +651,7 @@ final class CatalogSearchService
      * state as already set, so `populateState()` never runs and cannot overwrite the
      * setters below.
      *
-     * @param string $entity Model name: `Categories` or `Manufacturers`.
+     * @param SearchEntity $entity CATEGORY or MANUFACTURER.
      * @param string $keyword Cleaned keyword.
      * @param int $limit Maximum rows.
      *
@@ -655,14 +659,10 @@ final class CatalogSearchService
      *
      * @since  2.0.0
      */
-    private function rows(string $entity, string $keyword, int $limit): array
+    private function rows(SearchEntity $entity, string $keyword, int $limit): array
     {
         try {
-            $model = $this->mvcFactory->createModel($entity, 'Site', ['ignore_request' => true]);
-
-            if (!$model) {
-                return [];
-            }
+            $model = $this->entityModel($entity);
 
             $model->getState('list.ordering');
 
@@ -675,7 +675,7 @@ final class CatalogSearchService
 
             return \is_array($items) ? $items : [];
         } catch (Throwable $e) {
-            $this->log(\sprintf('%s search failed', $entity), ['keyword' => $keyword, 'error' => $e->getMessage()]);
+            $this->log(\sprintf('%s search failed', $entity->value), ['keyword_length' => self::length($keyword), 'error' => ErrorText::of($e)]);
 
             return [];
         }
@@ -693,8 +693,8 @@ final class CatalogSearchService
      * never be able to break it.
      *
      * A stale engine returning bare strings is tolerated (wrapped, unlabelled) rather
-     * than fatal: the interface changed shape in 1.9.0 and a lagging third-party
-     * implementor must degrade, not break the box.
+     * than fatal: an engine written for the interface's earlier shape must
+     * degrade, not break the box.
      *
      * @param string $keyword Cleaned keyword, used here as a completion PREFIX.
      * @param string $lang Language tag in display form.
@@ -725,7 +725,7 @@ final class CatalogSearchService
 
             return $this->labelByDeclaredName(suggestions: $suggestions, lang: $lang);
         } catch (Throwable $e) {
-            $this->log('Suggestions failed', ['keyword' => $keyword, 'error' => $e->getMessage()]);
+            $this->log('Suggestions failed', ['keyword_length' => self::length($keyword), 'error' => ErrorText::of($e)]);
 
             return [];
         }
@@ -775,18 +775,18 @@ final class CatalogSearchService
             // Hand-quoted literals (house rule: bindings do not survive query-string
             // assembly, and a wrongly typed dataType binds silently as 0).
             $probes = implode(' UNION ALL ', array_map(
-                static fn (SearchSuggestion $s): string => 'SELECT ' . $db->q($s->text) . ' AS ' . $db->qn('probe'),
+                static fn (SearchSuggestion $s): string => 'SELECT ' . $db->quote($s->text) . ' AS ' . $db->quoteName('probe'),
                 $suggestions,
             ));
 
             $claimArm = static fn (string $entityValue, string $langTable, string $base, string $fk): string =>
-                'SELECT DISTINCT ' . $db->qn('x.probe') . ', ' . $db->q($entityValue) . ' AS ' . $db->qn('entity')
-                . ' FROM (' . $probes . ') AS ' . $db->qn('x')
-                . ' INNER JOIN ' . $db->qn($langTable, 'l')
-                . ' ON ' . $db->qn('l.name') . ' = ' . $db->qn('x.probe')
-                . ' INNER JOIN ' . $db->qn($base, 'b')
-                . ' ON ' . $db->qn('b.id') . ' = ' . $db->qn('l.' . $fk)
-                . ' AND ' . $db->qn('b.state') . ' = 1';
+                'SELECT DISTINCT ' . $db->quoteName('x.probe') . ', ' . $db->quote($entityValue) . ' AS ' . $db->quoteName('entity')
+                . ' FROM (' . $probes . ') AS ' . $db->quoteName('x')
+                . ' INNER JOIN ' . $db->quoteName($langTable, 'l')
+                . ' ON ' . $db->quoteName('l.name') . ' = ' . $db->quoteName('x.probe')
+                . ' INNER JOIN ' . $db->quoteName($base, 'b')
+                . ' ON ' . $db->quoteName('b.id') . ' = ' . $db->quoteName('l.' . $fk)
+                . ' AND ' . $db->quoteName('b.state') . ' = 1';
 
             $sql = $claimArm(SearchEntity::CATEGORY->value, '#__alfa_categories_' . $suffix, '#__alfa_categories', 'id_category')
                 . ' UNION ALL '
@@ -817,7 +817,7 @@ final class CatalogSearchService
                 $suggestions,
             );
         } catch (Throwable $e) {
-            $this->log('Suggestion labelling failed', ['error' => $e->getMessage()]);
+            $this->log('Suggestion labelling failed', ['error' => ErrorText::of($e)]);
 
             return $suggestions;
         }
@@ -838,7 +838,8 @@ final class CatalogSearchService
     }
 
     /**
-     * Record a non-fatal failure without letting logging itself become one.
+     * Record a non-fatal failure without letting logging itself become one. What the visitor typed is never in it:
+     * a failed search names its words' length alone.
      *
      * @param string $message Short description.
      * @param array<string, mixed> $context Extra detail, JSON-encoded onto the line.

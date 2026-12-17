@@ -15,6 +15,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
 use Alfa\Component\Alfa\Site\Service\Data\PluginPayload;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
+use Alfa\Component\Alfa\Site\Service\Shipping\ShippingTaxPart;
 
 /**
  * One shipment on an order, read.
@@ -125,6 +126,57 @@ final class Shipment
     public function costExcl(): Money
     {
         return $this->money($this->row->shipping_cost_tax_excl ?? null);
+    }
+
+    /**
+     * The rate the parcel's carriage was taxed at, frozen with its amounts, in percent as exact decimal text: '24.000'
+     * for 24 percent, '0.000' untaxed. When several taxes applied it is their combined rate.
+     *
+     * Read it instead of working a rate out from the rounded amounts: a rate cannot be recovered from them (a reduced
+     * rate comes out wrong).
+     *
+     *
+     * @since  3.0.0
+     */
+    public function taxRate(): string
+    {
+        return (string) ($this->row->shipping_tax_rate ?? '0.000');
+    }
+
+    /**
+     * How the parcel's charge was taxed, frozen with it: 'fixed' (one chain: its method's own tax rules, or the rate
+     * its carrier stated), 'proportional' (split by the order's goods at each tax rate) or 'highest' (the highest rate
+     * of the goods).
+     *
+     *
+     * @since  3.0.0
+     */
+    public function taxMode(): string
+    {
+        return (string) ($this->row->shipping_tax_mode ?? 'fixed');
+    }
+
+    /**
+     * The parcel's charge at each tax rate when it was split over several, frozen with it: each part's rate, the name
+     * of its tax rule, the goods' net it was split by, and its net and tax, as exact decimal texts
+     * (['rate' => '6', 'name' => 'VAT 6%', 'items_net' => '10.00', 'net' => '0.83', 'tax' => '0.05']). The nets add up
+     * to costExcl() and the taxes to its tax. Empty when the charge is at one rate: taxRate() is then that rate. A
+     * carrier that reports the tax per rate reads these, never taxRate(), which is their weighted rate.
+     *
+     * @return array<int, array{rate: string, name: string, items_net: string, net: string, tax: string}>
+     *
+     * @throws OrderCurrencyException When the order names no currency.
+     *
+     * @since  3.0.0
+     */
+    public function taxParts(): array
+    {
+        $parts = ShippingTaxPart::listOf(
+            value: (string) ($this->row->shipping_tax_parts ?? '[]'),
+            currency: OrderCurrency::of(orderId: $this->orderId()),
+        ) ?? [];
+
+        return array_map(static fn (ShippingTaxPart $part): array => $part->toArray(), $parts);
     }
 
     /**

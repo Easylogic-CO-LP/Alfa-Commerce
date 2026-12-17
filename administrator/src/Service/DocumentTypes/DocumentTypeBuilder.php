@@ -127,9 +127,11 @@ final class DocumentTypeBuilder
     }
 
     /**
-     * Corrective-association strictness (credit kinds referencing what they correct).
+     * Whether its documents name the document they correct. The family decides it, so a definition needs no call: a
+     * credit type's documents name it ('required', since what they correct caps what they may credit), any other
+     * type's name none ('no'). The registry refuses another value ({@see DocumentTypeRegistry::originalRule()}).
      *
-     * @param string $strictness 'no' | 'optional' | 'required'.
+     * @param string $strictness 'required' for a credit type, 'no' for any other.
      *
      * @return static For chaining.
      *

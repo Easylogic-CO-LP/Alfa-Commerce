@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Inventory;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Service\Order\ItemFieldsSnapshot;
@@ -28,8 +29,9 @@ use Throwable;
  *
  * Queued items are pushed once per request by a shutdown flush, so the notification
  * is written outside the transaction whose command was refused and survives its
- * rollback. One notification per item (deduplicated by key), shown to Super Users
- * only, cleared by the audited repair and after the item is deleted.
+ * rollback. One notification per item (deduplicated by key), shown only to staff
+ * who hold core.admin on com_alfa (Super Users, and any group granted it),
+ * cleared by the audited repair and after the item is deleted.
  *
  * @since  2.0.0
  */
@@ -109,7 +111,7 @@ final class InventoryIntegrityNotice
                 );
             } catch (Throwable $e) {
                 Log::add(
-                    entry: sprintf('Inventory integrity notification for item #%d could not be written: %s', $itemId, $e->getMessage()),
+                    entry: sprintf('Inventory integrity notification for item #%d could not be written: %s', $itemId, ErrorText::of($e)),
                     priority: Log::WARNING,
                     category: 'com_alfa.inventory',
                 );
@@ -133,7 +135,7 @@ final class InventoryIntegrityNotice
             NotificationHelper::clear(dedupKey: self::key(itemId: $itemId), hard: true);
         } catch (Throwable $e) {
             Log::add(
-                entry: sprintf('Inventory integrity notification for item #%d could not be cleared: %s', $itemId, $e->getMessage()),
+                entry: sprintf('Inventory integrity notification for item #%d could not be cleared: %s', $itemId, ErrorText::of($e)),
                 priority: Log::WARNING,
                 category: 'com_alfa.inventory',
             );

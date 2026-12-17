@@ -41,21 +41,27 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
+use Alfa\Component\Alfa\Administrator\Helper\KeyedColumn;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
+use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\Traits\HasDateRangeFilterTrait;
+use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderFacts;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderFulfillment;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationFacts;
+use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationStore;
 use Alfa\Component\Alfa\Administrator\Service\Stats\DashboardStatsService;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Exception;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
+use Joomla\Database\DatabaseInterface;
+use Joomla\Database\ParameterType;
 use Joomla\Database\QueryInterface;
 
 class OrdersModel extends AlfaListModel
@@ -113,7 +119,7 @@ class OrdersModel extends AlfaListModel
     }
 
     /**
-     * Order ids whose CANONICAL facts match the fact filters.
+     * Order ids the reconciliation check's kept result lists for the fact filters.
      *
      * Why this is not a WHERE clause
      *
@@ -121,88 +127,60 @@ class OrdersModel extends AlfaListModel
      * snapshots. Expressing it in SQL would mean writing the derivation a
      * second time, and the two would disagree the first time either moved:
      * the list calling an order broken while the order screen called it fine.
-     * So the list asks the SAME class the screen asks.
+     * So the list asks the SAME class the screen asks, through the check's job.
      *
-     * And why it is still bounded
+     * And why it is read, never computed here
      *
-     * Not every order is a candidate. An order with no ISSUED document has
-     * claimed nothing, so it can carry no over-claim, no negative remaining and
-     * no semantic mismatch: the three things that set the verdict. An order
-     * with no completed payment cannot be overpaid. Those two EXISTS tests are
-     * provable supersets of the answer, not approximations of it: the facts
-     * still decide, they only decide about fewer rows.
-     *
-     * The survivors are evaluated in CHUNKS, so the work is bounded by memory
-     * rather than by the candidate count, and the query cost never follows the
-     * PAGE size, which is the property the list contract actually needs.
+     * Judging the facts of every order that can carry a verdict grows with the
+     * shop's orders, so no request does it: the check's job (ReconciliationJob)
+     * walks the orders a batch at a time and keeps the ones it found
+     * (ReconciliationStore), and this reads what it kept. The list says when
+     * the check ran and whether it is out of date, beside the filter; each row
+     * still shows its own facts, read live for the page.
      *
      * An order that names no currency has no facts at all. It is listed with
-     * the orders that need reconciliation, read by one statement of its own.
+     * the orders that need reconciliation.
      *
      * @param bool $needsReconciliation Keep only orders the facts call broken,
      *                                  and the orders that name no currency.
      * @param bool $overpaid Keep only orders holding more than they ask.
      *
-     * @return int[] Matching order ids.
+     * @return int[] Matching order ids, as the check kept them.
      *
      * @since  2.0.0
      */
     private function factFilteredIds(bool $needsReconciliation, bool $overpaid): array
     {
-        $db = $this->getDatabase();
-        $conditions = [];
+        $store = new ReconciliationStore(db: TransactionState::driver(db: $this->getDatabase()));
+        $matching = [];
 
         if ($needsReconciliation) {
-            $conditions[] = 'EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_documents', 'fd')
-                . ' WHERE ' . $db->quoteName('fd.id_order') . ' = ' . $db->quoteName('fa.id')
-                . ' AND ' . $db->quoteName('fd.status') . ' = ' . DocumentHelper::STATUS_ISSUED . ')';
+            $matching = $store->orderIds(section: ReconciliationStore::SECTION_NEEDS);
         }
 
         if ($overpaid) {
-            $conditions[] = 'EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_order_payments', 'fp')
-                . ' WHERE ' . $db->quoteName('fp.id_order') . ' = ' . $db->quoteName('fa.id')
-                . ' AND ' . $db->quoteName('fp.payment_type') . ' = ' . $db->quote('payment')
-                . ' AND ' . $db->quoteName('fp.transaction_status') . ' = ' . $db->quote('completed') . ')';
-        }
-
-        $candidates = array_map('intval', $db->setQuery(
-            $db->getQuery(true)
-                ->select($db->quoteName('fa.id'))
-                ->from($db->quoteName('#__alfa_orders', 'fa'))
-                ->where('(' . implode(' OR ', $conditions) . ')'),
-        )->loadColumn() ?: []);
-
-        $matching = [];
-
-        // An order that names no currency has no facts to be judged by, and
-        // it is the one that needs repair before anything else can be done
-        // with it: "needs reconciliation" lists it too. One statement, read
-        // only while that filter is on.
-        if ($needsReconciliation) {
-            $matching = array_map('intval', $db->setQuery(
-                $db->getQuery(true)
-                    ->select($db->quoteName('fa.id'))
-                    ->from($db->quoteName('#__alfa_orders', 'fa'))
-                    ->where('NOT EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_currencies', 'fc')
-                        . ' WHERE ' . $db->quoteName('fc.id') . ' = ' . $db->quoteName('fa.id_currency') . ')'),
-            )->loadColumn() ?: []);
-        }
-
-        foreach (array_chunk($candidates, 500) as $chunk) {
-            foreach (ReconciliationFacts::forOrders($chunk) as $orderId => $facts) {
-                if ($needsReconciliation && $facts->needs_reconciliation) {
-                    $matching[] = (int) $orderId;
-
-                    continue;
-                }
-
-                if ($overpaid && $facts->overpaid) {
-                    $matching[] = (int) $orderId;
-                }
-            }
+            $matching = [...$matching, ...$store->orderIds(section: ReconciliationStore::SECTION_OVERPAID)];
         }
 
         return array_values(array_unique($matching));
+    }
+
+    /**
+     * Where the reconciliation check stands, for the note the list shows while one of its filters is on.
+     *
+     * @return array|null See ReconciliationStore::status(); null while neither filter is on.
+     *
+     * @since  3.0.0
+     */
+    public function getReconciliationStatus(): ?array
+    {
+        $on = static fn ($value): bool => \in_array(strtolower(trim((string) $value)), ['1', 'true'], true);
+
+        if (!$on($this->getState('filter.reconciliation', '')) && !$on($this->getState('filter.overpaid', ''))) {
+            return null;
+        }
+
+        return (new ReconciliationStore(db: TransactionState::driver(db: $this->getDatabase())))->status();
     }
 
     /**
@@ -255,7 +233,9 @@ class OrdersModel extends AlfaListModel
 
         // "An order with a payment like this", optionally within the window on the
         // payment's own date column.
-        $paymentLike = static function (array $where, ?string $dateColumn) use ($db, $localStart, $localEnd): string {
+        // The REST API's bounds are UTC; the screen's are the shop's.
+        $zone = AlfaHelper::boundsZone(stated: $this->getState('filter.date_zone'));
+        $paymentLike = static function (array $where, ?string $dateColumn) use ($db, $localStart, $localEnd, $zone): string {
             $sub = $db->getQuery(true)
                 ->select('1')
                 ->from($db->quoteName('#__alfa_order_payments', 'p'))
@@ -266,7 +246,7 @@ class OrdersModel extends AlfaListModel
             }
 
             if ($dateColumn !== null) {
-                AlfaHelper::applyDateRange(query: $sub, column: $dateColumn, localStart: $localStart, localEnd: $localEnd);
+                AlfaHelper::applyDateRange(query: $sub, column: $dateColumn, localStart: $localStart, localEnd: $localEnd, zone: $zone);
             }
 
             return 'EXISTS (' . (string) $sub . ')';
@@ -427,15 +407,53 @@ class OrdersModel extends AlfaListModel
         }
 
         try {
-            // State holds SHOP-LOCAL bounds; the cutoff is UTC. Convert the same way
-            // AlfaHelper::applyDateRange() does, then compare: both are 'Y-m-d H:i:s',
-            // so string order is chronological order.
-            $startUtc = Factory::getDate($localStart, AlfaHelper::shopTimezone())->toSql();
+            // State holds SHOP-LOCAL bounds (UTC ones from the REST API); the cutoff is
+            // UTC. Convert the same way AlfaHelper::applyDateRange() does, then compare: both are
+            // 'Y-m-d H:i:s', so string order is chronological order.
+            $startUtc = Factory::getDate($localStart, AlfaHelper::boundsZone(stated: $this->getState('filter.date_zone')) ?? AlfaHelper::shopTimezone())->toSql();
         } catch (Exception) {
             return null;                    // unparseable bound: the query drops it too
         }
 
         return $startUtc >= DashboardStatsService::staleBefore() ? Text::_($label) : null;
+    }
+
+    /**
+     * The filter form, without the dispute filter while the shop has recorded no card dispute: a filter that
+     * can match nothing only puzzles the reader.
+     *
+     * @param array $data The data expected for the form.
+     * @param bool $loadData Whether the form's data is loaded.
+     *
+     * @return \Joomla\CMS\Form\Form|null
+     *
+     * @since  3.0.0
+     */
+    public function getFilterForm($data = [], $loadData = true)
+    {
+        $form = parent::getFilterForm($data, $loadData);
+
+        if ($form !== null && !$this->anyDisputeRecorded()) {
+            $form->removeField('dispute', 'filter');
+        }
+
+        return $form;
+    }
+
+    /**
+     * Whether any card dispute was ever recorded on an order of this shop.
+     *
+     * @since  3.0.0
+     */
+    private function anyDisputeRecorded(): bool
+    {
+        $db = $this->getDatabase();
+        $query = $db->getQuery(true)
+            ->select('1')
+            ->from($db->quoteName('#__alfa_order_disputes'))
+            ->setLimit(1);
+
+        return (int) $db->setQuery($query)->loadResult() === 1;
     }
 
     /**
@@ -449,21 +467,45 @@ class OrdersModel extends AlfaListModel
      */
     protected function getStoreId($id = '')
     {
-        $filters = [];
-
         // toArray(), not getProperties(): the API app injects a plain Registry
         // as model state (ApiController) and only toArray() exists on both.
-        foreach ($this->getState()->toArray() as $key => $value) {
-            if (str_starts_with((string) $key, 'filter.')) {
-                $filters[$key] = $value;
-            }
+        return parent::getStoreId(AlfaHelper::listStoreId($id, $this->getState()->toArray()));
+    }
+
+    /**
+     * The condition of the Dispute filter on the list's alias a: an order with a dispute in a state (undecided: an
+     * inquiry, an open chargeback or one under review), or one to answer within seven days; null for a value the filter
+     * does not know.
+     *
+     * @param \Joomla\Database\DatabaseInterface $db The connection.
+     * @param string $filter The value: undecided, inquiry, open, under_review, won, lost, closed or due.
+     *
+     * @since  3.0.0
+     */
+    public static function disputeCondition(\Joomla\Database\DatabaseInterface $db, string $filter): ?string
+    {
+        $states = match ($filter) {
+            'undecided' => DisputeLedger::UNDECIDED_STATES,
+            'inquiry', 'open', 'under_review', 'won', 'lost', 'closed' => [$filter],
+            'due' => [DisputeLedger::STATE_INQUIRY, DisputeLedger::STATE_OPEN],
+            default => null,
+        };
+
+        if ($states === null) {
+            return null;
         }
 
-        ksort($filters);
+        $condition = 'EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_order_disputes', 'fd')
+            . ' WHERE ' . $db->quoteName('fd.id_order') . ' = ' . $db->quoteName('a.id')
+            . ' AND ' . $db->quoteName('fd.state') . ' IN (' . implode(',', array_map([$db, 'quote'], $states)) . ')';
 
-        $id .= ':' . serialize($filters);
+        if ($filter === 'due') {
+            $condition .= ' AND ' . $db->quoteName('fd.evidence_sent_at') . ' IS NULL'
+                . ' AND ' . $db->quoteName('fd.evidence_due_by') . ' IS NOT NULL'
+                . ' AND ' . $db->quoteName('fd.evidence_due_by') . ' <= ' . $db->quote(Factory::getDate('+7 days', 'UTC')->toSql());
+        }
 
-        return parent::getStoreId($id);
+        return $condition . ')';
     }
 
     /**
@@ -489,14 +531,14 @@ class OrdersModel extends AlfaListModel
         // names, method names, colors) comes from lookup tables in
         // getItems(); no point JOINing for 3-row reference tables.
         //
-        // No DISTINCT: the one join is the editor by primary key and every filter is a
+        // No DISTINCT: the one join is the lock's holder by primary key and every filter is a
         // WHERE (plugins: EXISTS only), so no order can appear twice. DISTINCT over a.*
         // made the database build and sort every order before taking the page (66 ms at
         // 17,000 orders; the page alone is read from the primary key in under 1 ms).
         $query->select($this->getState('list.select', 'a.*'));
 
-        // Last editor name (for checkout lock display)
-        $query->select($db->quoteName('uc.name', 'editor'));
+        // The name of the user holding the order's edit lock, for the list's padlock.
+        $query->select($db->quoteName('uc.name', 'uEditor'));
 
         // The customer is the order's own snapshot (a.customer_name /
         // a.customer_email / a.customer_is_guest, already in a.*): guests and
@@ -506,7 +548,7 @@ class OrdersModel extends AlfaListModel
         // FROM + JOINs
         $query->from($db->quoteName('#__alfa_orders', 'a'));
 
-        // Last editor (for checked_out display)
+        // The user holding the edit lock.
         $query->join(
             'LEFT',
             $db->quoteName('#__users', 'uc'),
@@ -564,6 +606,17 @@ class OrdersModel extends AlfaListModel
             $query->where($db->quoteName('a.customer_email') . ' = ' . $db->quote($emailFilter));
         }
 
+        // Where orders came from (the REST API's filter[source]: storefront, admin, renewal, api, or the channel a
+        // client named) and the other system's id of an order (filter[external_source], filter[external_reference],
+        // each matched whole on idx_external_reference); an empty value is no filter.
+        foreach (['source', 'external_source', 'external_reference'] as $column) {
+            $value = (string) $this->getState('filter.' . $column, '');
+
+            if ($value !== '') {
+                $query->where($db->quoteName('a.' . $column) . ' = ' . $db->quote($value));
+            }
+        }
+
         // Payment - Fulfilment - Waiting
         // Three plain filters; the dashboard's "Worth a look" tiles land on
         // combinations of them with the very predicates they counted with, so the
@@ -601,12 +654,50 @@ class OrdersModel extends AlfaListModel
         }
 
         if (!\in_array($payment, ['failed', 'refunded'], true)) {
-            // a.created is UTC; state holds SHOP-LOCAL bounds (what the calendars show).
+            // a.created is UTC; state holds SHOP-LOCAL bounds (what the calendars show), or UTC ones from the REST API
+            // (filter.date_zone).
             AlfaHelper::applyDateRange(
                 query:      $query,
                 column:     'a.created',
                 localStart: $localStart,
                 localEnd:   $localEnd,
+                zone:       AlfaHelper::boundsZone(stated: $this->getState('filter.date_zone')),
+            );
+        }
+
+        // Disputes: an order with a case in the state asked, or with one to answer within seven days.
+        $dispute = (string) $this->getState('filter.dispute', '');
+
+        if ($dispute !== '') {
+            $condition = self::disputeCondition(db: $db, filter: $dispute);
+
+            if ($condition !== null) {
+                $query->where($condition);
+            }
+        }
+
+        // The REST API's bound: an inquiry or open chargeback with no evidence sent, to be answered before a UTC time.
+        $dueBefore = trim((string) $this->getState('filter.dispute_due_before', ''));
+
+        if (preg_match('/^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}:\d{2})?$/', $dueBefore) === 1) {
+            $query->where('EXISTS (SELECT 1 FROM ' . $db->quoteName('#__alfa_order_disputes', 'fdd')
+                . ' WHERE ' . $db->quoteName('fdd.id_order') . ' = ' . $db->quoteName('a.id')
+                . ' AND ' . $db->quoteName('fdd.state') . ' IN (' . $db->quote(DisputeLedger::STATE_INQUIRY) . ', ' . $db->quote(DisputeLedger::STATE_OPEN) . ')'
+                . ' AND ' . $db->quoteName('fdd.evidence_sent_at') . ' IS NULL'
+                . ' AND ' . $db->quoteName('fdd.evidence_due_by') . ' < ' . $db->quote(\strlen($dueBefore) === 10 ? $dueBefore . ' 00:00:00' : $dueBefore) . ')');
+        }
+
+        // The REST API's filter[changed_since]: the orders that changed at or after a UTC time, read by the controller
+        // to the microsecond. Every change of an order writes an entry in its history (its placement, status, details,
+        // lines, payments, parcels, disputes and coupons), kept to the second: the bound is taken to its second, so an
+        // order changed within that second is listed (once more, rather than never). A range read on idx_created.
+        $changedSince = (string) $this->getState('filter.changed_since', '');
+
+        if ($changedSince !== '') {
+            $query->where(
+                $db->quoteName('a.id') . ' IN (SELECT ' . $db->quoteName('id_order')
+                . ' FROM ' . $db->quoteName('#__alfa_order_activity_log')
+                . ' WHERE ' . $db->quoteName('created') . ' >= ' . $db->quote(substr($changedSince, 0, 19)) . ')',
             );
         }
 
@@ -623,29 +714,17 @@ class OrdersModel extends AlfaListModel
         // The contract for handlers is unchanged: EXISTS subqueries only, and
         // nothing added while the plugin's filter is inactive.
 
-        // Search
+        // Search: by keys only, never a scan of every order. The number (#123 or 123), the beginning of the reference,
+        // of the customer's e-mail or name on the order, or of a later word of that name (customer_name_rest, kept by the
+        // database: a surname written second), and the orders of the accounts whose name, username or e-mail begins
+        // with it, so an order placed before the snapshot existed is still found by the name the grid shows for it
+        // (OrderIdentity falls back the same way). Each part reads its own key; their union names the orders.
         $search = $this->getState('filter.search');
         if (!empty($search)) {
             if (stripos($search, 'id:') === 0) {
                 $query->where('a.id = ' . (int) substr($search, 3));
             } else {
-                $search = $db->quote('%' . $db->escape($search, true) . '%');
-                // The snapshot first; the account as well, so an order placed
-                // before the snapshot existed is still found by the name the
-                // grid shows for it (OrderIdentity falls back the same way).
-                $query->where('(' .
-                    'a.customer_name LIKE ' . $search . ' OR ' .
-                    'a.customer_email LIKE ' . $search . ' OR ' .
-                    'a.reference LIKE ' . $search . ' OR ' .
-                    'a.payment_method_name LIKE ' . $search . ' OR ' .
-                    // Correlated on purpose: one primary-key lookup per scanned
-                    // order, instead of an IN-subquery the optimiser may turn
-                    // into a full scan of #__users per row.
-                    'EXISTS (SELECT 1 FROM ' . $db->quoteName('#__users', 'su')
-                        . ' WHERE ' . $db->quoteName('su.id') . ' = ' . $db->quoteName('a.id_user')
-                        . ' AND (' . $db->quoteName('su.name') . ' LIKE ' . $search
-                        . ' OR ' . $db->quoteName('su.email') . ' LIKE ' . $search . '))' .
-                    ')');
+                $query->where($db->quoteName('a.id') . ' IN (' . self::searchedSql(db: $db, search: (string) $search) . ')');
             }
         }
 
@@ -654,9 +733,48 @@ class OrdersModel extends AlfaListModel
         $orderDirn = $this->state->get('list.direction', 'DESC');
         if ($orderCol && $orderDirn) {
             $query->order($db->quoteName($orderCol) . ' ' . (strtoupper((string) $orderDirn) === 'DESC' ? 'DESC' : 'ASC'));
+            $this->orderByKeyLast($query, (string) $orderCol, (string) $orderDirn);
         }
 
         return $query;
+    }
+
+    /**
+     * The orders a search names, as a subquery of their ids: a union of reads each on its own key, so the list never
+     * scans every order. The number (#123 or 123, the primary key), the reference (equal or beginning with it), the
+     * beginning of the customer's e-mail, of the customer's name or of a later word of it (customer_name_rest), and the
+     * orders of the accounts whose name, username or e-mail begins with it (Joomla's keys on #__users, then the orders'
+     * key on id_user). Case and accents follow the columns' collation, as before.
+     *
+     * @param DatabaseInterface $db The connection.
+     * @param string $search The search as typed.
+     *
+     * @since  3.0.0
+     */
+    public static function searchedSql(DatabaseInterface $db, string $search): string
+    {
+        $search = trim($search);
+        $orders = $db->quoteName('#__alfa_orders');
+        $begins = $db->quote($db->escape($search, true) . '%');
+        $id = $db->quoteName('id');
+        $parts = [
+            'SELECT ' . $id . ' FROM ' . $orders . ' WHERE ' . $db->quoteName('reference') . ' LIKE ' . $begins,
+            'SELECT ' . $id . ' FROM ' . $orders . ' WHERE ' . $db->quoteName('customer_email') . ' LIKE ' . $begins,
+            'SELECT ' . $id . ' FROM ' . $orders . ' WHERE ' . $db->quoteName('customer_name') . ' LIKE ' . $begins,
+            'SELECT ' . $id . ' FROM ' . $orders . ' WHERE ' . $db->quoteName('customer_name_rest') . ' LIKE ' . $begins,
+        ];
+
+        if (preg_match('/^#?(\d{1,10})$/', $search, $number) === 1) {
+            $parts[] = 'SELECT ' . $id . ' FROM ' . $orders . ' WHERE ' . $id . ' = ' . (int) $number[1];
+        }
+
+        foreach (['name', 'username', 'email'] as $column) {
+            $parts[] = 'SELECT ' . $db->quoteName('o.id') . ' FROM ' . $db->quoteName('#__users', 'u')
+                . ' INNER JOIN ' . $orders . ' AS ' . $db->quoteName('o') . ' ON ' . $db->quoteName('o.id_user') . ' = ' . $db->quoteName('u.id')
+                . ' WHERE ' . $db->quoteName('u.' . $column) . ' LIKE ' . $begins;
+        }
+
+        return 'SELECT ' . $db->quoteName('found.id') . ' FROM (' . implode(' UNION ', $parts) . ') AS ' . $db->quoteName('found');
     }
 
     /**
@@ -712,6 +830,20 @@ class OrdersModel extends AlfaListModel
         $discountsData = $this->batchLoadDiscounts($orderIds);
         $contributionsData = $this->batchLoadContributions($orderIds);
 
+        // The undecided disputes of the page's orders, for the badge.
+        $db = $this->getDatabase();
+        $disputed = KeyedColumn::read(
+            db: $db,
+            query: $db->getQuery(true)
+                ->select([$db->quoteName('id_order'), 'COUNT(*) AS ' . $db->quoteName('n')])
+                ->from($db->quoteName('#__alfa_order_disputes'))
+                ->whereIn($db->quoteName('id_order'), $orderIds)
+                ->whereIn($db->quoteName('state'), DisputeLedger::UNDECIDED_STATES, ParameterType::STRING)
+                ->group($db->quoteName('id_order')),
+            key: 'id_order',
+            column: 'n',
+        );
+
         // Lookup tables (tiny: 3-10 rows each, cached per request)
         // AlfaHelper is the single source of truth for these lookups.
         // Static cache: first call queries DB, all subsequent calls
@@ -723,6 +855,7 @@ class OrdersModel extends AlfaListModel
         // Process each order
         foreach ($items as $item) {
             $id = (int) $item->id;
+            $item->disputes_undecided = (int) ($disputed[$id] ?? 0);
 
             // Attach names + colors from lookup tables
             // Replaces the os/pm/sm JOINs in getListQuery().
@@ -885,21 +1018,24 @@ class OrdersModel extends AlfaListModel
             // never a bare number, which reads as money in the shop's.
             $notice = $item->currency_notice;
 
-            // Each unit by the one unit rule, from the line's own quantity and
-            // total in the same tax space; the agreed custom rate is a gross
+            // Each unit by the one unit rule: the stored price the line was
+            // priced at where it carries one, else from the line's own quantity
+            // and total in the same tax space; the agreed custom rate is a gross
             // rate and is passed beside the gross unit only.
             foreach ($item->_items as $oi) {
                 $oi->unit_price_tax_incl_formatted = $currency !== null
-                    ? $currency->formatUnit(
+                    ? $currency->formatLineUnit(
                         unit: $oi->unit_price_tax_incl ?? 0,
+                        stored: $oi->stated_unit_tax_incl ?? null,
                         lineTotal: $oi->total_price_tax_incl ?? 0,
                         quantity: $oi->quantity ?? 0,
                         rate: $oi->custom_unit_price_tax_incl ?? null,
                     )
                     : $notice;
                 $oi->unit_price_tax_excl_formatted = $currency !== null
-                    ? $currency->formatUnit(
+                    ? $currency->formatLineUnit(
                         unit: $oi->unit_price_tax_excl ?? 0,
+                        stored: $oi->stated_unit_tax_excl ?? null,
                         lineTotal: $oi->total_price_tax_excl ?? 0,
                         quantity: $oi->quantity ?? 0,
                     )
@@ -950,8 +1086,7 @@ class OrdersModel extends AlfaListModel
                 $item->discount_total_money = Money::of($totals->discount_tax_incl, $currency);
                 // What is still due: the facts' own balance, the figure the
                 // order's totals card shows as Balance Due, never a second
-                // subtraction. None when nothing is due; an overpaid order
-                // shows what it showed before (since 2.1.0).
+                // subtraction. None when nothing is due or the order is overpaid.
                 $item->balance_due_money = $facts->money->balance->isPositive() ? $facts->money->balance : null;
             }
         }
@@ -1089,6 +1224,8 @@ class OrdersModel extends AlfaListModel
                 $db->quoteName('oi.total_price_tax_incl'),
                 $db->quoteName('oi.total_price_tax_excl'),
                 $db->quoteName('oi.custom_unit_price_tax_incl'),
+                $db->quoteName('oi.stated_unit_tax_excl'),
+                $db->quoteName('oi.stated_unit_tax_incl'),
                 $db->quoteName('oi.discount_percent'),
                 $db->quoteName('oi.discount_amount_tax_incl'),
             ])

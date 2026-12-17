@@ -143,11 +143,9 @@ abstract class FormFieldsPlugin extends CMSPlugin implements SubscriberInterface
             }
         }
 
-        // SHOWON: these params belong to the showon engine; never attributes.
-        // 'showon_builder' is dead legacy data (old subform) still present in
-        // pre-migration rows; never an attribute, always skip it. The Layout
-        // setting is how a stored value is shown, not the input (2.2.1).
-        $showonParamKeys = ['showon', 'showon_builder', FieldsHelper::DISPLAY_LAYOUT];
+        // SHOWON: the showon param belongs to the showon engine; never an attribute. The Layout setting is how a
+        // stored value is shown, not the input.
+        $showonParamKeys = ['showon', FieldsHelper::DISPLAY_LAYOUT];
 
         foreach ($params->toArray() as $key => $param) {
             if (in_array($key, $alwaysForward, true) || in_array($key, $showonParamKeys, true)) {
@@ -175,10 +173,11 @@ abstract class FormFieldsPlugin extends CMSPlugin implements SubscriberInterface
             $node->setAttribute('readonly', 'true');
         }
 
-        // SHOWON: fixed attributes read by media/com_alfa/js/showon.js.
-        // - showonname/showontype: EVERY field (so any field can be a trigger)
+        // SHOWON: fixed attributes the showon engine reads (media/com_alfa/js/site/showon/).
+        // - showonname/showontype: EVERY field (so any field can be a trigger); the name is the field's number, the
+        //   prefix of its address in a rule (12.value), so a rule never depends on the field's key
         // - showonrule: only when the field carries a rule (it is a listener)
-        $node->setAttribute('showonname', (string) $field->field_name);
+        $node->setAttribute('showonname', (string) (int) $field->id);
         $node->setAttribute('showontype', (string) $field->type);
 
         $showonRule = (string) $params->get('showon', '');

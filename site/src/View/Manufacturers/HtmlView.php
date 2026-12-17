@@ -12,9 +12,12 @@ namespace Alfa\Component\Alfa\Site\View\Manufacturers;
 // No direct access
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Site\View\HtmlView as BaseHtmlView;
 use Exception;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Form\Form;
 use Joomla\CMS\Language\Text;
 
 /**
@@ -24,6 +27,12 @@ use Joomla\CMS\Language\Text;
  */
 class HtmlView extends BaseHtmlView
 {
+    /**
+     * @var string The page's class on the wrapper.
+     * @since  3.0.0
+     */
+    protected string $pageClass = 'manufacturers-list-page';
+
     protected $items;
 
     protected $pagination;
@@ -32,6 +41,20 @@ class HtmlView extends BaseHtmlView
 
     protected $params;
     protected $showFilters;
+
+    /**
+     * The list's filter form, for the search tools; null when the model has none.
+     *
+     * @since  3.0.0
+     */
+    public ?Form $filterForm = null;
+
+    /**
+     * The filters the list applies.
+     *
+     * @since  3.0.0
+     */
+    public array $activeFilters = [];
 
     /**
      * Display the view
@@ -50,7 +73,7 @@ class HtmlView extends BaseHtmlView
         $this->state = $this->get('State');
         $this->items = $this->get('Items');
         $this->pagination = $this->get('Pagination');
-        $this->params = $app->getParams('com_alfa');
+        $this->params = PageParams::of($app);
 
         // Alternative main layout: explicit menu/request layout wins, otherwise the
         // menu-merged params (menu item, then global config) decide.
@@ -84,7 +107,7 @@ class HtmlView extends BaseHtmlView
      */
     protected function _prepareDocument()
     {
-        $app = Factory::getApplication();
+        $app = WebApp::of(Factory::getApplication());
         $menus = $app->getMenu();
         $title = null;
 

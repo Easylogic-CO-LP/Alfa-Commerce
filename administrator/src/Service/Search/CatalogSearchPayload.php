@@ -98,13 +98,13 @@ final class CatalogSearchPayload
      *                         was-price worth showing.
      *
      * @return array{contract: int, query: string, total: int,
-     *               event: int|string|null, order: string, redirect: string|null,
+     *               event: int|string|null, order: string, redirect: string|null, partial: bool,
      *               sections: object, suggestions: list<array{text: string, type: string|null}>}
      *         `sections` is an object map of section name => list of
      *         `{id, name, url, description}`, carrying only the sections that have rows.
      *         `event` is the opaque attribution handle (null = search not recorded) a
      *         consumer rendering its own results page stamps on the click beacon.
-     *         `order` (2.2.0) is the order the products are shown in: `relevance`, or
+     *         `order` is the order the products are shown in: `relevance`, or
      *         `sort:<key>:<direction>`; a product's position is its index in
      *         sections.products plus 1 (the endpoint sends no per-row position).
      *         `redirect` non-null means: do not render sections; navigate there. Born
@@ -147,7 +147,7 @@ final class CatalogSearchPayload
             'query' => $query,
             'total' => $results->total(),
             'event' => $results->eventId,
-            // The order the products are shown in (2.2.0, additive within contract 3): the
+            // The order the products are shown in (additive within contract 3): the
             // items model's own, as it told a provider, never a constant. A product's position
             // is its index in sections.products plus 1.
             'order' => $results->order,
@@ -156,6 +156,9 @@ final class CatalogSearchPayload
             // always present so the empty and populated shapes stay identical.
             'elapsed' => $elapsedMs !== null ? round($elapsedMs, 2) : null,
             'redirect' => $results->redirect,
+            // Whether the products' search could not read every product while the shop builds its search index
+            // (additive within contract 3): a consumer says so beside the results.
+            'partial' => $results->partial,
             // CAST SO THE WIRE TYPE IS STABLE. `sections` is a MAP keyed by section name, but
             // PHP's empty array encodes as JSON `[]` while a populated one encodes as `{}`,
             // so a no-results response would hand a typed consumer an array where it expects
@@ -177,7 +180,8 @@ final class CatalogSearchPayload
      *
      * @param string[] $fields Requested enrichment names; unknown names are ignored.
      *
-     * @return array<string, callable(CatalogSearchHit): array<string, string|null>>
+     * @return array<string, callable(CatalogSearchHit): array<string, mixed>> Each reader's fragment: picture addresses, money
+     *                                                                         structures or nulls under its keys.
      *
      * @since  2.0.0
      */

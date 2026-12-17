@@ -29,13 +29,18 @@ if ($cards === []) {
 }
 
 ?>
-<section class="alfa-cards <?php echo htmlspecialchars($class, ENT_QUOTES, 'UTF-8'); ?>"
+<section class="dash-cards <?php echo htmlspecialchars($class, ENT_QUOTES, 'UTF-8'); ?>"
     data-screen="<?php echo htmlspecialchars($screen, ENT_QUOTES, 'UTF-8'); ?>"
     data-surface="<?php echo htmlspecialchars($surface, ENT_QUOTES, 'UTF-8'); ?>">
 
     <?php foreach ($cards as $card) : ?>
         <?php
-        $html = LayoutHelper::render($card['layout'], $card, $card['layout_base']);
+        $html = LayoutHelper::render(
+            $card['layout'],
+            $card,
+            $card['layout_base'],
+            ['component' => 'com_alfa', 'client' => 1],
+        );
 
         if (trim($html) === '') {
             // A layout that renders nothing is a contributor's mistake, not an empty
@@ -52,7 +57,7 @@ if ($cards === []) {
         }
         ?>
         <?php // The width is a percentage the card asked for; the grid does the arithmetic. ?>
-        <div class="alfa-card" style="--alfa-card-width: <?php echo (int) $card['width']; ?>%"
+        <div class="dash-card" style="--alfa-card-width: <?php echo (int) $card['width']; ?>%"
             data-card="<?php echo htmlspecialchars($card['id'], ENT_QUOTES, 'UTF-8'); ?>"
             data-width="<?php echo (int) $card['width']; ?>"
             data-owner="<?php echo htmlspecialchars($card['owner_group'] . ':' . $card['owner_name'], ENT_QUOTES, 'UTF-8'); ?>"

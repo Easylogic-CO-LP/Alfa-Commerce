@@ -11,10 +11,13 @@ namespace Alfa\Component\Alfa\Site\Controller;
 
 use Alfa\Component\Alfa\Administrator\Event\Payments\PaymentWebhookEvent;
 use Alfa\Component\Alfa\Administrator\Event\Shipments\ShipmentWebhookEvent;
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
+use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use InvalidArgumentException;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
@@ -23,7 +26,7 @@ use Throwable;
 \defined('_JEXEC') or die;
 
 /**
- * The provider callback endpoints' delivery to the plugin of record (2.2.0, design 2.15.5):
+ * The provider callback endpoints' delivery to the plugin of record:
  * the plugin the address names, booted through the plugin helper, the event delivered to its declared handler; never
  * another plugin. A webhook that cannot be processed is never acknowledged: a plugin of record that is disabled,
  * missing or cannot be loaded is answered 503 with Retry-After (the provider keeps retrying) and raises one
@@ -77,11 +80,12 @@ trait ProviderCallbacks
         }
 
         // Anything leaving the handler, a PluginUnavailable of a nested call included, is the handler's failure: 500, so
-        // the provider retries; never the plugin of record's unavailability.
+        // the provider retries; never the plugin of record's unavailability. The e-mails owed by what the handler
+        // records are the background's: the provider's request never waits for the mail server, nor times out on it.
         try {
-            $plugins->dispatchTo($plugin, $event);
+            Tasks::mailInBackground(static fn () => $plugins->dispatchTo($plugin, $event));
         } catch (Throwable $e) {
-            Log::add('Webhook: ' . $id . ' failed while processing (' . $e::class . ': ' . $e->getMessage() . '); answered 500 so the provider retries.', Log::ERROR, 'com_alfa.plugins');
+            Log::add('Webhook: ' . $id . ' failed while processing (' . $e::class . ': ' . ErrorText::of($e) . '); answered 500 so the provider retries.', Log::ERROR, 'com_alfa.plugins');
             $this->answerWebhook(500, '');
 
             return;
@@ -102,21 +106,23 @@ trait ProviderCallbacks
      */
     private function refuseDelivery(PluginId $id, PluginUnavailable $unavailable): void
     {
+        $app = WebApp::of($this->app);
+
         if (!self::isPluginOfRecord($id)) {
             $this->answerWebhook(404, 'Not found');
 
             return;
         }
 
-        Log::add('Webhook: ' . $id . ' cannot take the delivery (' . $unavailable->reason . ': ' . $unavailable->getMessage() . '); answered 503, the provider retries.', Log::WARNING, 'com_alfa.plugins');
+        Log::add('Webhook: ' . $id . ' cannot take the delivery (' . $unavailable->reason . ': ' . ErrorText::of($unavailable) . '); answered 503, the provider retries.', Log::WARNING, 'com_alfa.plugins');
 
         try {
             NotificationHelper::pluginUnavailable($id, $unavailable->reason);
         } catch (Throwable $e) {
-            Log::add('Webhook: the alert for ' . $id . ' could not be written: ' . $e->getMessage(), Log::ERROR, 'com_alfa.plugins');
+            Log::add('Webhook: the alert for ' . $id . ' could not be written: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.plugins');
         }
 
-        $this->app->setHeader('Retry-After', (string) self::$retryAfterSeconds, true);
+        $app->setHeader('Retry-After', (string) self::$retryAfterSeconds, true);
         $this->answerWebhook(503, '');
     }
 
@@ -162,9 +168,9 @@ trait ProviderCallbacks
      */
     private function answerWebhook(int $code, string $body, string $contentType = 'text/plain; charset=utf-8'): void
     {
-        $app = $this->app;
+        $app = WebApp::of($this->app);
 
-        $app->setHeader('status', $code, true);
+        $app->setHeader('status', (string) $code, true);
         $app->setHeader('Content-Type', $contentType, true);
         $app->sendHeaders();
 

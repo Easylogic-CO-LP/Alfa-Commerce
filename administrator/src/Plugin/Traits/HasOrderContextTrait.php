@@ -11,6 +11,9 @@
 
 namespace Alfa\Component\Alfa\Administrator\Plugin\Traits;
 
+use Alfa\Component\Alfa\Administrator\Helper\Models;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
+use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Site\Service\Order\Order;
 use Joomla\CMS\Factory;
 
@@ -44,6 +47,8 @@ trait HasOrderContextTrait
      * one `$event->getOrder()` gives: two shapes behind one name is how a
      * gateway ends up written against whichever it was tested with.
      *
+     * @api READ ONLY: the order as the Order reader the events hand over, or null.
+     *
      * @param int $orderId Order PK.
      *
      * @return Order|null NULL when the id names nothing.
@@ -56,9 +61,7 @@ trait HasOrderContextTrait
             return null;
         }
 
-        $order = Factory::getApplication()->bootComponent('com_alfa')
-            ->getMVCFactory()
-            ->createModel('Order', 'Administrator', ['ignore_request' => true])
+        $order = Models::create(OrderModel::class, ['ignore_request' => true])
             ->getItem($orderId);
 
         return is_object($order) && !empty($order->id) ? Order::of($order) : null;
@@ -70,14 +73,16 @@ trait HasOrderContextTrait
      * The ORDER's language, not the admin's and not whatever the storefront is
      * showing: a webhook, a carrier callback or a cron-driven retry runs with
      * no customer session at all, and the buyer still deserves their own
-     * language on a payment page or a tracking email. Falls back to the site
-     * language when the order names none.
+     * language on a payment page or a tracking email. When the order names
+     * none, the site's default language (Joomla's Languages options).
      *
      * Returns the full tag ('el-GR'). Gateways and carriers accept different
      * shapes (two-letter ISO, full tag, their own whitelist), so narrowing is
      * the plugin's job:
      *
      *     $code = strtolower(substr($this->orderLanguage($order), 0, 2));
+     *
+     * @api READ ONLY: the order's full language tag, the site's when the order names none.
      *
      * @param Order|int $order The order, or its PK.
      *
@@ -115,6 +120,8 @@ trait HasOrderContextTrait
             }
         }
 
-        return (string) Factory::getApplication()->getLanguage()->getTag();
+        // The site's default language as Alfa Commerce defines it, the one definition: never the language of the
+        // request that runs this (an administrator's own, a webhook's), which is not the buyer's.
+        return MultilingualHelper::getDefaultLanguageCode();
     }
 }

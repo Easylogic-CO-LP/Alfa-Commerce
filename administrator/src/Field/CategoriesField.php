@@ -12,12 +12,15 @@ namespace Alfa\Component\Alfa\Administrator\Field;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Field\Traits\HasFailClosedOptionsTrait;
+use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\CatalogAccessPolicy;
-use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryPickerPolicy;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Field\ListField;
+use Joomla\CMS\MVC\Model\ListModel;
 use Throwable;
 
 class CategoriesField extends ListField
@@ -33,18 +36,12 @@ class CategoriesField extends ListField
      * is set on a self-referential picker, disables the current node and its
      * descendants to prevent a category from becoming its own parent (cycle).
      *
-     * In the administrator a categories picker follows CategoryPickerPolicy: a
+     * In the administrator a categories picker follows RecordPickerPolicy: a
      * category that is archived or trashed, or that sits inside an archived or
      * trashed category, is listed only while the field already holds it, and
      * every state other than published (its own or its parents') is named after
      * the category. A list filter (allStates="true") lists every category,
-     * unmarked.
-     *
-     * A places picker (model="places") follows the market rule of
-     * CategoryPickerPolicy: a place is listed when it and every parent place
-     * are published, or while the field already holds it, and a held place
-     * that is not offered is named with its state. allStates="true" lists
-     * every place, unmarked (the place form's own parent).
+     * unmarked. Places have a picker of their own (PlacesField).
      *
      * @return array The option set keyed by 'cat-<id>'
      * @since  1.0.0
@@ -74,12 +71,11 @@ class CategoriesField extends ListField
         // Resolved once: a per-option membership test would be one query per category.
         $siteVisible = $app->isClient('site') ? self::visibleCategoryIds() : null;
 
-        // The administrator's rules for categories and for places (the storefront narrows on its own, below).
+        // The administrator's rule for categories (the storefront narrows on its own, below).
         $modelName = (string) ($this->element['model'] ?? 'categories');
         $everyState = (string) ($this->element['allStates'] ?? '') === 'true';
         $stateRule = $siteVisible === null && $modelName === 'categories' && !$everyState;
-        $placeRule = $siteVisible === null && $modelName === 'places' && !$everyState;
-        $held = $stateRule || $placeRule ? $this->heldIds() : [];
+        $held = $stateRule ? $this->heldIds() : [];
         $parentOf = [];
         $categories = $this->loadModelRows();
 
@@ -88,6 +84,11 @@ class CategoriesField extends ListField
 
             return $this->options;
         }
+
+        // In tree order, each category followed by its subcategories, siblings in the list's sort (by name unless the
+        // field asks another): the list gives the rows by parent, so every top category came first, then every second
+        // level one. The walks below (the descendants disabled, the subtree scope) read the rows in this order.
+        $categories = AlfaHelper::treeOrder(rows: $categories);
 
         $currentCategoryId = $disableDescendants
             ? $this->form->getData()->get($currentCategoryIdField)
@@ -117,7 +118,7 @@ class CategoriesField extends ListField
         }
 
         // Every node's parent and state, for the picker rule's walk up the tree.
-        $tree = $stateRule || $placeRule ? CategoryPickerPolicy::treeOf(rows: $categories) : [];
+        $tree = $stateRule ? RecordPickerPolicy::categoryTreeOf(rows: $categories) : [];
 
         foreach ($categories as $category) {
             // Subtree scope: skip everything outside the current category's subtree
@@ -168,18 +169,9 @@ class CategoriesField extends ListField
                 continue;
             }
 
-            $reason = match (true) {
-                $stateRule => CategoryPickerPolicy::reason(id: (int) $category->id, tree: $tree),
-                $placeRule => CategoryPickerPolicy::placeReason(id: (int) $category->id, tree: $tree),
-                default => null,
-            };
+            $reason = $stateRule ? RecordPickerPolicy::categoryReason(id: (int) $category->id, tree: $tree) : null;
 
-            if ($stateRule && !CategoryPickerPolicy::lists(reason: $reason, held: isset($held[(int) $category->id]))) {
-                continue;
-            }
-
-            // A market picker offers published places only; a place the record holds stays, named with its state.
-            if ($placeRule && !CategoryPickerPolicy::placeLists(reason: $reason, held: isset($held[(int) $category->id]))) {
+            if ($stateRule && !RecordPickerPolicy::lists(reason: $reason, held: isset($held[(int) $category->id]))) {
                 continue;
             }
 
@@ -209,11 +201,7 @@ class CategoriesField extends ListField
 
             $this->options['cat-' . $category->id] = [
                 'value' => $category->id,
-                'text' => match (true) {
-                    $stateRule => CategoryPickerPolicy::label(text: (string) $text, reason: $reason),
-                    $placeRule => CategoryPickerPolicy::placeLabel(text: (string) $text, reason: $reason),
-                    default => $text,
-                },
+                'text' => $stateRule ? RecordPickerPolicy::label(text: (string) $text, reason: $reason) : $text,
                 'disable' => $disableCurrent,
             ];
         }
@@ -235,19 +223,19 @@ class CategoriesField extends ListField
         $orderDir = (string) ($this->element['orderDir'] ?? 'ASC');
 
         try {
-            $model = Factory::getApplication()->bootComponent('com_alfa')->getMVCFactory()->createModel($modelName, 'Administrator');
+            // Without the request: the field is drawn on other screens (the products list's filters, a product's form),
+            // and a model that read the request would keep that screen's filters and page as the categories (or
+            // places) list's own, and would narrow the field by the filters that list holds.
+            $model = Models::factory()->createModel($modelName, 'Administrator', ['ignore_request' => true]);
 
-            if (!$model) {
+            if (!$model instanceof ListModel) {
                 return null;
             }
 
-            $model->getState('list.ordering');
             $model->setState('filter.state', '*');
             $model->setState('filter.search', '');
             $model->setState('list.limit', '0');
-            // Without this the model inherits the REQUEST's limitstart (e.g. a
-            // paginated listing's ?start=4) and core getStart() divides by the 0
-            // limit above: a 500 on any deep listing page with the filter panel.
+            // The whole tree from its first row: core getStart() divides by the limit when the start is above 0.
             $model->setState('list.start', 0);
             $model->setState('list.ordering', $orderBy);
             $model->setState('list.direction', $orderDir);
@@ -262,7 +250,7 @@ class CategoriesField extends ListField
     }
 
     /**
-     * The categories or places the field already holds (the record's own value), as a lookup map.
+     * The categories the field already holds (the record's own value), as a lookup map.
      *
      * @return array<int, true>
      *

@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One of the shop's labels (the Labels screen, LabelModel): its name per language in the language tables, its look,
+     where it shows on a card and on the product page (Not shown automatically: no slot there, drawn nowhere by itself
+     and kept in $this->item->labels for an override), its corner of the image (offered while
+     it sits in the image on a card or on the page), the categories whose products show it by themselves, whether the
+     storefront filters offer it, and when it is published. A product ticks it on its Labels tab. The look's fields
+     are label_look.xml's, put first by LabelLook::form(); the name below adds this form's own to the look's: kept in
+     the language tables, required. -->
+<form addfieldprefix="Alfa\Component\Alfa\Administrator\Field">
+    <fieldset>
+        <field name="name" multilingual_table="#__alfa_labels" multilingual_pk="id_label"
+               filter="safehtml" required="true" translateLabel="true" hint="COM_ALFA_FORM_LBL_LABEL_NAME"/>
+
+        <field name="id" type="text" label="JGLOBAL_FIELD_ID_LABEL" readonly="true" class="readonly" default="0" description="JGLOBAL_FIELD_ID_DESC"/>
+
+        <!-- The label's note: its ID and a template override's way to it; a label has no code for a text
+             (RecordnoteField). -->
+        <field name="record_note" type="recordnote" kind="label" class="alert alert-info"/>
+
+        <!-- The categories whose products show the label by themselves, besides the products given it one by one on
+             their Labels tab: the page sections' three fields, on one base with them (CategoryScope::labels()). With no
+             category the label shows only on the products given it, so whether the categories reach their subcategories
+             and the categories it is not shown in are shown once a category is chosen. -->
+        <field name="categories" type="categories" layout="joomla.form.field.list-fancy-select" multiple="true" showPath="true"
+               label="COM_ALFA_FORM_LBL_LABEL_CATEGORIES" description="COM_ALFA_FORM_DESC_LABEL_CATEGORIES"/>
+
+        <field name="with_subcategories" type="radio" layout="joomla.form.field.radio.switcher" default="1" filter="integer"
+               showon="categories!:"
+               label="COM_ALFA_FORM_LBL_LABEL_WITH_SUBCATEGORIES" description="COM_ALFA_FORM_DESC_LABEL_WITH_SUBCATEGORIES">
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
+        </field>
+
+        <field name="excluded_categories" type="categories" layout="joomla.form.field.list-fancy-select" multiple="true" showPath="true"
+               showon="categories!:"
+               label="COM_ALFA_FORM_LBL_LABEL_EXCLUDED_CATEGORIES" description="COM_ALFA_FORM_DESC_LABEL_EXCLUDED_CATEGORIES"/>
+
+        <field name="filterable" type="radio" layout="joomla.form.field.radio.switcher" default="1" filter="integer"
+               label="COM_ALFA_FORM_LBL_LABEL_FILTERABLE" description="COM_ALFA_FORM_DESC_LABEL_FILTERABLE">
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
+        </field>
+
+        <field
+                name="state"
+                type="list"
+                label="JSTATUS"
+                class="form-select-color-state"
+                default="1"
+                validate="options"
+        >
+            <option value="1">JPUBLISHED</option>
+            <option value="0">JUNPUBLISHED</option>
+            <option value="2">JARCHIVED</option>
+            <option value="-2">JTRASHED</option>
+        </field>
+
+        <field name="publish_up" type="calendar" translateformat="true" showtime="true" filter="user_utc"
+               label="COM_ALFA_FORM_LBL_LABEL_PUBLISH_UP" description="COM_ALFA_FORM_DESC_LABEL_PUBLISH_UP"/>
+
+        <field name="publish_down" type="calendar" translateformat="true" showtime="true" filter="user_utc"
+               label="COM_ALFA_FORM_LBL_LABEL_PUBLISH_DOWN" description="COM_ALFA_FORM_DESC_LABEL_PUBLISH_DOWN"/>
+
+        <field
+                name="created_by"
+                type="user"
+                label="JGLOBAL_FIELD_CREATED_BY_LABEL"
+                validate="UserId"
+        />
+
+        <field
+                name="modified_by"
+                type="user"
+                label="JGLOBAL_FIELD_MODIFIED_BY_LABEL"
+                class="readonly"
+                readonly="true"
+                filter="unset"
+                validate="UserId"
+        />
+
+        <field
+                name="modified"
+                type="calendar"
+                label="JGLOBAL_FIELD_MODIFIED_LABEL"
+                class="form-control"
+                translateformat="true"
+                showtime="true"
+                readonly="true"
+                filter="user_utc"
+        />
+
+        <field name="checked_out" type="hidden" filter="unset"/>
+        <field name="checked_out_time" type="hidden" filter="unset"/>
+    </fieldset>
+</form>

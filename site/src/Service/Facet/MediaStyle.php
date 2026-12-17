@@ -55,7 +55,7 @@ final class MediaStyle
      * The `background-image` declaration for a configured swatch image, or ''.
      *
      * Public because every surface that shows a swatch needs it and there must not be a
-     * second image parser: the filter module, the item card and the item page all call
+     * second image parser: a filters module, the item card and the item page all call
      * THIS one. Takes the raw stored value (whatever wrote it) and never inspects any
      * plugin's param shape.
      *

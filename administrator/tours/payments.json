@@ -1,6 +1,6 @@
 {
     "uid": "com_alfa.payments",
-    "version": 12,
+    "version": 13,
     "title": "COM_ALFA_GUIDEDTOUR_PAYMENTS_TITLE",
     "description": "COM_ALFA_GUIDEDTOUR_PAYMENTS_DESC",
     "extensions": [

@@ -9,8 +9,8 @@
  * Execute Shipment Action Event
  *
  * Carries both the INPUT (action, shipment, order, data) and the
- * OUTPUT (layout, message, refresh, redirect), same pattern as
- * LayoutEvent in the frontend. No separate result object needed.
+ * OUTPUT (layout, message, refresh, redirect), so no separate result
+ * object is needed.
  *
  * Input (set by controller, read by plugin):
  *   $event->getAction()    -> 'mark_shipped', 'track', etc.
@@ -190,9 +190,7 @@ class ExecuteShipmentActionEvent extends AbstractImmutableEvent
     /**
      * Set a redirect URL. Overrides refresh.
      *
-     * Matches GeneralEvent::setRedirectUrl()
-     *
-     *
+     * The same signature as RedirectEvent::setRedirectUrl().
      *
      * @since  1.0.0
      */
@@ -209,15 +207,12 @@ class ExecuteShipmentActionEvent extends AbstractImmutableEvent
         return $this->arguments['redirect'] ?? null;
     }
 
-    // Layout (same pattern as LayoutEvent)
+    // The popup's layout
 
     /**
      * Set the layout filename (without .php).
      *
-     * Matches LayoutEvent::setLayout()
-     *
      * @param string $layout e.g. 'action_tracking'
-     *
      *
      * @since  1.0.0
      */
@@ -227,7 +222,7 @@ class ExecuteShipmentActionEvent extends AbstractImmutableEvent
     }
 
     /**
-     * Matches LayoutEvent::getLayout()
+     * The layout filename the popup renders (without .php); empty when none is set.
      *
      * @since  1.0.0
      */
@@ -239,9 +234,7 @@ class ExecuteShipmentActionEvent extends AbstractImmutableEvent
     /**
      * Set the data passed to the layout's $displayData.
      *
-     * Matches LayoutEvent::setLayoutData()
-     *
-     *
+     * @param array $data The layout's $displayData.
      *
      * @since  1.0.0
      */
@@ -251,7 +244,7 @@ class ExecuteShipmentActionEvent extends AbstractImmutableEvent
     }
 
     /**
-     * Matches LayoutEvent::getLayoutData()
+     * The data the layout receives as its $displayData; empty when none is set.
      *
      * @since  1.0.0
      */
@@ -302,32 +295,6 @@ class ExecuteShipmentActionEvent extends AbstractImmutableEvent
         return $this->arguments['buttons'] ?? [];
     }
 
-    /**
-     * Set a modal title for the layout's popup; nothing reads it.
-     *
-     * @param string $title The title.
-     *
-     * @deprecated 2.2.1 Not shown: the action's window takes its title from the action's label. Kept in 2.2 because
-     *             extensions call it (the bundled Standard plugins, the 3D configurator); removed in 2.3.0.
-     * @since  1.0.0
-     */
-    public function setModalTitle(string $title): void
-    {
-        $this->arguments['modalTitle'] = $title;
-    }
-
-    /**
-     * The title setModalTitle() kept; nothing reads it.
-     *
-     * @deprecated 2.2.1 Not shown: the action's window takes its title from the action's label. Kept in 2.2 because
-     *             extensions call it (the bundled Standard plugins, the 3D configurator); removed in 2.3.0.
-     * @since  1.0.0
-     */
-    public function getModalTitle(): ?string
-    {
-        return $this->arguments['modalTitle'] ?? null;
-    }
-
     // HTML (set by controller after rendering layout)
 
     /**
@@ -365,7 +332,6 @@ class ExecuteShipmentActionEvent extends AbstractImmutableEvent
             'message' => $this->getMessage(),
             'refresh' => $this->getRefresh(),
             'html' => $this->getHtml(),
-            'modal_title' => $this->getModalTitle(),
             'redirect' => $this->getRedirectUrl(),
         ];
 

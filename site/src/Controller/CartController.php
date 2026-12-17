@@ -11,20 +11,34 @@ namespace Alfa\Component\Alfa\Site\Controller;
 
 \defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\FormErrors;
 use Alfa\Component\Alfa\Administrator\Helper\MediaHelper;
+use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
+use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Administrator\Service\Log\AlfaLog;
+use Alfa\Component\Alfa\Administrator\Service\StockAlert\StockAlerts;
+use Alfa\Component\Alfa\Site\Helper\CartShows;
 use Alfa\Component\Alfa\Site\Helper\Layout;
+use Alfa\Component\Alfa\Site\Helper\PageParams;
 use Alfa\Component\Alfa\Site\Helper\PriceSettings;
+use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Helper\SlotResolver;
+use Alfa\Component\Alfa\Site\Helper\StockAlertDialog;
+use Alfa\Component\Alfa\Site\Model\CartModel;
+use Alfa\Component\Alfa\Site\Model\ItemModel;
+use Alfa\Component\Alfa\Site\Service\Cart\CartMessaging;
 use Alfa\Component\Alfa\Site\Service\Cart\CartService;
 use Alfa\Component\Alfa\Site\Service\Cart\CartSnapshot;
 use Alfa\Component\Alfa\Site\Service\CartRules\CouponOutcome;
 use Alfa\Component\Alfa\Site\Service\Checkout\OrderPlacement;
 use Alfa\Component\Alfa\Site\Service\Checkout\SessionOrder;
+use Alfa\Component\Alfa\Site\Service\Order\OrderConfirmation;
+use Alfa\Component\Alfa\Site\Service\Order\PayAgain;
+use Alfa\Component\Alfa\Site\Service\Pricing\PriceContext;
 use Exception;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Factory;
@@ -38,6 +52,8 @@ use Joomla\CMS\Session\Session;
 use Joomla\CMS\Uri\Uri;
 use Joomla\CMS\User\UserFactoryAwareInterface;
 use Joomla\CMS\User\UserFactoryAwareTrait;
+use Joomla\Database\DatabaseInterface;
+use Joomla\Utilities\IpHelper;
 use Throwable;
 
 /**
@@ -98,6 +114,39 @@ class CartController extends FormController implements UserFactoryAwareInterface
     }
 
     /**
+     * Run a cart task, unless the shop shows its catalogue only: then every task is refused before anything is
+     * read or written, HTTP 403 with the catalogue-only sentence, as JSON to a script and as the error page to a
+     * browser's navigation. recalculate() changes no cart and answers through the item model with no price, so it runs.
+     * Placement is refused by OrderPlacement as well, the authority for a storefront order.
+     *
+     * @param string $task The task.
+     *
+     * @return mixed What the task answers.
+     *
+     * @throws NotAllowed To a browser's navigation, in catalogue-only mode.
+     *
+     * @since  3.0.0
+     */
+    public function execute($task)
+    {
+        if (ShopMode::sellsOnline() || strtolower((string) $task) === 'recalculate') {
+            return parent::execute($task);
+        }
+
+        $sentence = Text::_('COM_ALFA_CATALOGUE_ONLY_NOTICE');
+
+        if ($this->wantsHtml()) {
+            throw new NotAllowed($sentence, 403);
+        }
+
+        $this->app->setHeader('status', '403 Forbidden', true);
+        $this->app->setHeader(name: 'Content-Type', value: 'application/json; charset=utf-8', replace: true);
+        $this->app->sendHeaders();
+        echo new JsonResponse(null, $sentence, true);
+        $this->app->close();
+    }
+
+    /**
      * Method to get a model object, loading it if required.
      *
      * @param string $name The model name. Optional.
@@ -115,9 +164,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
 
     public function recalculate()
     {
-        $errorOccurred = false;
-
-        $input = $this->app->input;
+        $input = $this->app->getInput();
 
         $failMessage = Text::_('COM_ALFA_CART_RECALCULATE_FAILED');
         $successMessage = Text::_('COM_ALFA_CART_RECALCULATE_SUCCESS');
@@ -126,18 +173,30 @@ class CartController extends FormController implements UserFactoryAwareInterface
 
         $quantity = RequestScalar::int($input, 'quantity', 1);
         $itemId = RequestScalar::int($input, 'item_id', 0);
-        $userGroupId = 1;
-        $currencyId = 1;
 
-        // TODO: cache the item here or in the model, accounting for the varying quantity.
-        // Load the full item data.
-        $model = $this->getModel('Item');
+        // The product, read as it is now: a recalculation is a request of its own for one product, so nothing is
+        // read twice (the model keeps what it read for the request), and its price and stock are never older.
+        $model = Models::of($this->getModel('Item'), ItemModel::class);
 
         // Set state in the model
         $model->setState('quantity', $quantity);
         // Data-only price/stock render: skip the field display surfaces.
         $model->setState('plugin.layouts', false);
-        $item = $model->getItem($itemId);
+        try {
+            $item = $model->getItem($itemId);
+        } catch (Exception $e) {
+            // A product that is gone or hidden (404) is answered in the JSON the page reads, not with an error page;
+            // anything else is written down too.
+            if ($e->getCode() !== 404) {
+                AlfaLog::register();
+                Log::add('Price recalculation failed: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
+            }
+
+            echo new JsonResponse(null, $failMessage, true);
+            $this->app->close();
+
+            return;
+        }
 
         // Calculate price
 
@@ -152,11 +211,12 @@ class CartController extends FormController implements UserFactoryAwareInterface
             ],
         );
 
+        // The stock line at the quantity the price is for: the model never prices under the product's minimum.
         $stockAvailabilityLayout = Layout::render(
             'item.stock_info',
             [
                 'item' => $item,
-                'quantity' => $quantity,
+                'quantity' => (int) ($item->pricedQuantity ?? $quantity),
             ],
         );
 
@@ -165,9 +225,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
             'stock_info_layout' => $stockAvailabilityLayout,
         ];
 
-        $response = new JsonResponse($responseData, $errorOccurred ? $failMessage : $successMessage, $errorOccurred);
-
-        echo $response;
+        echo new JsonResponse($responseData, $successMessage);
         $this->app->close();
     }
 
@@ -180,6 +238,12 @@ class CartController extends FormController implements UserFactoryAwareInterface
      * after emitting JSON. Both JSON replies, the rejected-token one included, declare
      * their type (application/json), so the script can tell the cart's answer from any
      * other page a request may be answered with.
+     *
+     * When the shelf limited the add the answer says so in one sentence, a notice
+     * and never a failure: the cart already holds the available quantity, so nothing was
+     * added, or now holds it, the request cut to it. That sentence is the JSON message,
+     * the card's words and, on a navigation, the only message; the figure is the JSON's
+     * available_quantity.
      *
      * @return void
      *
@@ -221,12 +285,14 @@ class CartController extends FormController implements UserFactoryAwareInterface
             // after register(), because an unregistered category is dropped in
             // silence and the detail would be lost rather than redirected.
             AlfaLog::register();
-            Log::add('Cart add failed: ' . $e->getMessage(), Log::ERROR, 'com_alfa.orders');
+            Log::add('Cart add failed: ' . ErrorText::of($e), Log::ERROR, 'com_alfa.orders');
             $this->app->enqueueMessage($failMessage, 'error');
         }
 
-        $lineId = $result?->lineId ?? 0;
+        $lineId = $result->lineId ?? 0;
         $line = $result?->line;
+        $limit = $result?->stockLimit;
+        $notice = $limit !== null ? CartMessaging::stockSentence(limit: $limit) : '';
 
         if ($line !== null) {
             // Cart lines carry no media (the drawer never shows one); the card does,
@@ -237,42 +303,160 @@ class CartController extends FormController implements UserFactoryAwareInterface
 
         $responseData = [
             'line_id' => $line !== null ? $lineId : 0,
-            'total_items' => $result?->itemCount ?? 0,
-            'total_quantity' => $result?->quantity ?? 0,
+            'total_items' => $result->itemCount ?? 0,
+            'total_quantity' => $result->quantity ?? 0,
         ];
+
+        if ($limit !== null) {
+            $responseData['available_quantity'] = $limit->quantity;
+        }
+
+        // Whether the cart's lines changed: always for a line added or edited; for an add that added nothing, only
+        // when a line was lowered to what the stock holds, so the script tells the other cart surfaces to read again.
+        $responseData['cart_changed'] = $line !== null || ($limit !== null && $limit->lowered);
 
         $options = $this->addedCardOptions();
 
         // The card key is present only when there is a card to show: a rejected
-        // add always has one, a successful add only while the confirmation is on.
-        if ($line === null || $options['enabled']) {
+        // add always has one, a successful add while the confirmation is on, or
+        // when the stock cut it, since the card is where the shopper reads that.
+        if ($line === null || $options['enabled'] || $notice !== '') {
             $responseData['added'] = Layout::render('cart.added', [
                 'line' => $line,
                 'edited' => $line !== null && $editLineId > 0 && $lineId === $editLineId,
-                'quantity' => $result?->quantity ?? 0,
-                'grandTotal' => $result?->grandTotal,
+                'quantity' => $result->quantity ?? 0,
+                'grandTotal' => $result?->grandTotal(),
                 'priceSettings' => PriceSettings::minimal(),
+                'notice' => $notice,
                 'messages' => $line === null ? $this->app->getMessageQueue() : [],
             ] + $options);
         }
 
         // A browser navigation gets Post/Redirect/Get; every other caller keeps today's JSON.
+        // The shelf's notice is already queued, and it is the one sentence the page shows.
         if ($this->wantsHtml()) {
-            $this->app->enqueueMessage(
-                $line === null ? $failMessage : $successMessage,
-                $line === null ? 'error' : 'message',
-            );
+            if ($limit === null) {
+                $this->app->enqueueMessage(
+                    $line === null ? $failMessage : $successMessage,
+                    $line === null ? 'error' : 'message',
+                );
+            }
+
             $this->app->redirect($this->safeReturnUrl());
 
             return;
         }
 
-        $response = new JsonResponse($responseData, $line === null ? $failMessage : $successMessage, $line === null);
+        $response = new JsonResponse(
+            $responseData,
+            $notice !== '' ? $notice : ($line === null ? $failMessage : $successMessage),
+            $line === null,
+        );
 
         $this->app->setHeader(name: 'Content-Type', value: 'application/json; charset=utf-8', replace: true);
         $this->app->sendHeaders();
 
         echo $response;
+        $this->app->close();
+    }
+
+    /**
+     * AJAX task: ask to be told by e-mail when a product, or a variant of it, can be bought again (the notify
+     * button's window, layout cart.notify_dialog). The answer is JSON: success with the sentence the window shows, or
+     * a refusal with what to do. The page's token is required (sent as the add to cart sends it), then the site's
+     * captcha when it has one (StockAlertDialog::answered()), then the request is judged against the product as this
+     * visitor sees it: the item model resolves the posted unit (item_id, sel[field]=value) and its cart state must
+     * offer the button for the combination posted (showNotify: out of stock, stock action Notify, a price that
+     * applies, the shop selling; the catalogue-only mode refuses every cart task before it). StockAlerts takes the
+     * rest: who may ask, the consent box, the address, the limits and one waiting request per address and unit. No
+     * address is written to a log.
+     *
+     * @since  3.0.0
+     */
+    public function notify(): void
+    {
+        if (!$this->checkToken('post', false)) {
+            $this->stockAlertAnswer(taken: false, message: Text::_('COM_ALFA_STOCK_ALERT_EXPIRED'));
+
+            return;
+        }
+
+        $itemId = RequestScalar::int($this->input, 'item_id', 0);
+        $combinationId = RequestScalar::int($this->input, 'combination_id', 0);
+        $userId = (int) $this->app->getIdentity()->id;
+        $membersOnly = StockAlertDialog::membersOnly();
+
+        // A signed-out visitor of a shop that takes signed-in customers only is told to sign in: the window drew no
+        // captcha.
+        if ((!$membersOnly || $userId > 0) && !StockAlertDialog::answered(post: $this->input->post)) {
+            $this->stockAlertAnswer(taken: false, message: Text::_('COM_ALFA_STOCK_ALERT_CAPTCHA'));
+
+            return;
+        }
+
+        $offered = false;
+
+        if ($itemId > 0) {
+            try {
+                $model = Models::of($this->getModel('Item'), ItemModel::class);
+                // The cart state alone: skip the field display surfaces.
+                $model->setState('plugin.layouts', false);
+                $state = $model->getItem($itemId)->cartState ?? null;
+                $offered = StockAlerts::offeredBy(cartState: \is_object($state) ? $state : null, combinationId: $combinationId);
+            } catch (Throwable $e) {
+                // A product that is gone or hidden (404) offers nothing; anything else is written down, by its id.
+                if ($e->getCode() !== 404) {
+                    AlfaLog::register();
+                    Log::add('Back-in-stock request for product #' . $itemId . ' not judged: ' . ErrorText::of($e), Log::ERROR, StockAlerts::LOG);
+                }
+            }
+        }
+
+        try {
+            $outcome = (new StockAlerts(Factory::getContainer()->get(DatabaseInterface::class)))->ask(
+                itemId: $itemId,
+                combinationId: $combinationId,
+                email: $this->input->post->getString('email', ''),
+                consent: $this->input->post->getInt('consent', 0) === 1,
+                offered: $offered,
+                membersOnly: $membersOnly,
+                userId: $userId,
+                placeId: (int) PriceContext::fromSession()->getLocationId(),
+                language: $this->app->getLanguage()->getTag(),
+                addressHash: StockAlerts::addressHash(address: (string) IpHelper::getIp(), secret: (string) $this->app->get('secret')),
+                now: Factory::getDate()->toSql(),
+            );
+        } catch (Throwable $e) {
+            AlfaLog::register();
+            Log::add('Back-in-stock request for product #' . $itemId . ' not kept: ' . ErrorText::of($e), Log::ERROR, StockAlerts::LOG);
+            $this->stockAlertAnswer(taken: false, message: Text::_('COM_ALFA_STOCK_ALERT_NOT_SENT'));
+
+            return;
+        }
+
+        $this->stockAlertAnswer(taken: $outcome === StockAlerts::ASKED, message: Text::_(match ($outcome) {
+            StockAlerts::ASKED => 'COM_ALFA_STOCK_ALERT_ASKED',
+            StockAlerts::SIGN_IN => 'COM_ALFA_STOCK_ALERT_SIGN_IN',
+            StockAlerts::NO_CONSENT => 'COM_ALFA_STOCK_ALERT_NO_CONSENT',
+            StockAlerts::BAD_EMAIL => 'COM_ALFA_STOCK_ALERT_BAD_EMAIL',
+            StockAlerts::TOO_MANY => 'COM_ALFA_STOCK_ALERT_TOO_MANY',
+            default => 'COM_ALFA_STOCK_ALERT_NOT_OFFERED',
+        }));
+    }
+
+    /**
+     * The back-in-stock request's answer, as JSON, and the end of the request.
+     *
+     * @param bool $taken Whether the request was taken.
+     * @param string $message The sentence the window shows.
+     *
+     * @since  3.0.0
+     */
+    private function stockAlertAnswer(bool $taken, string $message): void
+    {
+        $this->app->setHeader(name: 'Content-Type', value: 'application/json; charset=utf-8', replace: true);
+        $this->app->sendHeaders();
+        echo new JsonResponse(null, $message, !$taken);
         $this->app->close();
     }
 
@@ -324,7 +508,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
      */
     private function addedCardOptions(): array
     {
-        $params = $this->app->getParams('com_alfa');
+        $params = PageParams::of($this->app);
 
         $placement = (string) $params->get('cart_added_pos', 'top-right');
         $effect = (string) $params->get('cart_added_effect', 'slide');
@@ -348,7 +532,8 @@ class CartController extends FormController implements UserFactoryAwareInterface
     /**
      * Apply a coupon code to the cart: plain POST + redirect (the totals
      * re-render with the applied rule row). The code is only an activation
-     * method: unknown/ineligible codes are rejected with a message.
+     * method: unknown/ineligible codes are rejected with a message. With the
+     * Options' coupon field off the storefront takes no code at all.
      *
      * @return void
      *
@@ -357,6 +542,13 @@ class CartController extends FormController implements UserFactoryAwareInterface
     public function applyCoupon()
     {
         $this->checkToken();
+
+        if (!CartShows::options()->coupon) {
+            $this->app->enqueueMessage(Text::_('COM_ALFA_CART_COUPON_FIELD_OFF'), 'warning');
+            $this->setRedirect(Route::_('index.php?option=com_alfa&view=cart', false));
+
+            return;
+        }
 
         $code = RequestScalar::string($this->app->getInput()->post, 'coupon_code', '');
 
@@ -409,7 +601,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
 
         self::verifyTokenAndRespondJson('post', $failMessage);
 
-        $input = $this->app->input;
+        $input = $this->input;
 
         $quantity = RequestScalar::int($input, 'quantity', 1);
         $itemId = RequestScalar::int($input, 'item_id', 0);
@@ -447,7 +639,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
      */
     public function updateQuantity()
     {
-        $input = $this->app->input;
+        $input = $this->input;
 
         $failMessage = Text::_('COM_ALFA_CART_ITEM_UPDATE_FAILED');
         $successMessage = Text::_('COM_ALFA_CART_ITEM_UPDATE_SUCCESS');
@@ -611,6 +803,83 @@ class CartController extends FormController implements UserFactoryAwareInterface
     }
 
     /**
+     * Pay an existing order again: the address of the confirmation page's and the order e-mail's Pay now
+     * (PayAgain::link()). It carries the order's id and its payment token; an account's order needs its customer
+     * logged in, as the confirmation page does. The order is read under its row lock and may be paid again only as
+     * PayAgain allows; then the session names the order and the visitor goes to the existing payment step. Nothing is
+     * placed, so no second order, stock movement or order e-mail. Refused: the shop's home page (no such order for this
+     * address) or the order's confirmation page, with the reason.
+     *
+     * @since  3.0.0
+     */
+    public function pay(): void
+    {
+        $app = $this->app;
+
+        // The address carries the order's payment token: the answer is never stored, never indexed, and the address
+        // never leaves the site in a Referer.
+        $app->allowCache(false);
+        $app->setHeader('X-Robots-Tag', 'noindex, nofollow', true);
+        $app->setHeader('Referrer-Policy', 'same-origin', true);
+
+        $orderId = (int) RequestScalar::read($this->input, 'id_order', 0, 'uint');
+        $token = (string) RequestScalar::read($this->input, 'token', '', 'alnum');
+        $order = PayAgain::orderFromLink(orderId: $orderId, token: $token);
+
+        if ($order === null) {
+            $app->enqueueMessage(PayAgain::sentence(PayAgain::NOT_AVAILABLE), 'warning');
+            $app->redirect(Uri::root());
+
+            return;
+        }
+
+        // A customer account's order is paid by its customer, logged in, as its confirmation page is shown.
+        $access = OrderConfirmation::access(orderId: $orderId, key: (string) $order->secure_key, viewerId: (int) $app->getIdentity()->id);
+
+        if ($access === OrderConfirmation::LOGIN) {
+            $app->enqueueMessage(Text::_('COM_ALFA_PAY_AGAIN_LOGIN_REQUIRED'), 'notice');
+            $app->redirect(Route::_('index.php?option=com_users&view=login&return=' . base64_encode(Uri::getInstance()->toString()), false));
+
+            return;
+        }
+
+        if ($access !== OrderConfirmation::GRANTED) {
+            $app->enqueueMessage(PayAgain::sentence(PayAgain::NOT_AVAILABLE), 'warning');
+            $app->redirect(Uri::root());
+
+            return;
+        }
+
+        // Read under the order's row lock, so a settle that is being written finishes first and is counted.
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $db->transactionStart();
+
+        try {
+            $db->setQuery('SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__alfa_orders') . ' WHERE ' . $db->quoteName('id') . ' = ' . $orderId . ' FOR UPDATE')->execute();
+            $verdict = PayAgain::verdict(orderId: $orderId);
+            $db->transactionCommit();
+        } catch (Throwable $e) {
+            $db->transactionRollback();
+
+            throw $e;
+        }
+
+        $completed = Route::_('index.php?option=com_alfa&view=cart&layout=default_order_completed&id=' . $orderId . '&key=' . rawurlencode((string) $order->secure_key), false);
+
+        if ($verdict !== PayAgain::OPEN) {
+            $app->enqueueMessage(PayAgain::sentence($verdict), 'notice');
+            $app->redirect($completed, 303);
+
+            return;
+        }
+
+        // The existing payment step, never a new placement: the session names the order and the process page asks its
+        // gateway of record, which opens the attempt as on a first visit.
+        SessionOrder::payAgain($app, $orderId);
+        $app->redirect(Route::_('index.php?option=com_alfa&view=cart&layout=default_order_process', false), 303);
+    }
+
+    /**
      * Validate and submit the checkout form, then place the order through OrderPlacement.
      * Checks the CSRF token and session state, validates the cart form, and on success stores the
      * new order id in the session and redirects to the order-process page; otherwise redirects back
@@ -625,18 +894,15 @@ class CartController extends FormController implements UserFactoryAwareInterface
         $isValid = $this->checkToken();//'post',false  this functions uses the Session:checkToken inside
 
         $app = $this->app;
-        $model = $this->getModel('cart');
+        $model = Models::of($this->getModel('cart'), CartModel::class);
         $data = $this->input->post->get('cartform', [], 'array');
-        $validateSessionCookie = true;
-        if ($validateSessionCookie) {
-            if ($app->getSession()->getState() !== 'active') {
-                $this->app->enqueueMessage(Text::_('JLIB_ENVIRONMENT_SESSION_INVALID'), 'warning');
+        if (!$app->getSession()->isActive()) {
+            $this->app->enqueueMessage(Text::_('JLIB_ENVIRONMENT_SESSION_INVALID'), 'warning');
 
-                // Redirect back to the cart form.
-                $this->setRedirect(Route::_('index.php?option=com_alfa&view=cart', false));
+            // Redirect back to the cart form.
+            $this->setRedirect(Route::_('index.php?option=com_alfa&view=cart', false));
 
-                return false;
-            }
+            return false;
         }
 
         $form = $model->getForm();
@@ -712,7 +978,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
                     }
 
                     // The session's order, marked as placed here: the process and completed pages show this
-                    // session the order it placed, never one a request merely named (2.2.1, SessionOrder).
+                    // session the order it placed, never one a request merely named (SessionOrder).
                     SessionOrder::placed($this->app, $orderId);
 
                     // Clear cart-related session data.
@@ -766,7 +1032,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
 
             // Log the error
             \Joomla\CMS\Log\Log::add(
-                'Order placement exception: ' . $e->getMessage(),
+                'Order placement exception: ' . ErrorText::of($e),
                 \Joomla\CMS\Log\Log::ERROR,
                 'com_alfa.orders',
             );
@@ -776,13 +1042,12 @@ class CartController extends FormController implements UserFactoryAwareInterface
 
             return false;
         }
-        return true;
     }
 
     // Updates the cart's shipment id, re-renders the items layout, and returns it as an answer.
     public function updateShipment()
     {
-        $input = $this->app->input;
+        $input = $this->input;
 
         $failMessage = Text::_('COM_ALFA_CART_SHIPMENT_UPDATE_FAILED');
         $successMessage = Text::_('COM_ALFA_CART_SHIPMENT_UPDATE_SUCCESS');
@@ -817,7 +1082,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
      */
     public function updatePayment()
     {
-        $input = $this->app->input;
+        $input = $this->input;
 
         $failMessage = Text::_('COM_ALFA_CART_PAYMENT_UPDATE_FAILED');
         $successMessage = Text::_('COM_ALFA_CART_PAYMENT_UPDATE_SUCCESS');
@@ -880,7 +1145,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
     /**
      * AJAX task, a look: the cart page's sections as a page load would render them.
      *
-     * The page asks for it when another surface (the cart module, an add) changed
+     * The page asks for it when another surface (a cart module, an add) changed
      * the cart. It takes the same settled reading the page load takes and answers
      * the method response; it reads no input and needs no token, and unlike
      * refreshMethods it stores no form state. It writes only what a page load of
@@ -927,7 +1192,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
      */
     private function deliveryPlace(): ?int
     {
-        return $this->getModel('cart')->getDeliveryPlaceId();
+        return Models::of($this->getModel('cart'), CartModel::class)->getDeliveryPlaceId();
     }
 
     /**
@@ -978,7 +1243,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
      */
     private function messagesFragment(): string
     {
-        return Layout::render('cart.messages', ['messages' => $this->app->getMessageQueue(true)]);
+        return Layout::render('cart.messages', ['messages' => WebApp::of($this->app)->getMessageQueue(true)]);
     }
 
     /**
@@ -1064,7 +1329,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
         } else {
             // Honours the cart_items slot variant + template overrides, matching the full-page render.
             $result = $this->cartPartial(
-                file: SlotResolver::resolveFile(value: (string) $this->app->getParams('com_alfa')->get('cart_items_layout', ''), view: 'cart', slot: 'cart_items'),
+                file: SlotResolver::resolveFile(value: (string) PageParams::of($this->app)->get('cart_items_layout', ''), view: 'cart', slot: 'cart_items'),
                 displayData: $snapshot,
             );
         }
@@ -1097,7 +1362,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
 
         if (!$isEmpty) {
             $result = $this->cartPartial(
-                file: SlotResolver::resolveFile(value: (string) $this->app->getParams('com_alfa')->get('cart_select_payment_layout', ''), view: 'cart', slot: 'select_payment'),
+                file: SlotResolver::resolveFile(value: (string) PageParams::of($this->app)->get('cart_select_payment_layout', ''), view: 'cart', slot: 'select_payment'),
                 displayData: $snapshot,
             );
         }
@@ -1130,7 +1395,7 @@ class CartController extends FormController implements UserFactoryAwareInterface
 
         if (!$isEmpty) {
             $result = $this->cartPartial(
-                file: SlotResolver::resolveFile(value: (string) $this->app->getParams('com_alfa')->get('cart_select_shipment_layout', ''), view: 'cart', slot: 'select_shipment'),
+                file: SlotResolver::resolveFile(value: (string) PageParams::of($this->app)->get('cart_select_shipment_layout', ''), view: 'cart', slot: 'select_shipment'),
                 displayData: $snapshot,
             );
         }

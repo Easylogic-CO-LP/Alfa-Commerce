@@ -23,7 +23,7 @@ defined('_JEXEC') or die;
  *
  * A provider CANNOT know why it was called. The surface always does. So intent travels
  * with the request, exactly as the rest of this subsystem already works:
- *  - `data-alfa-search`: enhancement declared in markup, not inferred from DOM shape.
+ *  - `data-search-enhance`: enhancement declared in markup, not inferred from DOM shape.
  *  - {@see StandardAnalyzer::VOCABULARY_FIELDS}: suggestion eligibility declared, not
  *    inferred from token shape.
  *  - {@see StandardAnalyzer::IDENTIFIER_FIELDS}: code semantics declared by field
@@ -104,6 +104,21 @@ enum SearchIntent: string
     public function recordsAnalytics(): bool
     {
         return $this === self::SEARCH;
+    }
+
+    /**
+     * The intent of one page of a results listing: the first page is the search expressed, every page after it that
+     * same search continued, so the search is recorded once. Every page of a listing reads the listing's candidates;
+     * only a type-ahead reads the suggestions' few. The storefront's listing and the REST catalogue list declare their
+     * pages with it.
+     *
+     * @param int $offset Where the page starts: 0 for the first.
+     *
+     * @since  3.0.0
+     */
+    public static function ofListingPage(int $offset): self
+    {
+        return $offset > 0 ? self::CONTINUATION : self::SEARCH;
     }
 
     /**

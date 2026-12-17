@@ -11,6 +11,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\Actions;
 use Alfa\Component\Alfa\Administrator\Helper\Columns;
+use Alfa\Component\Alfa\Administrator\Helper\EmailAddress;
 use Joomla\CMS\HTML\HTMLHelper;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartActivity;
 use Joomla\CMS\Language\Text;
@@ -65,6 +66,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                         <?php echo Text::_('JGLOBAL_NO_MATCHING_RESULTS'); ?>
                     </div>
                 <?php else : ?>
+                <div class="table-responsive">
                 <table class="table table-striped" id="cartList">
                     <caption class="visually-hidden"><?php echo Text::_('COM_ALFA_CARTS_TITLE'); ?></caption>
                     <thead>
@@ -131,13 +133,13 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                                       // the pointer had to become real. ?>
                                 <?php if ($isMember) : ?>
                                     <div><?php echo $this->escape((string) ($item->account_name ?? '')); ?></div>
-                                    <div class="small text-muted"><?php echo $this->escape((string) ($item->account_email ?? '')); ?></div>
+                                    <div class="small text-muted"><?php echo EmailAddress::markup((string) ($item->account_email ?? '')); ?></div>
                                 <?php elseif (trim((string) ($item->guest_name ?? '')) !== '' || trim((string) ($item->guest_email ?? '')) !== '') : ?>
                                     <div>
                                         <?php echo $this->escape((string) ($item->guest_name ?? '')); ?>
                                         <span class="badge bg-light text-dark border"><?php echo Text::_('COM_ALFA_CUSTOMER_KIND_GUEST'); ?></span>
                                     </div>
-                                    <div class="small text-muted"><?php echo $this->escape((string) ($item->guest_email ?? '')); ?></div>
+                                    <div class="small text-muted"><?php echo EmailAddress::markup((string) ($item->guest_email ?? '')); ?></div>
                                 <?php else : ?>
                                     <span class="text-muted"><?php echo Text::_('COM_ALFA_CARTS_ANONYMOUS'); ?></span>
                                 <?php endif; ?>
@@ -164,6 +166,7 @@ $columnsByAnchor = Columns::prepare($this->pluginColumns ?? [], []);   // END-on
                     <?php endforeach; ?>
                     </tbody>
                 </table>
+                </div>
 
                 <?php echo $this->pagination->getListFooter(); ?>
                 <?php endif; ?>

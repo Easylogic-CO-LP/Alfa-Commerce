@@ -13,7 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Table;
 defined('_JEXEC') or die;
 
 use Joomla\CMS\Table\Table;
-use Joomla\Database\DatabaseDriver;
+use Joomla\Database\DatabaseInterface;
 use RuntimeException;
 
 /**
@@ -32,12 +32,20 @@ class OrderTable extends Table
     protected $_supportNullValue = true;
 
     /**
+     * The columns the database computes from others (GENERATED ALWAYS): read with the row, never written.
+     *
+     * @var string[]
+     * @since  3.0.0
+     */
+    private const GENERATED_COLUMNS = ['customer_name_rest'];
+
+    /**
      * Constructor
      *
-     * @param Database &$db A database connector object
+     * @param DatabaseInterface $db A database connector object
      * @since  1.0.0
      */
-    public function __construct(DatabaseDriver $db)
+    public function __construct(DatabaseInterface $db)
     {
         $this->typeAlias = 'com_alfa.order';
         parent::__construct('#__alfa_orders', 'id', $db);
@@ -60,7 +68,23 @@ class OrderTable extends Table
     {
         $this->guardMonetaryIdentity();
 
-        return parent::store($updateNulls);
+        // The columns the database keeps itself are never written: a value given to one is refused.
+        $kept = [];
+
+        foreach (self::GENERATED_COLUMNS as $column) {
+            if (property_exists($this, $column)) {
+                $kept[$column] = $this->$column;
+                unset($this->$column);
+            }
+        }
+
+        try {
+            return parent::store($updateNulls);
+        } finally {
+            foreach ($kept as $column => $value) {
+                $this->$column = $value;
+            }
+        }
     }
 
     /**
@@ -84,7 +108,7 @@ class OrderTable extends Table
      * silently re-denominates the whole order, and clearing it leaves an order
      * that names none, which nothing can price, take payment for or invoice.
      *
-     * A row with no stored scale is a pre-v1 record with no authority to
+     * A row with no stored scale is a legacy record with no authority to
      * protect; it is left alone rather than given one, because inferring
      * historical scale from today's configuration is the defect, not the cure.
      *
