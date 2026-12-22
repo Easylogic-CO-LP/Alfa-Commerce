@@ -564,9 +564,11 @@ final class CartPluginDispatch
      * the shopper can read. Nothing is charged, nothing is offered, and nothing
      * is shrugged off.
      *
-     * Same two audiences as everywhere else: a warning in the log for whoever
-     * maintains the shop, and a rethrow under JDEBUG so a developer meets the
-     * failure instead of a withdrawn method.
+     * Same two audiences as everywhere else: an error in the cart log for
+     * whoever maintains the shop, and a rethrow under JDEBUG so a developer
+     * meets the failure instead of a withdrawn method. An error and not a
+     * warning: the cart went on, and the carrier is still broken and off the
+     * list, so a log read for errors only has to show it.
      *
      * @param string $type The shipment plugin that threw.
      * @param Throwable $e What it threw.
@@ -583,7 +585,7 @@ final class CartPluginDispatch
         Log::add(
             'Shipping quote failed (' . $type . '), method withdrawn: '
             . $e::class . ' - ' . ErrorText::of($e),
-            Log::WARNING,
+            Log::ERROR,
             'com_alfa.cart',
         );
     }
@@ -592,11 +594,17 @@ final class CartPluginDispatch
      * A plugin failed while being asked to CONTRIBUTE something optional.
      *
      * The policy, stated once because two hooks share it: under JDEBUG the
-     * failure is raised, because a developer asked to see it; otherwise it is a
-     * warning in the cart log and the caller carries on without that plugin's
+     * failure is raised, because a developer asked to see it; otherwise it is an
+     * error in the cart log and the caller carries on without that plugin's
      * answer. What it deliberately does NOT do is decide anything commercial:
      * a plugin that could not draw its box has not made a method ineligible,
      * and a plugin that could not name a surcharge has not changed the price.
+     *
+     * AN ERROR, THOUGH THE CART GOES ON. The level is the failure's, not its
+     * consequence's: the page drew, and the plugin is still broken, as a field
+     * that fails on the product page is, which is written as an error too.
+     * Written as a warning, a method whose panel never draws was missing from a
+     * log read for errors only.
      *
      * THIS IS FOR PRESENTATION AND COLLECTION HOOKS ONLY. Pricing, transactions,
      * placement and persistence keep the boundaries they have: a failure there
@@ -621,7 +629,7 @@ final class CartPluginDispatch
 
         Log::add(
             $what . ': ' . $e::class . ' - ' . ErrorText::of($e),
-            Log::WARNING,
+            Log::ERROR,
             'com_alfa.cart',
         );
     }
