@@ -20,9 +20,10 @@
  *
  * Above the steps, where the kept checklist stands: checked when (and how long ago), checking
  * now, waiting for a start ahead (said with when), out of date since a change, or failed with its
- * reason. While a run is on the card carries data-checking, the line stands beside Alfa's loader, and
- * the script asks for the card again until the run ends, from the start of one that waits for it
- * (data-starts-in), quietly; the refresh button owes a run due now ("Check again").
+ * reason. While a run is on the card carries data-checking: checked now, Alfa's loader stands over the
+ * steps, as over any part of the screen that is loading; waiting for its start, beside the line. The
+ * script runs the check and asks for the card again until the run ends, from the start of one that
+ * waits for it (data-starts-in), quietly; the refresh button owes a run due now ("Check again").
  *
  * @var array $displayData  ['status'       => array (SetupHelper::status() shape),
  *                           'stored'       => array (SetupChecklistStore::status(): the kept checklist's state),
@@ -137,8 +138,8 @@ $storedLine = match ($storedState) {
                 <span class="setup-ignored-text"><?php echo Text::sprintf('COM_ALFA_SETUP_CARD_IGNORED', $ignoredCount); ?></span>
             <?php endif; ?>
             <span class="setup-checked-text" data-region="checked" data-stored-state="<?php echo $storedState; ?>">
-                <?php if ($checking) : ?>
-                    <?php // Checking now, or waiting for its start: the line says which, the loader that work is on. ?>
+                <?php if ($checking && $startsAt !== null) : ?>
+                    <?php // Waiting for its start: the line says when, the loader that the check is on its way. ?>
                     <alfa-core-loader inline size="18" aria-hidden="true"></alfa-core-loader>
                 <?php endif; ?>
                 <?php echo $storedLine; ?>
@@ -167,6 +168,12 @@ $storedLine = match ($storedState) {
     </header>
 
     <div class="setup-body" data-region="body">
+        <?php if ($checking && $startsAt === null) : ?>
+            <?php // Checked now: Alfa's loader over the steps, which keep their place under it until the run ends. ?>
+            <div class="setup-checking" data-region="checking">
+                <alfa-core-loader inline size="120" aria-hidden="true"></alfa-core-loader>
+            </div>
+        <?php endif; ?>
         <?php foreach ($tiers as $tierKey => $tier) : ?>
             <?php if ($tier['rows'] === []) : ?>
                 <?php continue; ?>

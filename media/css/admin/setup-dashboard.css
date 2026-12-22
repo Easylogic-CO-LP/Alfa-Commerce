@@ -187,6 +187,7 @@
 /* rows */
 
 :where(.alfa-app) .setup-body {
+    position: relative;
     padding: 0.5rem 1.25rem 1rem;
 }
 
@@ -774,11 +775,39 @@
     display: block;
 }
 
-/* While the checklist is checked, or waits for its start, Alfa's loader stands before the line that says so. */
+/* While the checklist waits for its start, Alfa's loader stands before the line that says when. */
 :where(.alfa-app) .setup-checked-text alfa-core-loader {
     display: inline-flex;
     vertical-align: middle;
     margin-inline-end: 0.35rem;
+}
+
+/* While the steps are checked, Alfa's loader stands over them on a veil of the card's own colour, near their top so
+   it is in view on a long list; the steps keep their place under it, and a card with none yet keeps room for it. */
+:where(.alfa-app) .setup-body:has(> .setup-checking) {
+    min-height: 10rem;
+}
+
+:where(.alfa-app) .setup-checking {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 1.75rem;
+}
+
+:where(.alfa-app) .setup-checking::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--card-bg, #fff);
+    opacity: 0.85;
+}
+
+:where(.alfa-app) .setup-checking alfa-core-loader {
+    position: relative;
 }
 
 :where(.alfa-app) .setup-item.is-ignored .setup-item-label {

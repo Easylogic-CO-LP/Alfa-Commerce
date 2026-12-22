@@ -4,8 +4,8 @@
  * `.setup-card` node by the `setup.card` layout; this script never builds
  * content; refresh re-fetches that same layout and swaps the node in place.
  * Presentation state is declarative (`data-state="open|collapsed"`): the CSS shows
- * and hides regions from it, this script only flips the attribute and persists the
- * choice per user (server-side, never localStorage).
+ * and hides regions from it, this script flips the attribute, persists the choice
+ * per user (server-side, never localStorage) and keeps it on every card it swaps in.
  *
  * Tour buttons on the rows are NOT handled here: `.button-start-guidedtour` is the
  * core Guided Tours click contract (plg_system_guidedtours owns it).
@@ -118,9 +118,11 @@
     }
 
     /**
-     * Replace the card node with a freshly rendered one (the single render path). A follow-up answer that says the
-     * same as the card before it changes nothing on the page: the steps stay as they are, with a choice being made in
-     * a row, the focus and the pointer; only the attributes the following reads are taken over (when the run starts).
+     * Replace the card node with a freshly rendered one (the single render path). The card stays open or folded as
+     * it was: the server draws a checklist with every step done hidden behind the title's tick, which is how a page
+     * shows it, and a card on the page closes only when the person closes it. A follow-up answer that says the same
+     * as the card before it changes nothing on the page: the steps stay as they are, with a choice being made in a
+     * row, the focus and the pointer; only the attributes the following reads are taken over (when the run starts).
      *
      * @param {string}  html  The setup.card layout output.
      * @param {boolean} quiet Whether it answers a follow-up of the run, which nobody clicked.
@@ -135,6 +137,11 @@
 
         if (fresh && stale) {
             var inside = fresh.innerHTML;
+            var shown = stale.getAttribute(SEL.stateAttr);
+
+            if (shown === 'open' || shown === 'collapsed') {
+                fresh.setAttribute(SEL.stateAttr, shown);
+            }
 
             if (quiet && inside === lastInside) {
                 stale.setAttribute('data-checking', fresh.getAttribute('data-checking') || '0');
@@ -150,10 +157,10 @@
     }
 
     /**
-     * While the card says the checklist's job is running, ask for the card again (the kept checklist, no new run),
-     * so the steps tick themselves off when the run ends; a job that waits for a start ahead (data-starts-in,
-     * milliseconds) is asked about from that start. Asked quietly: the card is not dimmed, the line above the steps
-     * says the checking with Alfa's loader.
+     * While the card says the checklist's job is running, the page runs it and asks for the card again (the kept
+     * checklist, no new run), so the steps tick themselves off when the run ends. The first time at once after the
+     * card came, then FOLLOW_MS apart; a job that waits for a start ahead (data-starts-in, milliseconds) from that
+     * start. Asked quietly: the card is not dimmed, Alfa's loader stands over the steps while they are checked.
      */
     function follow() {
         var node = root();
@@ -170,8 +177,25 @@
         followTimer = window.setTimeout(function () {
             followTimer = null;
             followed++;
-            requestCard(opts.cardUrl + '&follow=1', null, null, true);
-        }, (Number(node.getAttribute('data-starts-in')) || 0) + FOLLOW_MS);
+            runThenAsk();
+        }, (Number(node.getAttribute('data-starts-in')) || 0) + (followed === 0 ? 0 : FOLLOW_MS));
+    }
+
+    /**
+     * Work what is due with the runner's staff tick, the request an open administrator page keeps the shop's
+     * background work going with, then ask for the card quietly. A tick refused or not answered (the session ended,
+     * the runner paused for an update) still asks for the card, which says where the kept checklist stands.
+     */
+    function runThenAsk() {
+        var body = new URLSearchParams();
+
+        body.set(opts.token, '1');
+
+        fetch(opts.tickUrl, { method: 'POST', body: body, credentials: 'same-origin' })
+            .catch(function () { /* the card is asked for all the same */ })
+            .then(function () {
+                requestCard(opts.cardUrl + '&follow=1', null, null, true);
+            });
     }
 
     /**
@@ -195,6 +219,8 @@
         }
 
         if (!quiet) {
+            // A request the person made begins a new follow of the run it may owe.
+            followed = 0;
             node.classList.add('is-busy');
         }
 
@@ -251,7 +277,6 @@
      * follows the run.
      */
     function refresh(trigger) {
-        followed = 0;
         requestCard(opts.cardUrl, null, trigger);
     }
 

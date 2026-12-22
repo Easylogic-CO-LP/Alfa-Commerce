@@ -31,13 +31,15 @@ $wa->useStyle('com_alfa.admin')
     // The follow of the checks the page shows running: the tiles and the top line drawn again in place as each ends.
     ->useScript('com_alfa.admin.dashboard-follow');
 
-// The endpoints the card JS calls; the card markup itself is the layout's contract.
+// The endpoints the card JS calls; the card markup itself is the layout's contract. The runner's staff tick works the
+// check the card follows, so a check asked for on this page runs while the page waits for it.
 $this->getDocument()->addScriptOptions('com_alfa.setup', [
     'cardUrl'      => Route::_('index.php?option=com_alfa&task=setup.card', false),
     'stateUrl'     => Route::_('index.php?option=com_alfa&task=setup.state', false),
     'provisionUrl' => Route::_('index.php?option=com_alfa&task=setup.provision', false),
     'ignoreUrl'    => Route::_('index.php?option=com_alfa&task=setup.ignore', false),
     'showAgainUrl' => Route::_('index.php?option=com_alfa&task=setup.showAgain', false),
+    'tickUrl'      => Route::_('index.php?option=com_alfa&task=runner.tick&format=raw', false),
     'token'        => Session::getFormToken(),
 ]);
 

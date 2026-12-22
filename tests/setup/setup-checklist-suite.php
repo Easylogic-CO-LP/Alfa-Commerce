@@ -18,9 +18,11 @@
  *   SU6  ★ ignoring a step and showing it again change the checklist read at once and keep nothing new: the kept run
  *        is the same (the step a recommended one of the run's own, not done, listed while SU6 runs);
  *   SU7  ★ out of date after a change marked; the card says where the kept checklist stands, and says it is checking
- *        (data-checking) while a run is owed, its line beside Alfa's loader, which stands nowhere else; the card's
- *        script follows the run quietly: a follow-up never dims the card, and an answer that says the same as the
- *        last one leaves it on the page as it is;
+ *        (data-checking) while a run is owed: waiting for its start, its line beside Alfa's loader; checked now,
+ *        Alfa's loader over the steps; the loader stands nowhere else; the card's script runs the check it follows
+ *        with the runner's staff tick, the first time at once, and follows it quietly: a follow-up never dims the
+ *        card, an answer that says the same as the last one leaves it on the page as it is, and a card swapped in
+ *        keeps open or folded as the card before it was;
  *   SU8  ★ the notification follows the kept checklist: raised with required steps missing, cleared without (the
  *        copy of the bells holds it, raised before the transaction);
  *   SU9  no page judges a step: the helper runs a step only to keep it, the dispatcher reads the kept summary only;
@@ -73,6 +75,7 @@ require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/RunnerRow
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ProcessSeam.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/SiteTemplate.php';
 
+use Alfa\Component\Alfa\Administrator\Controller\RunnerController;
 use Alfa\Component\Alfa\Administrator\Event\Setup\CollectSetupChecksEvent;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
@@ -316,25 +319,49 @@ try {
     $check('SU7 ★ a change marked after the kept checklist leaves it out of date', $store->status()['state'], StoredResult::STATE_STALE);
     $card = SetupHelper::renderCard();
     $check('SU7 ★ the card says so, and is not checking', [str_contains($card, 'data-stored-state="stale"'), str_contains($card, 'data-checking="0"')], [true, true]);
+    // A burst of changes owes a run some minutes ahead: the card says when it starts and follows it from then.
+    SetupChecklistStore::owe(minutes: 5);
+    $waiting = SetupHelper::renderCard();
+    preg_match('~data-starts-in="(\d+)"~', $waiting, $startsIn);
+    $check('SU7 ★ a run owed for later: the card follows it from its start', [$store->status()['state'], str_contains($waiting, 'data-checking="1"'), (int) ($startsIn[1] ?? 0) > 0], [StoredResult::STATE_RUNNING, true, true]);
     $checking = SetupHelper::renderCard(fresh: true);
-    $check('SU7 ★ Check again owes a run due now, and the card follows it', [$store->status()['state'], str_contains($checking, 'data-checking="1"'), \count($jobIds())], [StoredResult::STATE_RUNNING, true, 1]);
-    // Where the loader stands: inside the line that says where the kept checklist stands, and only there.
+    $check('SU7 ★ Check again joins it and makes it due now, and the card follows it at once', [$store->status()['state'], str_contains($checking, 'data-checking="1"'), str_contains($checking, 'data-starts-in="0"'), \count($jobIds())], [StoredResult::STATE_RUNNING, true, true, 1]);
+    // Where the loader stands: beside the line while the run waits for its start, over the steps while they are checked,
+    // and nowhere else.
     $loaders = static function (string $html): array {
         preg_match('~<span class="setup-checked-text"[^>]*>(.*?)</span>~s', $html, $line);
+        preg_match('~<div class="setup-checking"[^>]*>(.*?)</div>~s', $html, $over);
 
-        return [substr_count($html, '<alfa-core-loader'), substr_count($line[1] ?? '', '<alfa-core-loader inline')];
+        return [substr_count($html, '<alfa-core-loader'), substr_count($line[1] ?? '', '<alfa-core-loader inline size="18"'), substr_count($over[1] ?? '', '<alfa-core-loader inline size="120"')];
     };
-    $check('SU7 ★ the line of a card that is checking stands beside Alfa\'s loader, and a card that is not checking has none', [$loaders($checking), $loaders($card)], [[1, 1], [0, 0]]);
+    $check(
+        'SU7 ★ Alfa\'s loader stands beside the line of a run that waits, over the steps of one checked now, and on no card that is not checking',
+        [$loaders($waiting), $loaders($checking), $loaders($card)],
+        [[1, 1, 0], [1, 0, 1], [0, 0, 0]],
+    );
     $script = (string) file_get_contents(JPATH_ROOT . '/media/com_alfa/js/admin/setup-dashboard.js');
     $check(
-        'SU7 ★ the script follows the run quietly: a follow-up is asked as one, never dims the card, and an answer that says the same as the last one leaves the card as it is',
+        'SU7 ★ the script runs the check it follows with the staff tick, the first time at once, and follows quietly: a follow-up is asked as one, never dims the card, and an answer that says the same as the last one leaves the card as it is',
         [
+            str_contains($script, "fetch(opts.tickUrl, { method: 'POST', body: body, credentials: 'same-origin' })"),
             str_contains($script, "requestCard(opts.cardUrl + '&follow=1', null, null, true);"),
-            preg_match('~if \(!quiet\) \{\s*node\.classList\.add\(\'is-busy\'\);\s*\}~', $script) === 1,
+            str_contains($script, '(followed === 0 ? 0 : FOLLOW_MS)'),
+            preg_match('~if \(!quiet\) \{[^}]*followed = 0;[^}]*node\.classList\.add\(\'is-busy\'\);\s*\}~', $script) === 1,
             substr_count($script, "classList.add('is-busy')"),
             str_contains($script, 'if (quiet && inside === lastInside) {'),
         ],
-        [true, true, 1, true],
+        [true, true, true, true, 1, true],
+    );
+    $check(
+        'SU7 ★ a card swapped in keeps open or folded as the card before it was, a finished checklist included',
+        [str_contains($script, "if (shown === 'open' || shown === 'collapsed') {"), str_contains($script, 'fresh.setAttribute(SEL.stateAttr, shown);')],
+        [true, true],
+    );
+    $dashboard = (string) file_get_contents(JPATH_ADMINISTRATOR . '/components/com_alfa/tmpl/dashboard/default.php');
+    $check(
+        'SU7 ★ the Dashboard hands the card the runner\'s staff tick, which a manager may ask for',
+        [str_contains($dashboard, "'tickUrl'      => Route::_('index.php?option=com_alfa&task=runner.tick&format=raw', false),"), method_exists(RunnerController::class, 'tick')],
+        [true, true],
     );
 
     // ── SU8 ───────────────────────────────────────────────────────────────────
