@@ -14,13 +14,13 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\Controller\Traits\JsonRefusalTrait;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper as FrontendAlfaHelper;
 use Exception;
 use Joomla\CMS\Application\CMSApplicationInterface;
 use Joomla\CMS\Factory;
-use Joomla\CMS\Filter\OutputFilter;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\MVC\Controller\BaseController;
@@ -96,6 +96,8 @@ class SeoController extends BaseController
             $robots = RequestScalar::string($input, 'robots');
             $itemId = RequestScalar::int($input, 'itemId');
             $itemType = RequestScalar::string($input, 'itemType', 'category');
+            // The language of the tab the preview belongs to, whose row the alias is made for.
+            $language = RequestScalar::cmd($input, 'language');
 
             $displayData = $this->getResultObject(
                 itemId: $itemId,
@@ -109,6 +111,7 @@ class SeoController extends BaseController
                 focusKeyword: $focusKeyword,
                 itemType: $itemType,
                 robots: $robots,
+                language: $language,
                 // maybe add fieldJsSelectors maybe, but we set them on initial preview
             );
 
@@ -162,14 +165,16 @@ class SeoController extends BaseController
     }
 
     /**
-     * Get initial SEO preview data for PHP rendering
+     * Get initial SEO preview data for PHP rendering. The language is the row's the preview is of (its tab's,
+     * lower-snake); an alias left empty is shown as the save makes it there, and none given reads as the default
+     * content language, as a record without a language of its own is read.
      *
      *
      * @return object Display data for layout
      *
      * @since  1.0.0
      */
-    public function getResultObject($itemId = 0, $title = '', $metaTitle = '', $metaDesc = '', $alias = '', $defaultAlias = '', $content = '', $additionalContent = null, $focusKeyword = '', $itemType = 'category', $robots = '', $fieldJsSelectors = null)
+    public function getResultObject($itemId = 0, $title = '', $metaTitle = '', $metaDesc = '', $alias = '', $defaultAlias = '', $content = '', $additionalContent = null, $focusKeyword = '', $itemType = 'category', $robots = '', $fieldJsSelectors = null, string $language = '')
     {
         $app = WebApp::of(Factory::getApplication());
         $config = $app->getConfig();
@@ -195,9 +200,11 @@ class SeoController extends BaseController
             }
         }
 
+        $language = $language !== '' ? $language : MultilingualHelper::getDefaultLanguageTag();
+
         // Generate alias if empty
         if (empty($alias) && !empty($title)) {
-            $alias = $this->generateAlias($title);
+            $alias = $this->generateAlias(text: (string) $title, language: $language);
         }
 
         // Generate URL preview
@@ -213,7 +220,7 @@ class SeoController extends BaseController
         $combinedContent = $this->combineContent($content, $additionalContent);
 
         // Run SEO analysis
-        $analysis = $this->analyzeSEO($title, $metaTitle, $metaDesc, $alias, $content, $combinedContent, $focusKeyword, $robots);
+        $analysis = $this->analyzeSEO($title, $metaTitle, $metaDesc, $alias, $content, $combinedContent, $focusKeyword, $robots, language: $language);
 
         // Calculate overall score
         $score = $this->calculateScore($analysis);
@@ -314,12 +321,13 @@ class SeoController extends BaseController
      * @param string $alias URL alias
      * @param string $content Content
      * @param string $focusKeyword Focus keyword
+     * @param string $language The row's language, whose rules the keyword's forms are made by
      *
      * @return array Analysis results
      *
      * @since  1.0.0
      */
-    protected function analyzeSEO($title, $metaTitle, $metaDesc, $alias, $content, $combinedContent, $focusKeyword = '', $robots = '')
+    protected function analyzeSEO($title, $metaTitle, $metaDesc, $alias, $content, $combinedContent, $focusKeyword = '', $robots = '', string $language = '')
     {
         $checks = [];
 
@@ -426,7 +434,7 @@ class SeoController extends BaseController
                 'message' => Text::_('COM_ALFA_SEO_CHECK_ALIAS_LONG'),
                 'score' => 60,
             ];
-        } elseif (!preg_match('/^[a-z0-9\-_]+$/', $alias)) {
+        } elseif (!preg_match(self::aliasPattern(), $alias)) {
             // Check for valid URL characters (Joomla already normalized it)
             $checks[] = [
                 'status' => 'warning',
@@ -475,7 +483,7 @@ class SeoController extends BaseController
 
         // Focus keyword analysis (if provided)
         if (!empty($focusKeyword)) {
-            $keywordChecks = $this->analyzeFocusKeyword($focusKeyword, $effectiveTitle, $metaDesc, $alias, $contentToAnalyze);
+            $keywordChecks = $this->analyzeFocusKeyword($focusKeyword, $effectiveTitle, $metaDesc, $alias, $contentToAnalyze, language: $language);
             $checks = array_merge($checks, $keywordChecks);
         }
 
@@ -532,12 +540,13 @@ class SeoController extends BaseController
      * @param string $metaDesc Meta description
      * @param string $alias URL alias
      * @param string $content Content
+     * @param string $language The row's language, whose rules the forms compared are made by
      *
      * @return array Keyword analysis results
      *
      * @since  1.0.0
      */
-    protected function analyzeFocusKeyword($keyword, $title, $metaDesc, $alias, $content)
+    protected function analyzeFocusKeyword($keyword, $title, $metaDesc, $alias, $content, string $language = '')
     {
         $checks = [];
         $keyword = mb_strtolower(trim($keyword), 'UTF-8');
@@ -546,9 +555,9 @@ class SeoController extends BaseController
             return $checks;
         }
 
-        $keywordAlias = $this->generateAlias($keyword);
-        $titleAlias = $this->generateAlias($title);
-        $metaDescAlias = $this->generateAlias($metaDesc);
+        $keywordAlias = $this->generateAlias(text: $keyword, language: $language);
+        $titleAlias = $this->generateAlias(text: (string) $title, language: $language);
+        $metaDescAlias = $this->generateAlias(text: (string) $metaDesc, language: $language);
 
         // Keyword in title
         if (mb_stripos($titleAlias, $keywordAlias, 0, 'UTF-8') !== false) {
@@ -618,7 +627,7 @@ class SeoController extends BaseController
             $wordCount = $this->word_count($contentText);
 
             // count keyword density in content
-            $contentTextAlias = $this->generateAlias($content);
+            $contentTextAlias = $this->generateAlias(text: (string) $content, language: $language);
             $keywordCount = substr_count($contentTextAlias, $keywordAlias);
 
             if ($wordCount > 0) {
@@ -734,17 +743,34 @@ class SeoController extends BaseController
     }
 
     /**
-     * Generate URL alias from title using Joomla's built-in function
+     * The alias a text makes in the row of a language, as the save makes it ({@see MultilingualHelper::aliasOf()}).
      *
-     * @param string $title The title
+     * @param string $text The text.
+     * @param string $language The row's language.
      *
      * @return string The alias
      *
      * @since  1.0.0
      */
-    protected function generateAlias($title)
+    protected function generateAlias(string $text, string $language): string
     {
-        return OutputFilter::stringURLSafe($title);
+        return MultilingualHelper::aliasOf(text: $text, langCode: $language);
+    }
+
+    /**
+     * The characters an alias Joomla makes is written in: lowercase a to z and digits, joined by hyphens or
+     * underscores; with Unicode Aliases on, as the save then keeps the text's own script, the lowercase letters and
+     * the digits of every script, with their marks.
+     *
+     * @return string The pattern a clean alias matches.
+     *
+     * @since  3.0.1
+     */
+    private static function aliasPattern(): string
+    {
+        return (int) Factory::getApplication()->get('unicodeslugs', 0) === 1
+            ? '/^[\p{Ll}\p{Lm}\p{Lo}\p{M}\p{Nd}_-]+$/u'
+            : '/^[a-z0-9_-]+$/';
     }
 
     /**

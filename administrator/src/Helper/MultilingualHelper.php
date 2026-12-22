@@ -23,6 +23,7 @@ use Joomla\CMS\Form\Form;
 use Joomla\CMS\Form\FormHelper;
 use Joomla\CMS\Language\LanguageFactoryInterface;
 use Joomla\CMS\Language\LanguageHelper;
+use Joomla\CMS\Language\Multilanguage;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Locale;
@@ -645,7 +646,6 @@ class MultilingualHelper
             $resolvedByLang[$langCode] = self::resolveSlugs(
                 fields:      $langFields,
                 aliasFields: $aliasFields,
-                app:         $app,
                 langCode:    $langCode,
             );
 
@@ -774,7 +774,6 @@ class MultilingualHelper
         }
 
         $db = self::getDb();
-        $app = Factory::getApplication();
         $languages = LanguageHelper::getLanguages('lang_code');
         $langCodes = self::buildLangCodeList(languages: $languages);
         $defaultCode = self::getDefaultLanguageTag();
@@ -838,7 +837,6 @@ class MultilingualHelper
                     $after[$code] = self::resolveSlugValue(
                         rawValue: $raw,
                         fields:   $posted[$code],
-                        app:      $app,
                         langCode: $code,
                     );
                     $generated[$code] = $raw === '' && $after[$code] !== '';
@@ -960,7 +958,7 @@ class MultilingualHelper
         }
 
         $code = self::normaliseTag(tag: $langCode);
-        $resolved = self::resolveSlugs(fields: ['name' => (string) $row['name'], $field => ''], aliasFields: [$field], app: Factory::getApplication(), langCode: $code);
+        $resolved = self::resolveSlugs(fields: ['name' => (string) $row['name'], $field => ''], aliasFields: [$field], langCode: $code);
 
         if ((string) $resolved[$field] === '') {
             return '';
@@ -3691,11 +3689,62 @@ class MultilingualHelper
     }
 
     /**
+     * The alias a text makes in the row of one language, as every save makes it and as the SEO preview shows it.
+     *
+     * With Joomla's Unicode Aliases on, the text keeps its own script. Otherwise it is transliterated by the rules of
+     * the row's language. On a site of one language (Joomla's language filter off) the row of the default content
+     * language takes the site language's rules instead, as Joomla's own content of all languages does: the two differ
+     * when the site language is not a published content language, and the site's texts are kept in another's row.
+     *
+     * @api READ ONLY: the alias a save makes of a text in one language's row; nothing is written.
+     *
+     * @param string $text     The text: an alias as typed, or the name it is made from.
+     * @param string $langCode The row's language, lower-snake ("el_gr") or Joomla's form ("el-GR").
+     *
+     * @return string The alias; '' when nothing of the text can stand in one.
+     *
+     * @since  3.0.1
+     */
+    public static function aliasOf(string $text, string $langCode): string
+    {
+        if ((int) Factory::getApplication()->get('unicodeslugs', 0) === 1) {
+            return OutputFilter::stringUrlUnicodeSlug($text);
+        }
+
+        return OutputFilter::stringURLSafe($text, self::aliasLanguage(langCode: $langCode));
+    }
+
+    /**
+     * The language whose rules transliterate an alias of the row kept in $langCode, in Joomla's form, which the
+     * transliterator is loaded by: the row's own, or the site language for the default content language's row on a
+     * site of one language ({@see self::aliasOf()}). The row's own when no site language is set.
+     *
+     * @param string $langCode The row's language, any form.
+     *
+     * @return string e.g. "el-GR".
+     *
+     * @since  3.0.1
+     */
+    private static function aliasLanguage(string $langCode): string
+    {
+        $code = self::normaliseTag(tag: $langCode);
+
+        if ($code === self::getDefaultLanguageTag() && !Multilanguage::isEnabled()) {
+            $site = (string) (self::$defaultLanguage['configured'] ?? '');
+
+            if ($site !== '') {
+                $code = $site;
+            }
+        }
+
+        return self::displayTag(tag: $code);
+    }
+
+    /**
      * Process the slug/alias fields of one language's row; every other field is kept as given.
      *
      * @param array $fields [ fieldName => value ] for one language.
      * @param string[] $aliasFields Field names to treat as URL slugs.
-     * @param object $app Joomla application (for the unicodeslugs setting).
      * @param string $langCode Lower-snake code of the language row being built (e.g. "el_gr").
      *
      * @return array Processed fields.
@@ -3704,7 +3753,6 @@ class MultilingualHelper
     private static function resolveSlugs(
         array $fields,
         array $aliasFields,
-        object $app,
         string $langCode,
     ): array {
         foreach ($aliasFields as $aliasField) {
@@ -3712,7 +3760,6 @@ class MultilingualHelper
                 $fields[$aliasField] = self::resolveSlugValue(
                     rawValue: (string) $fields[$aliasField],
                     fields:   $fields,
-                    app:      $app,
                     langCode: $langCode,
                 );
             }
@@ -3727,22 +3774,22 @@ class MultilingualHelper
      * Priority:
      *   1. Use the submitted value if not blank.
      *   2. Fall back to name / title from the same language row.
-     *   3. Sanitise the chosen source through OutputFilter; nothing, when both are blank.
+     *   3. Make the alias of the chosen source ({@see self::aliasOf()}); nothing, when both are blank.
      *
      * Never another language's name: while this language has none, the router reads
      * the default language's alias, and the language gets its own once a name is saved.
      *
-     * TRANSLITERATED IN THE ROW'S OWN LANGUAGE, never the request's. A slug for the
-     * el_gr row is Greek text, so it must fold through the el-GR rules; omitting the
-     * argument makes {@see OutputFilter::stringURLSafe} use whoever is logged in, so the
-     * same Greek name saved from an English admin and a Greek one produces two different
-     * aliases (ICU's scholarly "technologia" vs the pack's modern "texnologia"). That is
-     * two different URLs for one product, and, because the alias is indexed, a
-     * cross-script search bridge spelled the way no Greek shopper types.
+     * TRANSLITERATED BY THE ROW'S LANGUAGE, never the request's. A slug for the el_gr row
+     * is Greek text, so it must fold through the el-GR rules; omitting the argument makes
+     * {@see OutputFilter::stringURLSafe} use whoever is logged in, so the same Greek name
+     * saved from an English admin and a Greek one produces two different aliases (ICU's
+     * scholarly "technologia" vs the pack's modern "texnologia"). That is two different
+     * URLs for one product, and, because the alias is indexed, a cross-script search bridge
+     * spelled the way no Greek shopper types. On a site of one language the row the site
+     * shows its language by takes the site language's rules ({@see self::aliasOf()}).
      *
      * @param string $rawValue Submitted value (may be empty).
      * @param array $fields All fields for the current language.
-     * @param object $app Joomla application (for unicodeslugs config).
      * @param string $langCode Lower-snake code of the row's language (e.g. "el_gr").
      *
      * @return string Sanitised slug, '' when the row has neither an alias nor a name.
@@ -3751,17 +3798,13 @@ class MultilingualHelper
     private static function resolveSlugValue(
         string $rawValue,
         array $fields,
-        object $app,
         string $langCode,
     ): string {
         $source = !empty(trim($rawValue))
             ? $rawValue
             : (string) ($fields['name'] ?? $fields['title'] ?? '');
 
-        // Unicode slugs keep the original script, so they have nothing to transliterate.
-        return $app->get('unicodeslugs') == 1
-            ? OutputFilter::stringUrlUnicodeSlug($source)
-            : OutputFilter::stringURLSafe($source, self::displayTag(tag: $langCode));
+        return self::aliasOf(text: $source, langCode: $langCode);
     }
 
     //  Private: alias uniqueness

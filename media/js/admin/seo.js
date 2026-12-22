@@ -29,6 +29,8 @@
             this.itemType = options.itemType || 'category';
             this.itemId = options.itemId || 0;
             this.defaultAlias = options.defaultAlias || '';
+            // The language of the tab this preview belongs to: its alias is made by that row's rules.
+            this.language = options.language || '';
             this.debounceDelay = options.debounceDelay || 500;
             this.endpoint = options.endpoint || 'index.php?option=com_alfa&task=seo.getPreview&format=json';
             this.debug = options.debug || false;
@@ -320,7 +322,8 @@
                 robots: this.fields.robots ? this.fields.robots.value : '',
                 content: this.getEditorContent(),
                 itemId: this.itemId,
-                itemType: this.itemType
+                itemType: this.itemType,
+                language: this.language
             };
 
             // Add additional content fields

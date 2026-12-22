@@ -92,6 +92,7 @@ $renderPreview = function (string $langCode) use (
         itemType:          $itemType,
         robots:            $robots,
         fieldJsSelectors:  $selectors,
+        language:          $tag,
     );
 
     $data->lang = $tag;

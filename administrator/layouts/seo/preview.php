@@ -74,6 +74,8 @@ $app->getDocument()->addScriptOptions($optionsKey, [
 	'itemId' => $itemId,
 	'fields' => $fieldSelectors,
 	'defaultAlias' => $defaultAlias,
+	// The tab's language: the alias of an empty alias box is made by its row's rules.
+	'language' => $lang,
 	'debounceDelay' => 500,
 	'endpoint' => 'index.php?option=com_alfa&task=seo.getPreview&format=json'
 ]);
