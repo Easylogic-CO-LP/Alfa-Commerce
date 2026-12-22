@@ -1482,6 +1482,7 @@
             <item>Stock kept in step with an outside source.</item>
             <item>New field types for the product and checkout forms, and field groups.</item>
             <item>Product filtering on the storefront.</item>
+            <item>Addresses that work when the site runs in a subfolder.</item>
         </addition>
 
         <fix>
@@ -1509,21 +1510,30 @@
         <type>component</type>
         <version>1.0.2</version>
 
-        <note>
-            <item>The release the catalogue grew on through 2024 and 2025.</item>
-        </note>
+        <addition>
+            <item>Plugins for the catalogue and for orders.</item>
+        </addition>
+
+        <fix>
+            <item>General fixes.</item>
+        </fix>
+    </changelog>
+
+    <changelog>
+        <element>com_alfa</element>
+        <type>component</type>
+        <version>1.0.1</version>
 
         <addition>
-            <item>Categories, manufacturers and products, each with its storefront page.</item>
-            <item>Users and user groups.</item>
-            <item>Coupons, prices and taxes.</item>
             <item>Cart and orders, with order management in the administrator.</item>
             <item>Stock per product.</item>
             <item>Currencies and discounts.</item>
-            <item>The product search module and a cart module.</item>
-            <item>Plugins for the catalogue and for orders.</item>
-            <item>Addresses that work when the site runs in a subfolder.</item>
+            <item>A cart module.</item>
         </addition>
+
+        <fix>
+            <item>Language fixes.</item>
+        </fix>
     </changelog>
 
     <changelog>
@@ -1536,7 +1546,10 @@
         </note>
 
         <addition>
-            <item>The foundation of the shop: categories, manufacturers and products, the storefront and the product search.</item>
+            <item>The foundation of the shop: categories, manufacturers and products, each with its storefront page.</item>
+            <item>The product search module.</item>
+            <item>Users and user groups.</item>
+            <item>Coupons, prices and taxes.</item>
         </addition>
     </changelog>
 </changelogs>
