@@ -18,7 +18,9 @@
  *   SU6  ★ ignoring a step and showing it again change the checklist read at once and keep nothing new: the kept run
  *        is the same (the step a recommended one of the run's own, not done, listed while SU6 runs);
  *   SU7  ★ out of date after a change marked; the card says where the kept checklist stands, and says it is checking
- *        (data-checking) while a run is owed;
+ *        (data-checking) while a run is owed, its line beside Alfa's loader, which stands nowhere else; the card's
+ *        script follows the run quietly: a follow-up never dims the card, and an answer that says the same as the
+ *        last one leaves it on the page as it is;
  *   SU8  ★ the notification follows the kept checklist: raised with required steps missing, cleared without (the
  *        copy of the bells holds it, raised before the transaction);
  *   SU9  no page judges a step: the helper runs a step only to keep it, the dispatcher reads the kept summary only;
@@ -316,6 +318,24 @@ try {
     $check('SU7 ★ the card says so, and is not checking', [str_contains($card, 'data-stored-state="stale"'), str_contains($card, 'data-checking="0"')], [true, true]);
     $checking = SetupHelper::renderCard(fresh: true);
     $check('SU7 ★ Check again owes a run due now, and the card follows it', [$store->status()['state'], str_contains($checking, 'data-checking="1"'), \count($jobIds())], [StoredResult::STATE_RUNNING, true, 1]);
+    // Where the loader stands: inside the line that says where the kept checklist stands, and only there.
+    $loaders = static function (string $html): array {
+        preg_match('~<span class="setup-checked-text"[^>]*>(.*?)</span>~s', $html, $line);
+
+        return [substr_count($html, '<alfa-core-loader'), substr_count($line[1] ?? '', '<alfa-core-loader inline')];
+    };
+    $check('SU7 ★ the line of a card that is checking stands beside Alfa\'s loader, and a card that is not checking has none', [$loaders($checking), $loaders($card)], [[1, 1], [0, 0]]);
+    $script = (string) file_get_contents(JPATH_ROOT . '/media/com_alfa/js/admin/setup-dashboard.js');
+    $check(
+        'SU7 ★ the script follows the run quietly: a follow-up is asked as one, never dims the card, and an answer that says the same as the last one leaves the card as it is',
+        [
+            str_contains($script, "requestCard(opts.cardUrl + '&follow=1', null, null, true);"),
+            preg_match('~if \(!quiet\) \{\s*node\.classList\.add\(\'is-busy\'\);\s*\}~', $script) === 1,
+            substr_count($script, "classList.add('is-busy')"),
+            str_contains($script, 'if (quiet && inside === lastInside) {'),
+        ],
+        [true, true, 1, true],
+    );
 
     // ── SU8 ───────────────────────────────────────────────────────────────────
     // A notification written inside a transaction waits in the connection's notice journal until the commit: what the

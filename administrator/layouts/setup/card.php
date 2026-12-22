@@ -20,9 +20,9 @@
  *
  * Above the steps, where the kept checklist stands: checked when (and how long ago), checking
  * now, waiting for a start ahead (said with when), out of date since a change, or failed with its
- * reason. While a run is on the card carries data-checking, and the script asks for the card again
- * until the run ends, from the start of one that waits for it (data-starts-in); the refresh button
- * owes a run due now ("Check again").
+ * reason. While a run is on the card carries data-checking, the line stands beside Alfa's loader, and
+ * the script asks for the card again until the run ends, from the start of one that waits for it
+ * (data-starts-in), quietly; the refresh button owes a run due now ("Check again").
  *
  * @var array $displayData  ['status'       => array (SetupHelper::status() shape),
  *                           'stored'       => array (SetupChecklistStore::status(): the kept checklist's state),
@@ -136,7 +136,13 @@ $storedLine = match ($storedState) {
             <?php if ($ignoredCount > 0) : ?>
                 <span class="setup-ignored-text"><?php echo Text::sprintf('COM_ALFA_SETUP_CARD_IGNORED', $ignoredCount); ?></span>
             <?php endif; ?>
-            <span class="setup-checked-text" data-region="checked" data-stored-state="<?php echo $storedState; ?>"><?php echo $storedLine; ?></span>
+            <span class="setup-checked-text" data-region="checked" data-stored-state="<?php echo $storedState; ?>">
+                <?php if ($checking) : ?>
+                    <?php // Checking now, or waiting for its start: the line says which, the loader that work is on. ?>
+                    <alfa-core-loader inline size="18" aria-hidden="true"></alfa-core-loader>
+                <?php endif; ?>
+                <?php echo $storedLine; ?>
+            </span>
         </div>
         <div class="setup-progress" role="progressbar" aria-valuenow="<?php echo $percent; ?>" aria-valuemin="0" aria-valuemax="100">
             <span class="setup-progress-fill" style="width: <?php echo $percent; ?>%"></span>

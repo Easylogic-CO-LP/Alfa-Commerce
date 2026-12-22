@@ -57,6 +57,12 @@
     var followed = 0;
     var followTimer = null;
 
+    /**
+     * The inside of the last card the server sent, as it was parsed (before the page turned it into live elements):
+     * a follow-up answer that says the same leaves the card on the page as it is.
+     */
+    var lastInside = null;
+
     var opts; // resolved script options (cardUrl, stateUrl, token)
 
     /**
@@ -112,11 +118,14 @@
     }
 
     /**
-     * Replace the card node with a freshly rendered one (the single render path).
+     * Replace the card node with a freshly rendered one (the single render path). A follow-up answer that says the
+     * same as the card before it changes nothing on the page: the steps stay as they are, with a choice being made in
+     * a row, the focus and the pointer; only the attributes the following reads are taken over (when the run starts).
      *
-     * @param {string} html The setup.card layout output.
+     * @param {string}  html  The setup.card layout output.
+     * @param {boolean} quiet Whether it answers a follow-up of the run, which nobody clicked.
      */
-    function swapCard(html) {
+    function swapCard(html, quiet) {
         var holder = document.createElement('div');
 
         holder.innerHTML = html;
@@ -125,7 +134,16 @@
         var stale = root();
 
         if (fresh && stale) {
-            stale.replaceWith(fresh);
+            var inside = fresh.innerHTML;
+
+            if (quiet && inside === lastInside) {
+                stale.setAttribute('data-checking', fresh.getAttribute('data-checking') || '0');
+                stale.setAttribute('data-starts-in', fresh.getAttribute('data-starts-in') || '0');
+            } else {
+                stale.replaceWith(fresh);
+            }
+
+            lastInside = inside;
         }
 
         follow();
@@ -134,7 +152,8 @@
     /**
      * While the card says the checklist's job is running, ask for the card again (the kept checklist, no new run),
      * so the steps tick themselves off when the run ends; a job that waits for a start ahead (data-starts-in,
-     * milliseconds) is asked about from that start.
+     * milliseconds) is asked about from that start. Asked quietly: the card is not dimmed, the line above the steps
+     * says the checking with Alfa's loader.
      */
     function follow() {
         var node = root();
@@ -151,7 +170,7 @@
         followTimer = window.setTimeout(function () {
             followTimer = null;
             followed++;
-            requestCard(opts.cardUrl + '&follow=1', null);
+            requestCard(opts.cardUrl + '&follow=1', null, null, true);
         }, (Number(node.getAttribute('data-starts-in')) || 0) + FOLLOW_MS);
     }
 
@@ -161,18 +180,23 @@
      *
      * @param {string}                 url     Endpoint returning the card layout.
      * @param {URLSearchParams|null}   body    POST body; null for a plain GET.
-     * @param {Element}                [trigger] The clicked control, marked busy for
+     * @param {Element|null}           [trigger] The clicked control, marked busy for
      *                                           the request's lifetime so the merchant
      *                                           can see it is actually working.
+     * @param {boolean}                [quiet]  A follow-up of the run: the card is not
+     *                                          dimmed while it is asked for, and stays
+     *                                          as it is when the answer is the same.
      */
-    function requestCard(url, body, trigger) {
+    function requestCard(url, body, trigger, quiet) {
         var node = root();
 
         if (!node) {
             return;
         }
 
-        node.classList.add('is-busy');
+        if (!quiet) {
+            node.classList.add('is-busy');
+        }
 
         if (trigger && window.Alfa && Alfa.loader) {
             Alfa.loader.showIn(trigger);
@@ -198,7 +222,9 @@
 
                 return response.text();
             })
-            .then(swapCard)
+            .then(function (html) {
+                swapCard(html, quiet === true);
+            })
             .catch(function () {
                 var stale = root();
 

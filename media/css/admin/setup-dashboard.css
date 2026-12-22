@@ -774,6 +774,13 @@
     display: block;
 }
 
+/* While the checklist is checked, or waits for its start, Alfa's loader stands before the line that says so. */
+:where(.alfa-app) .setup-checked-text alfa-core-loader {
+    display: inline-flex;
+    vertical-align: middle;
+    margin-inline-end: 0.35rem;
+}
+
 :where(.alfa-app) .setup-item.is-ignored .setup-item-label {
     color: var(--secondary-color, #6c757d);
 }
