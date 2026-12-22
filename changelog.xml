@@ -1477,6 +1477,10 @@
         <type>component</type>
         <version>1.0.4</version>
 
+        <note>
+            <item>Released May 2026.</item>
+        </note>
+
         <addition>
             <item>More payment and shipping options at the checkout.</item>
             <item>Stock kept in step with an outside source.</item>
@@ -1494,6 +1498,10 @@
         <type>component</type>
         <version>1.0.3</version>
 
+        <note>
+            <item>Released March 2026.</item>
+        </note>
+
         <addition>
             <item>Metadata for categories, products and manufacturers.</item>
             <item>Form field filtering in the administrator.</item>
@@ -1510,7 +1518,7 @@
         <version>1.0.2</version>
 
         <note>
-            <item>The release the catalogue grew on through 2024 and 2025.</item>
+            <item>Released August 2024, the release the catalogue grew on through 2024 and 2025.</item>
         </note>
 
         <addition>
@@ -1532,7 +1540,7 @@
         <version>1.0.0</version>
 
         <note>
-            <item>The first stable release.</item>
+            <item>The first stable release, 2024.</item>
         </note>
 
         <addition>
