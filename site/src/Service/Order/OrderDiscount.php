@@ -25,6 +25,10 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Money;
  *         if ($discount->kind() !== OrderDiscount::KIND_SHIPPING) { ...a line of -$discount->amount(), tax -$discount->tax()... }
  *     }
  *
+ * That loop goes with one shipping line of Order::shipmentTotal(), which has the shipping discounts taken off. A
+ * parcel's own cost (Shipment::cost()) is before them: a gateway that sends the parcels' costs sends the shipping
+ * discounts as lines too, for no more than those costs together.
+ *
  * The figures are positive: what came off. A shipping discount (KIND_SHIPPING) reduces the carriage, as the order's
  * totals read it; the others reduce the goods.
  *

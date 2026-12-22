@@ -116,13 +116,13 @@ final class Shipment
         return (float) ($this->row->weight ?? 0);
     }
 
-    /** @return Money Carriage charged for this shipment, tax included. @since 2.0.0 */
+    /** @return Money Carriage charged for this shipment, tax included, before any shipping discount of the order. @since 2.0.0 */
     public function cost(): Money
     {
         return $this->money($this->row->shipping_cost_tax_incl ?? null);
     }
 
-    /** @return Money Carriage charged for this shipment, tax excluded. @since 2.0.0 */
+    /** @return Money Carriage charged for this shipment, tax excluded, before any shipping discount of the order. @since 2.0.0 */
     public function costExcl(): Money
     {
         return $this->money($this->row->shipping_cost_tax_excl ?? null);

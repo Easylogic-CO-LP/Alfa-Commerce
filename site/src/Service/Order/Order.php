@@ -389,7 +389,8 @@ final class Order
     }
 
     /**
-     * Carriage on this order, tax included.
+     * Carriage on this order, tax included: what the order charges, its shipping discounts taken off. At placement
+     * (onOrderAfterPlace) it is the carrier's charge before them, the figure the parcel is recorded with.
      *
      * The plugins reached for `total_shipping` and
      * `total_shipping_price_tax_incl` for this, and NOTHING assigns either, so
