@@ -1171,6 +1171,10 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
                 } catch (Throwable $e) {
                     $this->logError('handleContentSave', ErrorText::of($e), ['context' => $context]);
                 }
+
+                // Which language the shop keeps its texts under follows the content languages published, which a
+                // step of the setup checklist reads.
+                $this->invalidateSetup('content language saved');
                 break;
 
                 // A site menu item changed -> a storefront link may have (dis)appeared,
@@ -1186,7 +1190,8 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
     /**
      * Called after any content item is deleted. Storefront menu items: removing the shop
      * or cart link must un-tick the setup checklist. Content languages: the notice of
-     * a language that is no longer one resolves ({@see ContentLanguageAddedNotice::languagesRemoved()}).
+     * a language that is no longer one resolves ({@see ContentLanguageAddedNotice::languagesRemoved()}),
+     * and the checklist's content language step is read again.
      *
      * @param Event|array $event
      * @since  2.0.0
@@ -1205,6 +1210,7 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
             ContentLanguageAddedNotice::languagesRemoved();
             // A language no longer one leaves the shop's search index at its next build.
             WordIndex::requestBuild();
+            $this->invalidateSetup('content language deleted');
         }
     }
 
@@ -1470,8 +1476,9 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
      * ({@see self::onExtensionAfterSave()}). A plugin enabled or disabled from the Plugins
      * list (its status toggle, or Enable / Disable over the selected rows) announces itself
      * here too, context com_plugins.plugin, the extension ids as the subject: a plugin a setup
-     * detector reads makes the verdict stale, as its save does. Any other state, or any other
-     * record, changes nothing.
+     * detector reads makes the verdict stale, as its save does. A content language put in any
+     * other state makes the setup checklist stale, as its content language step reads the
+     * languages published. Any other record changes nothing.
      *
      * @param Event|array $event
      * @since  2.1.0
@@ -1496,6 +1503,9 @@ class Alfasync extends CMSPlugin implements SubscriberInterface
 
         if ($context === 'com_languages.language' && $value === 1) {
             $this->handleContentSave($context);
+        } elseif ($context === 'com_languages.language' && !$this->paused()) {
+            // Unpublished, archived or trashed: no longer a content language the shop can keep its texts under.
+            $this->invalidateSetup('content language state changed');
         }
 
         if ($context === 'com_plugins.plugin' && $pks !== [] && !$this->paused()) {

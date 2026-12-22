@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Setup;
 \defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
+use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Helper\SetupHelper;
 use Alfa\Component\Alfa\Administrator\Helper\SignUpHelper;
@@ -108,6 +109,34 @@ final class CoreSetupProvider
                     where: ['number' => $number, 'state' => 1],
                 );
             });
+
+        // The shop keeps its texts and URLs under its default content language: the site language when that is a
+        // published content language, else another one, read in its place. The shop works either way, so the step is
+        // recommended; it comes before the texts are written, because a content language published for the site
+        // language later becomes the default and the texts written before are not in it. The content language bell
+        // names the same case.
+        $this->check('language.content', 'COM_ALFA_SETUP_CHECK_CONTENT_LANGUAGE_LABEL')
+            ->tier(SetupCheck::TIER_RECOMMENDED)
+            ->reason('COM_ALFA_SETUP_CHECK_CONTENT_LANGUAGE_REASON')
+            ->cta('index.php?option=com_languages&view=languages')
+            ->priority(860)
+            ->probe(static fn (): bool => MultilingualHelper::contentLanguageProblem() === null)
+            ->reasonArguments(
+                arguments: static function (): array {
+                    $problem = MultilingualHelper::contentLanguageProblem();
+
+                    // Named only when a site language is set and another content language is used for it.
+                    if ($problem === null || $problem['configured'] === '' || !$problem['published']) {
+                        return [];
+                    }
+
+                    return array_map(
+                        static fn (string $tag): string => htmlspecialchars_decode(MultilingualHelper::languageLabel(langCode: $tag), ENT_QUOTES),
+                        [$problem['configured'], $problem['used']],
+                    );
+                },
+                unnamed:   'COM_ALFA_SETUP_CHECK_CONTENT_LANGUAGE_UNNAMED',
+            );
 
         $this->check('tax.configured', 'COM_ALFA_SETUP_CHECK_TAX_LABEL')
             ->tier(SetupCheck::TIER_REQUIRED)
