@@ -1271,7 +1271,7 @@ abstract class Plugin extends CMSPlugin implements SubscriberInterface
      *     $order->getEmail()
      *     $order->isGuest()
      *     $order->delivery()->getName()           who the parcel is FOR
-     *     $order->delivery()->getEmail()          trimmed string, '' when absent
+     *     $order->delivery()->getEmail()          a guest's only, '' for a member
      *     $order->delivery()->role('phone')       a role the merchant may drop
      *     $order->delivery()->field($configured)  a mapping the merchant chose
      *     $order->invoice()                       who it is BILLED to

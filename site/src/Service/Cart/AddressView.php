@@ -27,9 +27,12 @@ defined('_JEXEC') or die;
  * with a `checkoutfield` picker, which may start on a role's field, and asks
  * for it here by the id that picker saved.
  *
- * The two values every address is guaranteed to carry have getters of their
- * own: {@see self::getName()} and {@see self::getEmail()}; everything else is
- * asked for by role or by field id.
+ * Two values have getters of their own: {@see self::getName()}, who the
+ * parcel is for, on every address; and {@see self::getEmail()}, on a guest's
+ * address only, since a member's e-mail belongs to the account and is never
+ * stored on an address. The buyer's e-mail is the order's own
+ * ({@see \Alfa\Component\Alfa\Site\Service\Order\Order::getEmail()}).
+ * Everything else is asked for by role or by field id.
  *
  * WHAT THE SHOPPER HAS TYPED WINS OVER WHAT WAS SAVED. During checkout the
  * form's values live in user state and the cart may still point at an address
@@ -301,14 +304,20 @@ final class AddressView
         return $fallback ?? FieldValue::missing();
     }
 
-    // The two values every address is guaranteed to carry
+    // The two values with a getter of their own
     //
     // `name` and `email` are SYSTEM roles. The field model keeps them
     // published, holds their delivery-section floor at "required", and forbids
-    // renaming their column or changing their type, so every address has both,
-    // whatever the merchant called them. A plugin should not have to know a
-    // role constant, unwrap a value object, cast it and trim it to read the two
-    // things it is always allowed to assume are there.
+    // renaming their column or changing their type, so both FIELDS are always
+    // there, whatever the merchant called them. A plugin should not have to
+    // know a role constant, unwrap a value object, cast it and trim it to read
+    // them.
+    //
+    // THE E-MAIL IS A GUEST'S ONLY. A member's belongs to the account: the
+    // checkout does not ask a member for it, and no address record stores it
+    // ({@see RoleRegistry::accountOwned()}), so a member's address answers ''.
+    // Whoever needs the buyer's e-mail asks the order, or in the cart its
+    // customer.
     //
     // ONE CONTRACT, BOTH GETTERS: a TRIMMED STRING, never null. '' means the
     // address holds no value for it, never "no such field", because the field
@@ -346,9 +355,10 @@ final class AddressView
     }
 
     /**
-     * The e-mail address on this address.
+     * The e-mail address on this address: a guest's. A member's is the
+     * account's and never on an address.
      *
-     * @return string Trimmed; '' when the address carries none.
+     * @return string Trimmed; '' when the address carries none, as a member's does.
      *
      * @since  2.0.0
      */

@@ -61,8 +61,11 @@
  *    $cart->delivery()->field($id)->value()          string|null
  *    $cart->delivery()->field($id)->int()            int|null
  *    $cart->delivery()->firstFilled([$a, $b])        first one answered
- *    $cart->delivery()->getName()                   string, '' when absent
- *    $cart->delivery()->getEmail()                  the two guaranteed values
+ *    $cart->delivery()->getName()                   who the parcel is for,
+ *                                                   '' when absent
+ *    $cart->delivery()->getEmail()                  a guest's only, '' for a
+ *                                                   signed-in customer; the
+ *                                                   buyer's: $order->getEmail()
  *    $cart->delivery()->role('phone')               phone and country: roles,
  *                                                   but a shop may drop them
  *    $cart->delivery()->places()                     the shop's destination
