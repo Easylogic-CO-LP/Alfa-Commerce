@@ -17,6 +17,7 @@ use Alfa\Component\Alfa\Administrator\Event\ItemFields\Surfaces;
 use Alfa\Component\Alfa\Administrator\Event\Orders\OrderActivityEvent;
 use Alfa\Component\Alfa\Administrator\Event\Payments\AdminOrderDeleteEvent as PaymentBeforeDeleteEvent;
 use Alfa\Component\Alfa\Administrator\Event\Shipments\AdminOrderDeleteEvent as ShipmentBeforeDeleteEvent;
+use Alfa\Component\Alfa\Administrator\Event\Shipments\AdminShipmentCancelEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ActionRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
@@ -72,6 +73,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\OrderTrash;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationFacts;
 use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationStore;
+use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentBookingLock;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\StockPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Order\Transition;
@@ -133,6 +135,25 @@ use Throwable;
  */
 class OrderModel extends AlfaAdminModel
 {
+    /** What staff read when a plugin keeps an order from its delete. @since 3.0.1 */
+    private const ORDER_DELETE_WORDS = [
+        'unavailable' => 'COM_ALFA_ORDER_DELETE_PLUGIN_UNAVAILABLE',
+        'notLoaded' => 'COM_ALFA_ORDER_DELETE_PLUGIN_NOT_LOADED',
+        'refused' => 'COM_ALFA_ORDER_DELETE_PLUGIN_REFUSED',
+        'noReason' => 'COM_ALFA_ORDER_DELETE_PLUGIN_REFUSED_NO_REASON',
+    ];
+
+    /** What staff read when a plugin keeps a shipment from its delete. @since 3.0.1 */
+    private const SHIPMENT_DELETE_WORDS = [
+        'unavailable' => 'COM_ALFA_SHIPMENT_DELETE_PLUGIN_UNAVAILABLE',
+        'notLoaded' => 'COM_ALFA_SHIPMENT_CANCEL_PLUGIN_NOT_LOADED',
+        'refused' => 'COM_ALFA_SHIPMENT_CANCEL_PLUGIN_REFUSED',
+        'noReason' => 'COM_ALFA_SHIPMENT_CANCEL_PLUGIN_REFUSED_NO_REASON',
+    ];
+
+    /** The same for a change to cancelled, which goes on when the plugin is gone and says so. @since 3.0.1 */
+    private const SHIPMENT_CANCEL_WORDS = ['unavailable' => 'COM_ALFA_SHIPMENT_CANCELLED_UNASKED'] + self::SHIPMENT_DELETE_WORDS;
+
     /**
      * The records carry an edit lock: their form takes it and the list's Check-in releases it.
      *
@@ -1839,16 +1860,7 @@ class OrderModel extends AlfaAdminModel
             $totals = OrderTotalHelper::getBreakdown((int) $order->id);
 
             // Wrap results as Money objects for the view templates
-            $order->total_products_tax_incl = Money::of($totals->items_tax_incl, $currency);
-            $order->total_products_tax_excl = Money::of($totals->items_tax_excl, $currency);
-            $order->total_shipping_tax_incl = Money::of($totals->shipping_tax_incl, $currency);
-            $order->total_shipping_tax_excl = Money::of($totals->shipping_tax_excl, $currency);
-            $order->total_contributions_tax_incl = Money::of($totals->contributions_tax_incl, $currency);
-            $order->total_contributions_tax_excl = Money::of($totals->contributions_tax_excl, $currency);
-            $order->total_discounts_tax_incl = Money::of($totals->discount_tax_incl, $currency);
-            $order->total_discounts_tax_excl = Money::of($totals->discount_tax_excl, $currency);
-            $order->total_paid_tax_incl = Money::of($totals->grand_total_tax_incl, $currency);
-            $order->total_paid_tax_excl = Money::of($totals->grand_total_tax_excl, $currency);
+            OrderTotalHelper::attach(order: $order, totals: $totals, currency: $currency);
 
             // 6. Get order history
             $order->history = $this->getOrderHistory($orderId);
@@ -2342,7 +2354,10 @@ class OrderModel extends AlfaAdminModel
         // Update
         $id = (int) $saveData['id'];
 
-        $success = ShipmentLedger::update($id, $saveData, entered: true);
+        $write = static fn (): bool => ShipmentLedger::update($id, $saveData, entered: true);
+        $success = (string) ($saveData['status'] ?? '') === ShipmentLedger::STATUS_CANCELLED
+            ? $this->askingTheCarrier(shipmentId: $id, deletes: false, write: $write)
+            : $write();
 
         if ($success) {
             $data['id'] = $id;
@@ -2355,7 +2370,8 @@ class OrderModel extends AlfaAdminModel
      * Delete an order shipment record.
      *
      * Delegates to ShipmentLedger::delete() which handles
-     * item unassignment, pre-delete snapshot, and activity logging.
+     * item unassignment, pre-delete snapshot, and activity logging, once the
+     * shipment's plugin has no objection ({@see self::askingTheCarrier()}).
      *
      * @param int $id Shipment row PK
      * @param int $id_order Order PK
@@ -2366,7 +2382,129 @@ class OrderModel extends AlfaAdminModel
      */
     public function deleteOrderShipment($id, $id_order): bool
     {
-        return $this->ledgerWrite(static fn (): bool => ShipmentLedger::delete((int) $id, (int) $id_order), what: 'parcel', orderId: (int) $id_order);
+        return $this->ledgerWrite(fn (): bool => $this->askingTheCarrier(
+            shipmentId: (int) $id,
+            deletes: true,
+            write: static fn (): bool => ShipmentLedger::delete((int) $id, (int) $id_order),
+        ), what: 'parcel', orderId: (int) $id_order);
+    }
+
+    /**
+     * Delete one shipment, or set it to cancelled, once the plugin it records has no objection (onAdminShipmentCancel):
+     * a parcel booked with a carrier is not dropped here while it stays booked there.
+     *
+     * Not asked: a shipment that records no plugin, one that is cancelled already and is saved again, and one the ledger
+     * keeps itself. The plugin answers with no transaction open, since it may ask its carrier, and under the
+     * shipment's booking lock, so no booking of it starts or ends meanwhile. Moved to another plugin's method since, it
+     * was never put to that one: nothing is written.
+     *
+     * A plugin that is disabled or gone cannot answer: the delete is refused, as an order's is, and the cancel goes on
+     * and says that the carrier was not asked, so a shop that no longer has the plugin can still close its shipments.
+     *
+     * @param int $shipmentId The shipment.
+     * @param bool $deletes True for a delete, false for a change to cancelled.
+     * @param Closure(): bool $write The ledger's write.
+     *
+     * @return bool Whether it was written; a refusal is told as {@see self::refuseOrderItem()} tells one.
+     *
+     * @throws Throwable What the plugin threw, or the write's own failure.
+     *
+     * @since  3.0.1
+     */
+    private function askingTheCarrier(int $shipmentId, bool $deletes, Closure $write): bool
+    {
+        $written = false;
+        $free = $shipmentId <= 0 || ShipmentBookingLock::run($shipmentId, function () use ($shipmentId, $deletes, $write, &$written): void {
+            $shipment = $this->getOrderShipment($shipmentId);
+            $type = \is_object($shipment) ? ActionRegistry::methodType($shipment, 'shipment_method_type') : '';
+
+            if ($type === '' || ($deletes ? OrderEvidence::parcelStays(parcel: $shipment) : $shipment->status === ShipmentLedger::STATUS_CANCELLED)) {
+                $written = $write();
+
+                return;
+            }
+
+            $unasked = null;
+            $refusal = $this->askPluginOfRecord(
+                group: 'alfa-shipments',
+                type: $type,
+                event: new AdminShipmentCancelEvent('onAdminShipmentCancel', [
+                    'subject' => self::getItem((int) $shipment->id_order),
+                    'method' => $shipment,
+                    'deletes' => $deletes,
+                ]),
+                id: $shipmentId,
+                words: $deletes ? self::SHIPMENT_DELETE_WORDS : self::SHIPMENT_CANCEL_WORDS,
+                unasked: $unasked,
+            );
+
+            if ($refusal !== null && ($deletes || $unasked === null)) {
+                $this->refuseOrderItem($refusal);
+
+                return;
+            }
+
+            $written = $this->writeAsAsked(shipment: $shipment, type: $type, write: $write);
+
+            if ($written && $unasked !== null) {
+                WriteWarnings::note(code: WriteWarnings::CARRIER_NOT_ASKED, detail: $unasked, pointer: '/status');
+                Factory::getApplication()->enqueueMessage(htmlspecialchars($unasked, ENT_QUOTES, 'UTF-8'), 'warning');
+            }
+        });
+
+        if (!$free) {
+            $this->refuseOrderItem(Text::sprintf('COM_ALFA_SHIPMENT_CANCEL_BUSY', $shipmentId));
+
+            return false;
+        }
+
+        return $shipmentId <= 0 ? $write() : $written;
+    }
+
+    /**
+     * The write of {@see self::askingTheCarrier()}, while the shipment still records the plugin that was asked: compared
+     * under the order's lock, which every writer of a shipment takes first.
+     *
+     * @param object $shipment The shipment as its plugin was asked about it.
+     * @param string $type The plugin that was asked.
+     * @param Closure(): bool $write The ledger's write.
+     *
+     * @throws Throwable The write's own failure.
+     *
+     * @since  3.0.1
+     */
+    private function writeAsAsked(object $shipment, string $type, Closure $write): bool
+    {
+        $db = $this->alfaDriver();
+        $db->transactionStart(true);
+
+        try {
+            $db->setQuery('SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__alfa_orders')
+                . ' WHERE ' . $db->quoteName('id') . ' = ' . (int) $shipment->id_order . ' FOR UPDATE')->loadResult();
+            $now = $db->setQuery('SELECT ' . $db->quoteName('shipment_method_type') . ' FROM ' . $db->quoteName('#__alfa_order_shipments')
+                . ' WHERE ' . $db->quoteName('id') . ' = ' . (int) $shipment->id . ' FOR UPDATE')->loadResult();
+
+            // A shipment that is gone is the ledger's to answer.
+            $moved = $now !== null && (string) $now !== $type;
+
+            if ($moved || !$write()) {
+                TransactionState::rollBackLevel($db);
+
+                if ($moved) {
+                    $this->refuseOrderItem(Text::sprintf('COM_ALFA_SHIPMENT_CANCEL_CHANGED', (int) $shipment->id));
+                }
+
+                return false;
+            }
+        } catch (Throwable $e) {
+            TransactionState::rollBackLevel($db, $e);
+
+            throw $e;
+        }
+
+        TransactionState::commitLevel($db);
+
+        return true;
     }
 
     /**
@@ -4060,36 +4198,43 @@ class OrderModel extends AlfaAdminModel
     }
 
     /**
-     * Ask a row's plugin of record whether its order may be deleted (targeted): its declared
-     * onAdminOrderDelete handler decides; a plugin that declares none has no objection. While the plugin is disabled,
-     * missing or cannot be loaded its veto cannot be asked, so the order is not deleted.
+     * Ask a row's plugin of record whether its order may be deleted, or its shipment deleted or cancelled (targeted): its
+     * declared handler of the event decides; a plugin that declares none has no objection. While the plugin is disabled,
+     * missing or cannot be loaded its veto cannot be asked, which is a refusal too, and told apart in $unasked.
      *
      * @param string $group The plugin group.
      * @param string $type The row's own method type.
      * @param PaymentBeforeDeleteEvent|ShipmentBeforeDeleteEvent $event The veto event.
-     * @param int $orderId The order.
+     * @param int $id The order or the shipment, as the sentences name it.
+     * @param array{unavailable: string, notLoaded: string, refused: string, noReason: string} $words The language keys.
+     * @param string|null $unasked The sentence, when the plugin is disabled, missing or unloadable; else null.
      *
-     * @return string|null Why the order is not deleted, plain text: the order, the plugin, and its reason or what to
+     * @return string|null Why it is refused, plain text: the order or the shipment, the plugin, and its reason or what to
      *                     restore. Null when the plugin has no objection.
      *
-     * @throws Throwable What the plugin threw: its own failure, which delete() hears.
+     * @throws Throwable What the plugin threw: its own failure, which the caller hears.
      *
      * @since  2.2.0
      */
-    private function askPluginOfRecordToDelete(string $group, string $type, PaymentBeforeDeleteEvent|ShipmentBeforeDeleteEvent $event, int $orderId): ?string
+    private function askPluginOfRecord(string $group, string $type, PaymentBeforeDeleteEvent|ShipmentBeforeDeleteEvent $event, int $id, array $words, ?string &$unasked = null): ?string
     {
         $plugins = AlfaPluginHelper::get();
+        $unasked = null;
 
         try {
             $plugin = $plugins->bootSingle(PluginId::from($group, $type));
         } catch (PluginUnavailable|InvalidArgumentException $e) {
-            Log::add('Order ' . $orderId . ' was not deleted: its plugin of record cannot be asked (' . ErrorText::of($e) . ').', Log::WARNING, 'com_alfa.orders');
+            Log::add($event->getName() . ' of #' . $id . ': the plugin of record cannot be asked (' . ErrorText::of($e) . ').', Log::WARNING, 'com_alfa.orders');
             // The plugin by the name Extensions: Plugins shows, and why it cannot be asked.
             $name = $plugins->storedName($group, $type);
 
-            return $e instanceof PluginUnavailable && $e->reason === PluginUnavailable::NOT_LOADED
-                ? Text::sprintf('COM_ALFA_ORDER_DELETE_PLUGIN_NOT_LOADED', $orderId, $name)
-                : Text::sprintf('COM_ALFA_ORDER_DELETE_PLUGIN_UNAVAILABLE', $orderId, $name, AlfaPluginHelper::statePhrase($e instanceof PluginUnavailable ? $e->reason : PluginUnavailable::UNLOADABLE));
+            if ($e instanceof PluginUnavailable && $e->reason === PluginUnavailable::NOT_LOADED) {
+                return Text::sprintf($words['notLoaded'], $id, $name);
+            }
+
+            $unasked = Text::sprintf($words['unavailable'], $id, $name, AlfaPluginHelper::statePhrase($e instanceof PluginUnavailable ? $e->reason : PluginUnavailable::UNLOADABLE));
+
+            return $unasked;
         }
 
         // A plugin with no veto handler has no objection.
@@ -4107,8 +4252,8 @@ class OrderModel extends AlfaAdminModel
         $reason = ErrorText::of($event->getError());
 
         return $reason !== ''
-            ? Text::sprintf('COM_ALFA_ORDER_DELETE_PLUGIN_REFUSED', $orderId, $name, $reason)
-            : Text::sprintf('COM_ALFA_ORDER_DELETE_PLUGIN_REFUSED_NO_REASON', $orderId, $name);
+            ? Text::sprintf($words['refused'], $id, $name, $reason)
+            : Text::sprintf($words['noReason'], $id, $name);
     }
 
     /**
@@ -4147,7 +4292,7 @@ class OrderModel extends AlfaAdminModel
                 }
 
                 $event = new PaymentBeforeDeleteEvent('onAdminOrderDelete', ['subject' => $order, 'method' => $payment]);
-                $refusal = $this->askPluginOfRecordToDelete(group: 'alfa-payments', type: $type, event: $event, orderId: $pk);
+                $refusal = $this->askPluginOfRecord(group: 'alfa-payments', type: $type, event: $event, id: $pk, words: self::ORDER_DELETE_WORDS);
 
                 if ($refusal !== null) {
                     $kept[$pk] = $refusal;
@@ -4164,7 +4309,7 @@ class OrderModel extends AlfaAdminModel
                 }
 
                 $event = new ShipmentBeforeDeleteEvent('onAdminOrderDelete', ['subject' => $order, 'method' => $shipment]);
-                $refusal = $this->askPluginOfRecordToDelete(group: 'alfa-shipments', type: $type, event: $event, orderId: $pk);
+                $refusal = $this->askPluginOfRecord(group: 'alfa-shipments', type: $type, event: $event, id: $pk, words: self::ORDER_DELETE_WORDS);
 
                 if ($refusal !== null) {
                     $kept[$pk] = $refusal;

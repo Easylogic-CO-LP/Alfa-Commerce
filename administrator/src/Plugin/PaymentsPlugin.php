@@ -1013,40 +1013,47 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
      *
      * @param int $paymentId Pending attempt row PK.
      * @param string $reason Why it was abandoned, stamped into the row's note.
+     * @param string|null $expectedReference The transaction_id the attempt held when you decided, '' for none: when
+     *                                       another visit has written another one since, nothing is closed and the
+     *                                       answer is raced. Null compares nothing.
      *
      * @return int self::WRITE_OK, self::WRITE_RACED or self::WRITE_FAILED.
      *
      * @since  2.0.0
      */
-    protected function supersedeAttempt(int $paymentId, string $reason = ''): int
+    protected function supersedeAttempt(int $paymentId, string $reason = '', ?string $expectedReference = null): int
     {
-        return PaymentLedger::supersedeAttempt($paymentId, $reason, writer: (string) $this->_name);
+        return PaymentLedger::supersedeAttempt($paymentId, $reason, writer: (string) $this->_name, expectedReference: $expectedReference);
     }
 
     /**
      * Close a gateway attempt nobody is going to pay, and answer what the write did: the write
-     * supersedeAttempt() makes, as a verdict. Written when this call closed it; raced when it was no longer pending;
+     * supersedeAttempt() makes, as a verdict. Written when this call closed it; raced when it was no longer pending, or
+     * held another reference than the one you expect;
      * refused with REFUSAL_ROW_MISSING (the row or its order is gone) or REFUSAL_NOT_WRITER (another gateway's row: a
      * gateway never closes another gateway's attempt); lock_not_taken; write_failed.
      *
      * Usage (step zero of opening an attempt: the plugin's own open attempt first):
      *   $open = $this->latestPendingPayment((int) $order->id);
      *   if ($open !== null && !$reusable) {
-     *       $closed = $this->supersedeAttemptVerdict((int) $open->id, 'New gateway visit');
+     *       $closed = $this->supersedeAttemptVerdict((int) $open->id, 'New gateway visit', expectedReference: (string) $open->transaction_id);
      *   }
      *
      * @api ANSWERS: a PaymentWriteVerdict for the close; another gateway's row is refused (REFUSAL_NOT_WRITER).
      *
      * @param int $paymentId Pending attempt row PK.
      * @param string $reason Why it was abandoned, stamped into the row's note.
+     * @param string|null $expectedReference The transaction_id the attempt held when you decided, '' for none: when
+     *                                       another visit has written another one since, nothing is closed and the
+     *                                       answer is raced. Null compares nothing.
      *
      * @return PaymentWriteVerdict What the write did.
      *
      * @since  3.0.0
      */
-    protected function supersedeAttemptVerdict(int $paymentId, string $reason = ''): PaymentWriteVerdict
+    protected function supersedeAttemptVerdict(int $paymentId, string $reason = '', ?string $expectedReference = null): PaymentWriteVerdict
     {
-        return PaymentLedger::supersedeAttemptVerdict($paymentId, $reason, writer: (string) $this->_name);
+        return PaymentLedger::supersedeAttemptVerdict($paymentId, $reason, writer: (string) $this->_name, expectedReference: $expectedReference);
     }
 
     /**

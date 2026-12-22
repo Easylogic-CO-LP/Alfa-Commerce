@@ -4804,14 +4804,18 @@ final class PaymentLedger
      * @param string $reason Why it was abandoned; stamped into the row's note
      * @param string $writer The payment plugin closing its own attempt (PaymentsPlugin::supersedeAttempt()):
      *                       another plugin's row is refused ({@see self::updateIfStatus()}). '' for core.
+     * @param string|null $expectedReference The provider's reference (transaction_id) the attempt held when the caller
+     *                                       decided, '' for none: compared under the order's lock, so an attempt
+     *                                       another visit has sent to the provider since is not closed. Null compares
+     *                                       nothing.
      *
      * @return int WRITE_OK (1) this caller closed it;
-     *             WRITE_RACED (0) no longer pending, nothing written;
+     *             WRITE_RACED (0) no longer pending, or it holds another reference, nothing written;
      *             WRITE_FAILED (-1) row missing, rejected or DB error
      *
      * @since  2.0.0
      */
-    public static function supersedeAttempt(int $paymentId, string $reason = '', string $writer = ''): int
+    public static function supersedeAttempt(int $paymentId, string $reason = '', string $writer = '', ?string $expectedReference = null): int
     {
         $row = self::getRaw($paymentId);
 
@@ -4846,6 +4850,9 @@ final class PaymentLedger
             ],
             self::STATUS_PENDING,
             bookkeeping: true,
+            precondition: $expectedReference === null
+                ? null
+                : static fn (): bool => (string) (self::getRaw(id: $paymentId)->transaction_id ?? '') === $expectedReference,
             writer: $writer,
         );
     }
@@ -4853,21 +4860,22 @@ final class PaymentLedger
     /**
      * Close a gateway attempt nobody is going to pay, and answer what the write did: the write
      * {@see self::supersedeAttempt()} makes, as a {@see PaymentWriteVerdict}. Written when this call closed it; raced
-     * when it was no longer pending; refused with REFUSAL_ROW_MISSING (the row or its order is gone) or
-     * REFUSAL_NOT_WRITER (another plugin's row); lock_not_taken; write_failed.
+     * when it was no longer pending, or held another reference than the one expected; refused with REFUSAL_ROW_MISSING
+     * (the row or its order is gone) or REFUSAL_NOT_WRITER (another plugin's row); lock_not_taken; write_failed.
      *
      * @param int $paymentId Pending attempt row PK.
      * @param string $reason Why it was abandoned; stamped into the row's note.
      * @param string $writer The payment plugin closing its own attempt.
+     * @param string|null $expectedReference As {@see self::supersedeAttempt()} takes it.
      *
      * @throws Throwable A failure that ended a database transaction the caller holds open.
      *
      * @since  3.0.0
      */
-    public static function supersedeAttemptVerdict(int $paymentId, string $reason = '', string $writer = ''): PaymentWriteVerdict
+    public static function supersedeAttemptVerdict(int $paymentId, string $reason = '', string $writer = '', ?string $expectedReference = null): PaymentWriteVerdict
     {
         return self::withVerdict(
-            write: static fn (): int => self::supersedeAttempt($paymentId, $reason, $writer),
+            write: static fn (): int => self::supersedeAttempt($paymentId, $reason, $writer, $expectedReference),
             create: false,
             rowId: $paymentId,
         );

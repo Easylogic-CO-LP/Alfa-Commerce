@@ -104,7 +104,8 @@ final class OrderConfirmation
      *                            number, date, voided, url.
      * @param object[] $parcels The parcels the shop gave a tracking number, in the order they were added: each
      *                          carrier (the carrier's name, else the shipping method's) and tracking.
-     * @param object $order The order row, the gateway's event subject.
+     * @param object $order The order row.
+     * @param object $subject The order as the gateway's event hands it: the row with its lines and its totals.
      * @param object|null $method The payment method record, the gateway's event argument; null when it is gone.
      *
      * @since  2.2.0
@@ -129,6 +130,7 @@ final class OrderConfirmation
         public readonly array $parcels,
         public readonly array $documents,
         private readonly object $order,
+        private readonly object $subject,
         private readonly ?object $method,
     ) {
     }
@@ -312,6 +314,12 @@ final class OrderConfirmation
         $breakdown = OrderTotalHelper::exactFromArrays(items: $items, shipments: $shipments, discounts: $rules, contributions: $contributions);
         $addresses = self::addresses(order: $order);
 
+        // The order the gateway is handed: its lines and its totals with it, as the payment page's order has them.
+        $subject = clone $order;
+        $subject->currency = $currency;
+        $subject->items = $items;
+        OrderTotalHelper::attach(order: $subject, totals: $breakdown, currency: $currency);
+
         return new self(
             id: $orderId,
             number: EmailService::orderNumber(order: $order),
@@ -347,20 +355,20 @@ final class OrderConfirmation
             parcels: self::parcels(orderId: $orderId),
             documents: OrderDocuments::of(order: $order),
             order: $order,
+            subject: $subject,
             method: self::method(methodId: (int) ($order->id_payment_method ?? 0)),
         );
     }
 
     /**
-     * The subject of the gateway's completion view: the order's own row, which the
-     * gateways read through the Order reader (getOrder(), id()) or its id. A copy, so a
-     * handler cannot change what the page shows.
+     * The subject of the gateway's completion view: the order with its lines and its totals, which the gateways read
+     * through the Order reader (getOrder()). A copy, so a handler cannot change what the page shows.
      *
      * @since  2.2.0
      */
     public function gatewaySubject(): object
     {
-        return clone $this->order;
+        return clone $this->subject;
     }
 
     /**

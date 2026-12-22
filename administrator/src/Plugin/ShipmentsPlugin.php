@@ -183,6 +183,7 @@
 
 namespace Alfa\Component\Alfa\Administrator\Plugin;
 
+use Alfa\Component\Alfa\Administrator\Event\Shipments\AdminShipmentCancelEvent;
 use Alfa\Component\Alfa\Administrator\Event\Shipments\CalculateShippingCostEvent;
 use Alfa\Component\Alfa\Administrator\Plugin\Traits\HasActionLogTrait;
 use Alfa\Component\Alfa\Administrator\Plugin\Traits\HasOrderContextTrait;
@@ -1096,6 +1097,26 @@ abstract class ShipmentsPlugin extends Plugin
      * @since  1.0.0
      */
     public function onAdminOrderDelete($event): void
+    {
+        $event->setResult(true);
+    }
+
+    /**
+     * Veto hook fired before staff, or a REST client, delete one shipment of this plugin or set it to cancelled.
+     *
+     * The default allows it. Override to block it with $event->setError(), whose reason staff read, while the parcel is
+     * booked with the carrier: say how it is cancelled there (your own button). No booking of the shipment runs
+     * meanwhile (ShipmentBookingLock). The change can still be refused after your answer, so a parcel cancelled at the
+     * carrier here is recorded on the shipment by you. Your own shipmentUpdate() and deleteShipment() do not ask you.
+     *
+     * @api HOOK: before one shipment is deleted or set to cancelled by staff or over REST; vetoes with
+     *      $event->setError() or $event->setResult(false); allows by default.
+     *
+     * @param AdminShipmentCancelEvent $event getShipment(), getOrder(), isDelete().
+     *
+     * @since  3.0.1
+     */
+    public function onAdminShipmentCancel(AdminShipmentCancelEvent $event): void
     {
         $event->setResult(true);
     }

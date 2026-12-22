@@ -22,7 +22,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
  * so nothing here is shown there.
  *
  * code    a fixed name for the kind of change, never reworded: shipping_charged_once, quantity_cut, hidden_by_rule,
- *         not_a_field.
+ *         not_a_field, carrier_not_asked.
  * detail  the sentence, in the interface language, as the API's error sentences are; ?lang= chooses the language of
  *         the content, not of the messages.
  * pointer where in the request body the value was (a JSON pointer, "/alfa_form_fields/vatnumber"); '' for none.
@@ -58,6 +58,13 @@ final class WriteWarnings
      * @since  3.0.0
      */
     public const NOT_A_FIELD = 'not_a_field';
+
+    /**
+     * A parcel was set to cancelled while its shipping plugin could not be asked, so its carrier may still hold it.
+     *
+     * @since  3.0.1
+     */
+    public const CARRIER_NOT_ASKED = 'carrier_not_asked';
 
     /**
      * The notes of this request, in the order they were made.

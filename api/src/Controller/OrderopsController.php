@@ -720,8 +720,8 @@ class OrderopsController extends OrdersController
      * Through the order model's deleteOrderShipment(), the screen's own delete: the parcel's lines are released, so
      * they may go in another parcel, and the order's history records the removal; the order's shipping method follows
      * its latest live parcel. A parcel that left (shipped, delivered or returned) is refused with 409 and the ledger's
-     * sentence. The carrier is not asked: a parcel booked with a carrier is removed from the order only. The answer is
-     * the order as it now stands.
+     * sentence. The parcel's shipping plugin is asked first (onAdminShipmentCancel) and may refuse, 409 with its reason.
+     * The answer is the order as it now stands.
      *
      * @return static
      *

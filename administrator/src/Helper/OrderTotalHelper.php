@@ -54,6 +54,7 @@ defined('_JEXEC') or die;
 
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrencyException;
+use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\ExactAmount;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Joomla\CMS\Factory;
@@ -326,6 +327,30 @@ class OrderTotalHelper
         $breakdown->shipping_gross_tax_excl = (float) $grossExcl->text();
 
         return $breakdown;
+    }
+
+    /**
+     * Put the computed totals on an order as Money, under the names every reader of a loaded order knows
+     * (Order::total(), shipmentTotal(), the order screen's totals).
+     *
+     * @param object $order The order; its total_ properties are set.
+     * @param object $totals A breakdown of this class.
+     * @param Currency $currency The order's currency.
+     *
+     * @since  3.0.1
+     */
+    public static function attach(object $order, object $totals, Currency $currency): void
+    {
+        $order->total_products_tax_incl = Money::of($totals->items_tax_incl, $currency);
+        $order->total_products_tax_excl = Money::of($totals->items_tax_excl, $currency);
+        $order->total_shipping_tax_incl = Money::of($totals->shipping_tax_incl, $currency);
+        $order->total_shipping_tax_excl = Money::of($totals->shipping_tax_excl, $currency);
+        $order->total_contributions_tax_incl = Money::of($totals->contributions_tax_incl, $currency);
+        $order->total_contributions_tax_excl = Money::of($totals->contributions_tax_excl, $currency);
+        $order->total_discounts_tax_incl = Money::of($totals->discount_tax_incl, $currency);
+        $order->total_discounts_tax_excl = Money::of($totals->discount_tax_excl, $currency);
+        $order->total_paid_tax_incl = Money::of($totals->grand_total_tax_incl, $currency);
+        $order->total_paid_tax_excl = Money::of($totals->grand_total_tax_excl, $currency);
     }
 
     /**

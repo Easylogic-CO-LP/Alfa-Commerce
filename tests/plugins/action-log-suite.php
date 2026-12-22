@@ -108,6 +108,7 @@ require_once \dirname(__DIR__) . '/harness/IsolatedRun.php';
 require_once \dirname(__DIR__) . '/harness/SiteTemplate.php';
 
 use Alfa\Component\Alfa\Administrator\Event\Catalog\CombinationsChangedEvent;
+use Alfa\Component\Alfa\Administrator\Event\Shipments\CalculateShippingCostEvent;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderHistoryHelper;
@@ -117,6 +118,7 @@ use Alfa\Component\Alfa\Administrator\Model\CurrencyModel;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Model\TaxModel;
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
+use Alfa\Component\Alfa\Administrator\Plugin\ShipmentsPlugin;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\PricesState;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
@@ -521,6 +523,22 @@ final class ActionLogPayments extends PaymentsPlugin
     }
 }
 
+/** A shipping method's plugin, as a site has one installed: it has no objection to a delete. */
+final class ActionLogShipments extends ShipmentsPlugin
+{
+    public function onItemView($event): void
+    {
+    }
+
+    public function onCartView($event): void
+    {
+    }
+
+    public function onCalculateShippingCost(CalculateShippingCostEvent $event): void
+    {
+    }
+}
+
 // ── AL11 ────────────────────────────────────────────────────────────────────
 echo "AL11 in the language the person works in\n";
 $english = $metadata->getValue($app->getLanguage());
@@ -588,6 +606,10 @@ try {
         $insert('#__extensions', ['extension_id' => 900 + $number, 'package_id' => 0, 'name' => $element, 'type' => 'plugin', 'element' => $element, 'folder' => 'alfa-payments', 'client_id' => 0, 'enabled' => 1, 'access' => 1, 'params' => '{}', 'ordering' => 0, 'state' => 0]);
         ExtensionHelper::$extensions[PluginInterface::class][$element . ':alfa-payments'] = new ActionLogPayments(['name' => $element, 'type' => 'alfa-payments', 'params' => '{}']);
     }
+
+    // And the plugin of its shipments, asked before one is deleted.
+    $insert('#__extensions', ['extension_id' => 917, 'package_id' => 0, 'name' => 'standard', 'type' => 'plugin', 'element' => 'standard', 'folder' => 'alfa-shipments', 'client_id' => 0, 'enabled' => 1, 'access' => 1, 'params' => '{}', 'ordering' => 0, 'state' => 0]);
+    ExtensionHelper::$extensions[PluginInterface::class]['standard:alfa-shipments'] = new ActionLogShipments(['name' => 'standard', 'type' => 'alfa-shipments', 'params' => '{}']);
 
     (new ReflectionProperty(PluginHelper::class, 'plugins'))->setValue(null, null);
     $insert('#__alfa_payments_en_gb', ['id_payment' => 8, 'name' => 'Cards']);

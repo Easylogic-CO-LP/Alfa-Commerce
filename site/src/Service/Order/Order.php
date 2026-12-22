@@ -55,6 +55,9 @@ final class Order
     /** @var OrderDiscount[]|null @since 3.0.0 */
     private ?array $discounts = null;
 
+    /** @var OrderContribution[]|null @since 3.0.1 */
+    private ?array $contributions = null;
+
     /**
      * @param object $row The order as the model loaded it.
      *
@@ -328,6 +331,50 @@ final class Order
         $currency = $this->currency();
 
         return $this->discounts = array_map(static fn (object $row): OrderDiscount => new OrderDiscount($row, $currency), $rows);
+    }
+
+    /**
+     * The charges plugins added to the cart's totals (onCartTotals), as the order froze them when it was placed, each
+     * with its own money and tax rate, in the order the totals show them.
+     *
+     *     foreach ($order->contributions() as $charge) { $charge->name(); $charge->amount(); $charge->tax(); }
+     *
+     * The order's total adds exactly these: a gateway that sends order lines sends one line per charge from them.
+     *
+     * @return OrderContribution[] Empty when the order has none.
+     *
+     * @throws OrderCurrencyException When the order names no currency.
+     *
+     * @since  3.0.1
+     */
+    public function contributions(): array
+    {
+        if ($this->contributions !== null) {
+            return $this->contributions;
+        }
+
+        $orderId = $this->id();
+
+        if ($orderId <= 0) {
+            return $this->contributions = [];
+        }
+
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $rows = $db->setQuery(
+            $db->getQuery(true)
+                ->select('*')
+                ->from($db->quoteName('#__alfa_order_contributions'))
+                ->where($db->quoteName('id_order') . ' = ' . $orderId)
+                ->order([$db->quoteName('sort_order') . ' ASC', $db->quoteName('id') . ' ASC']),
+        )->loadObjectList() ?: [];
+
+        if ($rows === []) {
+            return $this->contributions = [];
+        }
+
+        $currency = $this->currency();
+
+        return $this->contributions = array_map(static fn (object $row): OrderContribution => new OrderContribution($row, $currency), $rows);
     }
 
     // money and contents
