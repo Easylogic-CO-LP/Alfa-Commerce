@@ -165,8 +165,22 @@ class Router extends RouterView
         }
 
         $this->categoryOfPath = 0;
-        $vars = parent::parse($segments);
 
+        return $this->withCategoryOfPath(vars: parent::parse($segments));
+    }
+
+    /**
+     * The values of a parsed address, a product's with the category of its path among them ({@see self::parse()}).
+     * Joomla's rules ask {@see self::getItemId()} while they parse, which is where that category is learnt.
+     *
+     * @param array<string, mixed> $vars What Joomla's rules read in the address.
+     *
+     * @return array<string, mixed>
+     *
+     * @since  3.0.1
+     */
+    private function withCategoryOfPath(array $vars): array
+    {
         if ($this->categoryOfPath > 0 && ($vars['view'] ?? '') === 'item') {
             $vars['category_id'] ??= $this->categoryOfPath;
         }
