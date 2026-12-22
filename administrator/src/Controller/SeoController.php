@@ -17,17 +17,19 @@ use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RequestScalar;
 use Alfa\Component\Alfa\Administrator\Helper\WebApp;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\CategoryAncestry;
 use Alfa\Component\Alfa\Site\Helper\AlfaHelper as FrontendAlfaHelper;
 use Exception;
 use Joomla\CMS\Application\CMSApplicationInterface;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\LanguageHelper;
+use Joomla\CMS\Language\Multilanguage;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\MVC\Controller\BaseController;
 use Joomla\CMS\MVC\Factory\MVCFactoryInterface;
 use Joomla\CMS\Response\JsonResponse;
 use Joomla\CMS\Router\Route;
-use Joomla\CMS\Uri\Uri;
 use Joomla\Input\Input;
 
 /**
@@ -82,7 +84,6 @@ class SeoController extends BaseController
             $title = RequestScalar::string($input, 'title');
             $metaTitle = RequestScalar::string($input, 'metaTitle');
             $metaDesc = RequestScalar::string($input, 'metaDesc');
-            $defaultAlias = RequestScalar::string($input, 'defaultAlias');
             $alias = RequestScalar::string($input, 'alias');
             $content = RequestScalar::string($input, 'content');
 
@@ -98,6 +99,13 @@ class SeoController extends BaseController
             $itemType = RequestScalar::string($input, 'itemType', 'category');
             // The language of the tab the preview belongs to, whose row the alias is made for.
             $language = RequestScalar::cmd($input, 'language');
+            // The categories the form puts the record in, which its address is built in: a product's main category
+            // and its other categories (numbers joined by commas), a category's parent.
+            $category = RequestScalar::int($input, 'category');
+            $categories = array_values(array_filter(
+                array_map('intval', explode(',', RequestScalar::string($input, 'categories'))),
+                static fn (int $id): bool => $id > 0,
+            ));
 
             $displayData = $this->getResultObject(
                 itemId: $itemId,
@@ -105,13 +113,14 @@ class SeoController extends BaseController
                 metaTitle: $metaTitle,
                 metaDesc: $metaDesc,
                 alias: $alias,
-                defaultAlias: $defaultAlias,
                 content: $content,
                 additionalContent: $additionalContent,
                 focusKeyword: $focusKeyword,
                 itemType: $itemType,
                 robots: $robots,
                 language: $language,
+                category: $category,
+                categories: $categories,
                 // maybe add fieldJsSelectors maybe, but we set them on initial preview
             );
 
@@ -167,14 +176,17 @@ class SeoController extends BaseController
     /**
      * Get initial SEO preview data for PHP rendering. The language is the row's the preview is of (its tab's,
      * lower-snake); an alias left empty is shown as the save makes it there, and none given reads as the default
-     * content language, as a record without a language of its own is read.
+     * content language, as a record without a language of its own is read. The address is the page's in that
+     * language once the record is saved as the form has it ({@see self::address()}).
      *
+     * @param int $category The category the form puts the record in: a product's main category, a category's parent.
+     * @param int[] $categories A product's other categories in the form.
      *
      * @return object Display data for layout
      *
      * @since  1.0.0
      */
-    public function getResultObject($itemId = 0, $title = '', $metaTitle = '', $metaDesc = '', $alias = '', $defaultAlias = '', $content = '', $additionalContent = null, $focusKeyword = '', $itemType = 'category', $robots = '', $fieldJsSelectors = null, string $language = '')
+    public function getResultObject($itemId = 0, $title = '', $metaTitle = '', $metaDesc = '', $alias = '', $content = '', $additionalContent = null, $focusKeyword = '', $itemType = 'category', $robots = '', $fieldJsSelectors = null, string $language = '', int $category = 0, array $categories = [])
     {
         $app = WebApp::of(Factory::getApplication());
         $config = $app->getConfig();
@@ -186,7 +198,6 @@ class SeoController extends BaseController
         $metaTitle = $metaTitle ?: $title;
         $metaDesc ??= '';
         $alias ??= '';
-        $defaultAlias ??= '';
         $content ??= '';
         $additionalContent ??= [];
         $focusKeyword ??= '';
@@ -207,15 +218,15 @@ class SeoController extends BaseController
             $alias = $this->generateAlias(text: (string) $title, language: $language);
         }
 
-        // Generate URL preview
-        $previewUrl = $realUrl = $this->getPreviewUrl($itemId, $itemType);
-        // Replace previous alias with the new one, if previous exists because the getPreview fetches the real url with Router
-        // so it works only if the alias is saved in db and the frontend router knows it
-        // so we dynamically change it to be more user friendly
-        if (!empty($defaultAlias) && $defaultAlias !== $alias) {
-            // This assumes the alias appears as a path segment in the URL
-            $previewUrl = str_replace('/' . $defaultAlias, '/' . $alias, $previewUrl);
-        }
+        // The page's address with the alias the save makes of the one typed, as the save cleans it.
+        $address = $this->address(
+            itemId: (int) $itemId,
+            itemType: (string) $itemType,
+            alias: $alias !== '' ? $this->generateAlias(text: (string) $alias, language: $language) : '',
+            language: $language,
+            category: $category,
+            categories: $categories,
+        );
 
         $combinedContent = $this->combineContent($content, $additionalContent);
 
@@ -226,12 +237,10 @@ class SeoController extends BaseController
         $score = $this->calculateScore($analysis);
 
         $displayData = (object) [
-            'url' => $previewUrl,
-            'realUrl' => $realUrl,
+            'url' => $address,
             'title' => $title,
             'metaTitle' => $metaTitle,
             'metaDesc' => $metaDesc,
-            'defaultAlias' => $defaultAlias,
             'alias' => $alias,
             'content' => $content,
             'additionalContent' => $additionalContent,
@@ -283,33 +292,70 @@ class SeoController extends BaseController
     }
 
     /**
-     * Get preview URL using Joomla's router
+     * The address the record's page has in one language once the record is saved as the form has it, as the site
+     * names it: the site's router builds it from the record's link, as the shop's own links to the page are built, in
+     * that language (&lang, as Joomla's language filter links each language's page; a site without the filter has one
+     * address for the page), with the alias the save gives the record in the record's own part of the link (id:alias,
+     * as Joomla's links name a record with its alias). Where a menu item opens the record itself, the address is the
+     * menu item's, which no alias changes, as on the site.
      *
-     * @param int $itemId Item ID
-     * @param string $itemType Type of item
+     * A product's link goes through the category the shop's links to it go through, of the categories the form gives
+     * it ({@see CategoryAncestry::linkCategory()}). A saved category is read where it is saved, under its saved parent.
+     * A category not saved yet has no row the router could read it from: its page will be the one below its parent's,
+     * where the router puts a product of that category, so its address is built as that product's is. A record not
+     * saved yet with no alias, nor a name to make one of, shows the page it is to be under.
      *
-     * @return string Full preview URL
+     * @param int $itemId The record, 0 while it is not saved yet.
+     * @param string $itemType 'category' for a category, else a product.
+     * @param string $alias The alias the save gives the record in this language, '' while there is none.
+     * @param string $language The tab's language, any form.
+     * @param int $category The category the form puts the record in: a product's main category, a category's parent.
+     * @param int[] $categories A product's other categories in the form.
      *
-     * @since  1.0.0
+     * @return string The absolute address.
+     *
+     * @since  3.0.1
      */
-    protected function getPreviewUrl($itemId, $itemType = 'category')
+    private function address(int $itemId, string $itemType, string $alias, string $language, int $category, array $categories): string
     {
-        // Build the route based on item type
-        if ($itemType === 'category') {
-            $route = 'index.php?option=com_alfa&view=items&catid=' . (int) $itemId;
+        $code = Multilanguage::isEnabled() ? $this->languageCode(language: $language) : '';
+        $named = static fn (int $id): string => $alias !== '' ? $id . ':' . rawurlencode($alias) : (string) $id;
+        $category = max(0, $category);
+
+        if ($itemType === 'category' && $itemId > 0) {
+            $link = 'index.php?option=com_alfa&view=items&category_id=' . $named($itemId);
         } else {
-            $route = 'index.php?option=com_alfa&view=item&id=' . (int) $itemId;
+            if ($itemType !== 'category') {
+                $category = CategoryAncestry::linkCategory(default: $category, categoryIds: $categories);
+            }
+
+            $link = $itemId > 0 || $alias !== ''
+                ? 'index.php?option=com_alfa&view=item&id=' . $named($itemId) . '&category_id=' . $category
+                : 'index.php?option=com_alfa&view=items&category_id=' . $category;
         }
 
-        // Try Route::link() first (Joomla 4+)
-        $url = Route::link('site', $route, false);
+        return Route::link(client: 'site', url: $link . ($code !== '' ? '&lang=' . $code : ''), xhtml: false, absolute: true);
+    }
 
-        // Ensure it's absolute
-        if (!preg_match('#^https?://#', $url)) {
-            $url = Uri::root() . ltrim($url, '/');
+    /**
+     * The published content language a tab's language is, in Joomla's form ("el-GR"), as the site's links name a
+     * language; '' when none is.
+     *
+     * @param string $language The tab's language, any form ("el_gr", "el-GR").
+     *
+     * @since  3.0.1
+     */
+    private function languageCode(string $language): string
+    {
+        $tag = MultilingualHelper::normaliseTag(tag: $language);
+
+        foreach (array_keys(LanguageHelper::getLanguages('lang_code')) as $code) {
+            if (MultilingualHelper::normaliseTag(tag: (string) $code) === $tag) {
+                return (string) $code;
+            }
         }
 
-        return $url;
+        return '';
     }
 
     /**

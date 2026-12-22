@@ -269,7 +269,11 @@ class Router extends RouterView
      * The '0:root' segment is always appended to ensure proper menu item activation and SEF routing.
      * This virtual segment acts as an anchor point for Joomla's menu matching system.
      *
-     * @param int|null $id Category ID (null or 0 for uncategorized items view)
+     * A link may name the category with an alias of its own (id:alias), as a product's link may
+     * ({@see self::getItemSegment()}): the category's own part of the path takes that alias, its parents' parts
+     * their own. The SEO preview names a category so, with the alias its save is to give it.
+     *
+     * @param int|string|null $id Category ID (null or 0 for uncategorized items view), or the ID and an alias (id:alias)
      * @param array $query An associative array of URL arguments
      *
      * @return array Array of URL segments indexed by category ID, always includes '0:root'
@@ -279,20 +283,26 @@ class Router extends RouterView
     public function getItemsSegment($id, $query): array
     {
         $aliasPath = [];
+        [$categoryId, $ownAlias] = array_pad(explode(':', (string) $id, 2), 2, '');
+        $categoryId = (int) $categoryId;
 
         // Build category path hierarchy only when a specific category is requested.
         // Pass the target language when building a language-switch URL (&lang) so
         // the whole breadcrumb is resolved in that language; CategoryHelper owns
         // the per-language resolution + caching.
-        if (!empty($id)) {
+        if ($categoryId > 0) {
             $pathData = array_reverse(
-                CategoryHelper::getCategoryPath($id, $query['lang'] ?? null),
+                CategoryHelper::getCategoryPath($categoryId, $query['lang'] ?? null),
             );
 
             foreach ($pathData as $category) {
                 // Its id where it has no alias, as a product's and a manufacturer's: with nothing in its place the
                 // address would be its parent's.
                 $aliasPath[$category['id']] = (string) ($category['alias'] ?: $category['id']);
+            }
+
+            if ($ownAlias !== '' && isset($aliasPath[$categoryId])) {
+                $aliasPath[$categoryId] = $ownAlias;
             }
         }
 

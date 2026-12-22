@@ -108,6 +108,7 @@
                         echo LayoutHelper::render('seo.multilingual', [
                             'itemId'                  => $this->item->id ?? 0,
                             'itemType'                => 'category',
+                            'category'                => (int) $this->form->getValue('parent_id'),
                             'table'                   => '#__alfa_categories',
                             'pk'                      => 'id_category',
                             'robots'                  => $this->item->robots ?? '',

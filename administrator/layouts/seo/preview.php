@@ -13,7 +13,7 @@ use Joomla\CMS\Factory;
 /**
  * Layout variables
  * @var   object $displayData Data passed from the layout caller
- * @var   string $displayData ->url            The current page URL
+ * @var   string $displayData ->url            The page's address in the preview's language, once saved as the form has it
  * @var   string $displayData ->title          The page title
  * @var   string $displayData ->metaTitle      The meta title (optional)
  * @var   string $displayData ->metaDesc       The meta description
@@ -31,14 +31,12 @@ $wa->getRegistry()->addExtensionRegistryFile('com_alfa');
 
 // Get data with defaults
 $url          = $displayData->url ?? '';
-$realUrl      = $displayData->realUrl ?? '';
 $title        = $displayData->title ?? '';
 $metaTitle    = $displayData->metaTitle ?? $title;
 $metaDesc     = $displayData->metaDesc ?? '';
 $content      = $displayData->content ?? '';
 $additionalContent = $displayData->additionalContent ?? [];
 $alias        = $displayData->alias ?? '';
-$defaultAlias = $displayData->defaultAlias ?? '';
 $siteName     = $displayData->siteName ?? 'Your Site';
 $analysis     = $displayData->analysis ?? [];
 $score        = $displayData->score ?? 0;
@@ -73,7 +71,6 @@ $app->getDocument()->addScriptOptions($optionsKey, [
 	'itemType' => $itemType,
 	'itemId' => $itemId,
 	'fields' => $fieldSelectors,
-	'defaultAlias' => $defaultAlias,
 	// The tab's language: the alias of an empty alias box is made by its row's rules.
 	'language' => $lang,
 	'debounceDelay' => 500,

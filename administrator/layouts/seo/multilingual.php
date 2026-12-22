@@ -30,6 +30,9 @@ use Joomla\CMS\Layout\LayoutHelper;
  * @var   string  $displayData['focusKeyword']            UI-only analysis keyword
  * @var   string  $displayData['contentField']            jform base name used as SEO content (e.g. 'desc')
  * @var   array   $displayData['additionalContentFields'] [logicalKey => jform base name], optional
+ * @var   int     $displayData['category']                the category the form puts the record in: a product's main
+ *                                                         category, a category's parent
+ * @var   int[]   $displayData['categories']              a product's other categories in the form
  */
 
 $itemId                  = (int) ($displayData['itemId'] ?? 0);
@@ -40,6 +43,8 @@ $robots                  = $displayData['robots'] ?? '';
 $focusKeyword            = $displayData['focusKeyword'] ?? '';
 $contentField            = $displayData['contentField'] ?? 'desc';
 $additionalContentFields = $displayData['additionalContentFields'] ?? [];
+$category                = (int) ($displayData['category'] ?? 0);
+$categories              = array_map('intval', (array) ($displayData['categories'] ?? []));
 
 $languages = LanguageHelper::getLanguages('lang_code');
 
@@ -56,7 +61,7 @@ $controller = new SeoController();
  * Render one SEO preview panel for a single language code.
  */
 $renderPreview = function (string $langCode) use (
-    $itemId, $itemType, $robots, $focusKeyword, $contentField, $additionalContentFields, $flat, $controller
+    $itemId, $itemType, $robots, $focusKeyword, $contentField, $additionalContentFields, $flat, $controller, $category, $categories
 ): string {
     $tag = strtolower(str_replace('-', '_', $langCode));
 
@@ -79,13 +84,17 @@ $renderPreview = function (string $langCode) use (
         'additionalContent' => $additionalSelectors,
     ];
 
+    // The fields of the categories the form puts the record in, whose choice changes its address.
+    $selectors += $itemType === 'category'
+        ? ['category' => '#jform_parent_id']
+        : ['category' => '#jform_id_category_default', 'categories' => '#jform_categories'];
+
     $data = $controller->getResultObject(
         itemId:            $itemId,
         title:             $flat['name_' . $tag] ?? '',
         metaTitle:         $flat['meta_title_' . $tag] ?? '',
         metaDesc:          $flat['meta_desc_' . $tag] ?? '',
         alias:             $flat['alias_' . $tag] ?? '',
-        defaultAlias:      $flat['alias_' . $tag] ?? '',
         content:           $flat[$contentField . '_' . $tag] ?? '',
         additionalContent: $additionalValues,
         focusKeyword:      $focusKeyword,
@@ -93,6 +102,8 @@ $renderPreview = function (string $langCode) use (
         robots:            $robots,
         fieldJsSelectors:  $selectors,
         language:          $tag,
+        category:          $category,
+        categories:        $categories,
     );
 
     $data->lang = $tag;

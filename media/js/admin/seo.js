@@ -28,7 +28,6 @@
             // Configuration from PHP
             this.itemType = options.itemType || 'category';
             this.itemId = options.itemId || 0;
-            this.defaultAlias = options.defaultAlias || '';
             // The language of the tab this preview belongs to: its alias is made by that row's rules.
             this.language = options.language || '';
             this.debounceDelay = options.debounceDelay || 500;
@@ -44,7 +43,11 @@
                 alias: fieldSelectors.alias ? document.querySelector(fieldSelectors.alias) : null,
                 content: fieldSelectors.content ? document.querySelector(fieldSelectors.content) : null,
                 focusKeyword: fieldSelectors.focusKeyword ? document.querySelector(fieldSelectors.focusKeyword) : null,
-                robots: fieldSelectors.robots ? document.querySelector(fieldSelectors.robots) : null
+                robots: fieldSelectors.robots ? document.querySelector(fieldSelectors.robots) : null,
+                // The categories the form puts the record in, which its address is built in: a product's main
+                // category and its other categories, a category's parent.
+                category: fieldSelectors.category ? document.querySelector(fieldSelectors.category) : null,
+                categories: fieldSelectors.categories ? document.querySelector(fieldSelectors.categories) : null
             };
 
             // Handle additional content fields
@@ -111,12 +114,20 @@
             Object.keys(this.fields).forEach(key => {
                 const field = this.fields[key];
 
-                if (!field || field === this.fields.content) {
+                if (!field || field === this.fields.content || key === 'category' || key === 'categories') {
                     return;
                 }
 
                 field.addEventListener('input', () => this.handleFieldChange());
                 field.addEventListener('blur', () => this.handleBlur());
+            });
+
+            // A category chosen in the form changes the address at once; choices.js tells the choice on the field's
+            // own list.
+            [this.fields.category, this.fields.categories].forEach(field => {
+                if (field) {
+                    field.addEventListener('change', () => this.handleBlur());
+                }
             });
 
             // Attach listeners to additional content fields
@@ -316,14 +327,17 @@
                 title: this.fields.title ? this.fields.title.value : '',
                 metaTitle: this.fields.metaTitle ? this.fields.metaTitle.value : '',
                 metaDesc: this.fields.metaDesc ? this.fields.metaDesc.value : '',
-                defaultAlias: this.defaultAlias,
                 alias: this.fields.alias ? this.fields.alias.value : '',
                 focusKeyword: this.fields.focusKeyword ? this.fields.focusKeyword.value : '',
                 robots: this.fields.robots ? this.fields.robots.value : '',
                 content: this.getEditorContent(),
                 itemId: this.itemId,
                 itemType: this.itemType,
-                language: this.language
+                language: this.language,
+                category: this.fields.category ? this.fields.category.value : '',
+                categories: this.fields.categories
+                    ? Array.from(this.fields.categories.selectedOptions, option => option.value).join(',')
+                    : ''
             };
 
             // Add additional content fields
