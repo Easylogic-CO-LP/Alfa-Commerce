@@ -18,7 +18,7 @@
  *   [TC4] installed, the copy is the component the suite runs from and its own docroot's folders: its docroot runs,
  *         another site's docroot is refused, naming every part
  *   [TC5] a part the check does not know stops the suite with the error that names the parts it knows
- *   [TC6] ★ the one check: the sixteen suites that read the docroot's copy call it, and no suite keeps a check of its own
+ *   [TC6] ★ the one check: the seventeen suites that read the docroot's copy call it, and no suite keeps a check of its own
  *
  *   php tests/setup/this-copy-suite.php
  *   cd <docroot> && php administrator/components/com_alfa/tests/setup/this-copy-suite.php
@@ -232,7 +232,7 @@ foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($tests, Fi
 }
 
 sort($callers);
-$check('[TC6] ★ the sixteen suites that read the docroot\'s copy call the one check', $callers, [
+$check('[TC6] ★ the seventeen suites that read the docroot\'s copy call the one check', $callers, [
     'admin/field-values-save-reach-suite.php',
     'admin/picker-states-suite.php',
     'admin/reach-suite.php',
@@ -242,6 +242,7 @@ $check('[TC6] ★ the sixteen suites that read the docroot\'s copy call the one 
     'listing/alias-that-is-a-number-suite.php',
     'listing/category-without-alias-suite.php',
     'listing/label-categories-suite.php',
+    'listing/product-own-address-suite.php',
     'modules/easy-articles-standalone-suite.php',
     'modules/get-forms-suite.php',
     'modules/module-by-number-suite.php',
