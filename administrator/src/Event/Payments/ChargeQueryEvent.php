@@ -34,6 +34,14 @@ use InvalidArgumentException;
 
 \defined('_JEXEC') or die;
 
+/**
+ * The question to a gateway about a charge whose outcome its caller does not know, as this file's head says it.
+ *
+ * @api CONTRACT: the extension that charged calls onPaymentChargeQuery() on that one gateway; its setters, exactly one of
+ *      them, are the answer (setSuccess(), setPending(), setFailure() or setNotSent()).
+ *
+ * @since  3.0.0
+ */
 class ChargeQueryEvent extends ChargeAnswerEvent
 {
     /**

@@ -1,11 +1,11 @@
 <?php
 
 /**
- * A SHIPMENT IS NOT DELETED OR CANCELLED BY HAND BEFORE ITS CARRIER'S PLUGIN IS ASKED.
+ * A SHIPMENT IS NOT DELETED, CANCELLED OR MOVED TO ANOTHER SHIPPING METHOD BY HAND BEFORE ITS CARRIER'S PLUGIN IS ASKED.
  *
- * A parcel booked with a carrier and then deleted, or set to cancelled, on the order alone stayed booked at the carrier
- * and nobody was told. The order model, where the order screen and the REST API write a shipment, now asks the plugin the
- * shipment records (onAdminShipmentCancel), which may refuse with its reason.
+ * A parcel booked with a carrier and then deleted, set to cancelled or moved to another shipping method on the order
+ * alone stayed booked at the carrier and nobody was told. The order model, where the order screen and the REST API write
+ * a shipment, now asks the plugin the shipment records (onAdminShipmentCancel), which may refuse with its reason.
  *
  *   [SC1] ★ a delete the plugin refuses: the shipment and the plugin are named, with its reason or that it gave none;
  *         the shipment stays. The plugin is handed the order, the shipment as it stands and that it is a delete, with
@@ -20,6 +20,15 @@
  *   [SC7] ★ while the shipment is being booked in another window nothing is asked and nothing is written.
  *   [SC8] ★ a shipment moved to another plugin's method while its plugin was asked is not written.
  *   [SC9] ★ a plugin that cancels the parcel at its carrier and records it, then allows: the change goes on.
+ *   [SC10] ★ a move the plugin refuses: nothing of the save is written; the plugin is handed the shipment as it stands
+ *         and the method it would move to.
+ *   [SC11] ★ with no objection the move goes on, asked once, of the plugin the shipment leaves: to another plugin's
+ *         method, to another method of the same plugin, and with a change to cancelled in the same save.
+ *   [SC12] ★ not asked: the shipment's own method sent again with another field, and no method sent; written also while
+ *         the shipment is being booked in another window, where a move is neither asked nor written.
+ *   [SC13] ★ a plugin that is disabled: the move goes on and says that the former carrier was not asked; over REST 200
+ *         with the warning carrier_not_asked at /id_shipment_method.
+ *   [SC14] ★ a shipment given another method while its plugin was asked is not written, the same plugin's included.
  *   [census] every table of the shop's holds the rows it held, and no statement of the run named one.
  *
  * THE RUN. The disputes kit's (tests/disputes/DisputeKit.php): tables of its own, dropped with it. Mail is off.
@@ -207,7 +216,64 @@ $records = static fn ($event) => $carrier->cancelMine($event->getShipment()->id(
 $got = [$act($save($e, ['status' => 'cancelled', 'tracking_number' => 'SC9']), $records), $row($e), $act($delete($f), $records), $row($f)];
 $k->check('[SC9] ★ a plugin that cancels at its carrier and records it, then allows: the change goes on', $got, [[true, '', 1], ['cancelled', 'SC9'], [true, '', 1], null]);
 
-// [SC6] The plugin as the site has it, disabled in the run's own #__extensions; REST in processes of their own.
+// [SC10] to [SC14]: the move, to a second method of the same plugin and to one of another plugin.
+$second = OwnMethods::shipment(['type' => 'standard', 'name' => 'Second ' . $k->run, 'params' => []]);
+$foreign = OwnMethods::shipment(['type' => 'another', 'name' => 'Another ' . $k->run, 'params' => []]);
+$ofRow = static fn (int $id): ?array => array_map('strval', $db->setQuery("SELECT id_shipment_method, shipment_method_type, shipment_method_name, COALESCE(tracking_number, ''), status FROM `{$p}alfa_order_shipments` WHERE id = {$id}")->loadRow() ?? []);
+$told = [];
+$tells = static function ($event) use (&$told): void {
+    $told[] = [$event->getShipment()->methodId(), $event->isDelete(), $event->getNewMethodId()];
+};
+$m = $parcel();
+$as = $ofRow($m);
+$got = [$act($save($m, ['id_shipment_method' => $foreign, 'status' => 'pending', 'tracking_number' => 'SC10']), static function ($event) use ($tells, $refuses): void {
+    $tells($event);
+    $refuses($event);
+}), $told, $ofRow($m)];
+$k->check('[SC10] ★ a refused move writes nothing of the save; the plugin is handed the shipment as it stands and the method it would move to', $got, [[false, $why($m), 1], [[$k->carrier, false, $foreign]], $as]);
+
+$told = [];
+$got = [
+    'the same plugin\'s other method' => [$act($save($m, ['id_shipment_method' => $second, 'tracking_number' => 'SC11']), $tells), $ofRow($m)],
+    'another plugin\'s' => [$act($save($m, ['id_shipment_method' => $foreign]), $tells), $ofRow($m)],
+];
+$both = $parcel();
+$got['cancelled too'] = [$act($save($both, ['id_shipment_method' => $second, 'status' => 'cancelled']), $tells), $ofRow($both)];
+$k->check('[SC11] ★ with no objection the move goes on, asked once, of the plugin the shipment leaves', [$got, $told], [[
+    'the same plugin\'s other method' => [[true, '', 1], [(string) $second, 'standard', 'Second ' . $k->run, 'SC11', 'pending']],
+    'another plugin\'s' => [[true, '', 1], [(string) $foreign, 'another', 'Another ' . $k->run, 'SC11', 'pending']],
+    'cancelled too' => [[true, '', 1], [(string) $second, 'standard', 'Second ' . $k->run, '', 'cancelled']],
+], [[$k->carrier, false, $second], [$second, false, $foreign], [$k->carrier, false, $second]]]);
+
+$n = $parcel();
+$got = [
+    'its own method again' => [$act($save($n, ['id_shipment_method' => $k->carrier, 'status' => 'pending', 'tracking_number' => 'SC12']), $refuses), $row($n)],
+    'no method' => [$act($save($n, ['tracking_number' => 'SC12b']), $refuses), $row($n)],
+];
+$other = BackgroundTables::second();
+$other->setQuery('SELECT GET_LOCK(' . $db->quote(ShipmentBookingLock::name($db, $n)) . ', 0)')->loadResult();
+
+try {
+    $got['while it is booked'] = [
+        $act($save($n, ['id_shipment_method' => $k->carrier, 'tracking_number' => 'SC12c'])), $row($n),
+        $act($save($n, ['id_shipment_method' => $second, 'tracking_number' => 'moved'])), $row($n),
+    ];
+} finally {
+    $other->disconnect();
+}
+
+$k->check('[SC12] ★ the shipment\'s own method sent again asks nothing and waits for no booking; a move waits', $got, [
+    'its own method again' => [[true, '', 0], ['pending', 'SC12']],
+    'no method' => [[true, '', 0], ['pending', 'SC12b']],
+    'while it is booked' => [[true, '', 0], ['pending', 'SC12c'], [false, sprintf(Text::_('COM_ALFA_SHIPMENT_CANCEL_BUSY'), $n), 0], ['pending', 'SC12c']],
+]);
+
+$moves = static fn () => $db->setQuery("UPDATE `{$p}alfa_order_shipments` SET id_shipment_method = {$second} WHERE id = {$n}")->execute();
+$got = [$act($save($n, ['id_shipment_method' => $foreign, 'tracking_number' => 'SC14']), $moves), $row($n), $act($delete($n), static fn () => $db->setQuery("UPDATE `{$p}alfa_order_shipments` SET id_shipment_method = {$k->carrier} WHERE id = {$n}")->execute()), $row($n)];
+$changed = [false, sprintf(Text::_('COM_ALFA_SHIPMENT_CANCEL_CHANGED'), $n), 1];
+$k->check('[SC14] ★ given another method of the same plugin while its plugin was asked: not written, and said so', $got, [$changed, ['pending', 'SC12c'], $changed, ['pending', 'SC12c']]);
+
+// [SC6] and [SC13] The plugin as the site has it, disabled in the run's own #__extensions; REST in processes of their own.
 ExtensionHelper::$extensions[PluginInterface::class]['standard:alfa-shipments'] = $real;
 $g = $parcel();
 $h = $parcel();
@@ -227,5 +293,17 @@ $body = json_decode((string) $done['body'], true);
 $k->check('[SC6] ★ over REST: the delete 409 with the sentence, the cancel 200 with the warning carrier_not_asked', [
     (int) $refused['status'], ApiCall::errorTitle($refused), $stood, (int) $done['status'], $body['meta']['warnings'] ?? null, $row($h),
 ], [409, $notDeleted($h), ['pending', ''], 200, [['code' => 'carrier_not_asked', 'detail' => $unasked($h), 'pointer' => '/status']], ['cancelled', '']]);
+
+// [SC13]
+$i = $parcel();
+$j = $parcel();
+$unmoved = static fn (int $id): string => sprintf(Text::_('COM_ALFA_SHIPMENT_MOVED_UNASKED'), $id, $name, $state);
+$moved = [(string) $foreign, 'another', 'Another ' . $k->run, '', 'pending'];
+$got = [$act($save($i, ['id_shipment_method' => $foreign])), $ofRow($i)];
+$done = $api->request('PATCH', 'v1/alfa/orders/' . $order . '/shipments/' . $j, ['id_shipment_method' => $foreign], raw: true);
+$body = json_decode((string) $done['body'], true);
+$k->check('[SC13] ★ a disabled plugin: the move goes on and says the former carrier was not asked, over REST with the warning carrier_not_asked', [
+    $got, (int) $done['status'], $body['meta']['warnings'] ?? null, $ofRow($j),
+], [[[true, $unmoved($i), 0], $moved], 200, [['code' => 'carrier_not_asked', 'detail' => $unmoved($j), 'pointer' => '/id_shipment_method']], $moved]);
 
 $k->finish();

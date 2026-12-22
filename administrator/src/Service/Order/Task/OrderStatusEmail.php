@@ -13,6 +13,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order\Task;
 
 use Alfa\Component\Alfa\Administrator\Background\BackgroundWork;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
+use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
@@ -24,6 +25,7 @@ use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskSettlement;
 use Alfa\Component\Alfa\Administrator\Service\Task\TaskSettleRecorder;
 use Joomla\CMS\Factory;
+use Joomla\Database\ParameterType;
 use Throwable;
 
 /**
@@ -139,6 +141,78 @@ class OrderStatusEmail extends OrderTaskHandler implements TaskSettleRecorder
         }
 
         return $task;
+    }
+
+    /**
+     * What the order's customer was e-mailed about it, for the pages that tell them: the address their newest e-mail
+     * went to and when, and whether one is on its way.
+     *
+     * Went is what a run recorded sent: the order's history says it, and the single itself until its run has ended. On
+     * its way is a single not settled and not tried for the customer yet, of a status that tells them or asked for by
+     * staff, while the site sends mail. An e-mail refused, held, or left silent for the customer is neither.
+     *
+     * @param int $orderId The order.
+     *
+     * @return array{address: string, at: string, coming: bool} The address and when (UTC), both '' when none went.
+     *
+     * @since  3.0.1
+     */
+    public static function toCustomer(int $orderId): array
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $open = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName(['payload', 'history']))
+                ->from($db->quoteName('#__alfa_tasks'))
+                ->where($db->quoteName('subject_type') . ' = ' . $db->quote('order'))
+                ->where($db->quoteName('subject_id') . ' = ' . $orderId)
+                ->whereIn($db->quoteName('handler'), [self::NAME, OrderPlacementEmail::NAME], ParameterType::STRING)
+                ->whereIn($db->quoteName('state'), [Tasks::STATE_PENDING, Tasks::STATE_RUNNING], ParameterType::STRING),
+        )->loadObjectList() ?: [];
+        $records = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('context'))
+                ->from($db->quoteName('#__alfa_order_activity_log'))
+                ->where($db->quoteName('id_order') . ' = ' . $orderId)
+                ->whereIn($db->quoteName('event'), ['order.email_sent', 'order.email_failed', 'order.email_held'], ParameterType::STRING),
+        )->loadColumn() ?: [];
+        $toCustomer = static fn (mixed $one): bool => \is_array($one) && str_starts_with((string) ($one['unit'] ?? ''), EmailService::UNIT_CUSTOMER);
+        $sent = [];
+        $coming = false;
+
+        foreach ($records as $record) {
+            $sent = [...$sent, ...(array) ((json_decode((string) $record, true) ?: [])['sent'] ?? [])];
+        }
+
+        foreach ($open as $task) {
+            $history = Tasks::decodeHistory($task->history);
+            $sent = [...$sent, ...self::sentUnits(history: $history)];
+            $coming = $coming || (array_filter($history, $toCustomer) === [] && self::tellsCustomer(payload: json_decode((string) $task->payload, true) ?: []));
+        }
+
+        $sent = array_filter($sent, $toCustomer);
+        usort($sent, static fn (array $a, array $b): int => (string) ($a['at'] ?? '') <=> (string) ($b['at'] ?? ''));
+        $last = end($sent) ?: ['unit' => '', 'at' => ''];
+
+        return [
+            'address' => substr((string) $last['unit'], \strlen(EmailService::UNIT_CUSTOMER)),
+            'at' => (string) ($last['at'] ?? ''),
+            'coming' => $coming && (bool) Factory::getApplication()->get('mailonline', 1),
+        ];
+    }
+
+    /**
+     * Whether a single of this handler tells the customer: staff asked for it, or its status does and the change was
+     * not made silent for them.
+     *
+     * @param array<string, mixed> $payload The single's payload.
+     *
+     * @since  3.0.1
+     */
+    private static function tellsCustomer(array $payload): bool
+    {
+        return ($payload['customer'] ?? true) !== false
+            && (!empty($payload['customer_asked']) || (int) (OrderStatusHelper::getById((int) ($payload['status'] ?? 0))->notify_customer ?? 0) === 1);
     }
 
     /**

@@ -33,7 +33,8 @@ use Joomla\CMS\Language\Text;
  *                                           (layout, layoutData, layoutPluginType, layoutPluginName); null for none
  *   providerUnavailable  bool               the gateway of record could not be asked: the neutral line, no block
  *   payAgainUrl          string             the address of Pay now; '' while the order may not be paid again
- *   email                string             the address the confirmation went to, to name it; '' to leave it out
+ *   email                string             the address the confirmation went to, or is on its way to, to name it; '' to
+ *                                           leave it out
  *
  * @since  3.0.0
  */
@@ -98,13 +99,13 @@ $columns = [
     </div>
     <?php endif; ?>
 
-    <?php // The address the confirmation went to; a guest sees a typo at once. ?>
+    <?php // The address the confirmation went to, or is on its way to; a guest sees a typo at once. ?>
     <?php if ($email !== '') : ?>
-    <p class="order-confirmation-notice"><?php echo Text::sprintf('COM_ALFA_ORDER_COMPLETED_CONFIRMATION_SENT', $this->escape($email)); ?></p>
+    <p class="order-confirmation-notice"><?php echo Text::sprintf($order->emailSent ? 'COM_ALFA_ORDER_COMPLETED_CONFIRMATION_SENT' : 'COM_ALFA_ORDER_COMPLETED_CONFIRMATION_COMING', $this->escape($email)); ?></p>
     <?php endif; ?>
 
     <?php if ($order->downloads) : ?>
-    <p class="order-downloads-notice"><?php echo Text::_('COM_ALFA_ORDER_COMPLETED_DOWNLOADS_EMAILED'); ?></p>
+    <p class="order-downloads-notice"><?php echo Text::_($order->downloadsSent ? 'COM_ALFA_ORDER_COMPLETED_DOWNLOADS_EMAILED' : 'COM_ALFA_ORDER_COMPLETED_DOWNLOADS_COMING'); ?></p>
     <?php endif; ?>
 
     <?php if ($providerUnavailable) : ?>

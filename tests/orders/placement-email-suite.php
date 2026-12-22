@@ -24,14 +24,20 @@
  *   [E8] ★ a process that sends no mail (Send Mail: No, or a suite's own switch) hands nothing to the background: the
  *        placement's e-mail runs in its request as before and records that nothing was sent, so no other process, whose
  *        mail may be on, sends it in its place;
+ *   [E9] ★ the customer's pages say of it what happened: the confirmation will be sent while the background holds it and
+ *        the site sends mail, it has been sent once a run recorded it (settled, still going, or failed for another
+ *        recipient), to the address it went to, and nothing when none goes (mail off, refused, a status that tells
+ *        nobody, a creation made silent); the links of its downloads are said sent only when an e-mail went after they
+ *        were granted;
  *   [T1] every table of the site holds exactly the rows it held, counted on a connection of its own; of the queue,
  *        the bells and the action log, which the shop writes meanwhile (harness BackgroundTables), none of the run's
  *        own rows is left; no shop row changed.
  *
- * Fixtures: two disposable guest orders of this run's own, with no lines, whose customer address is
+ * Fixtures: disposable guest orders of this run's own, with no lines, whose customer address is
  * test@easylogic.gr, written as the placement writes them: in a transaction, the download access and the e-mail owed
  * with each, the commit's work held until the release. The first is released with this process's mail on (nothing is
- * sent by the release itself: its e-mail is left to the background), the second with it off. The orders start in an
+ * sent by the release itself: its e-mail is left to the background), the second with it off, and those of [E9] with it
+ * on; what a run that reached the customer leaves is written there by the e-mail's own record. The orders start in an
  * initial status of the run's own and their e-mails are owed for another status of the run's own, which tells the
  * customer with the shipped texts and names no staff, so a recipient other than test@easylogic.gr is never written to;
  * the shop's statuses are unpublished and hold no role beside them (harness OwnStatuses, in this process's copies). The
@@ -40,8 +46,9 @@
  * counted ([T1]). Their singles and the notices they raise (the staff notice a failed single raises among them) are
  * this process's copies of the queue and the bells (harness ProcessSeam): the shop's runner, a cron or a visitor never
  * takes them, the shop's notices are never touched, and they go with the connection. No shop stock is touched.
- * Mail is off for the run, but for the first release, and nothing reaches the mailer in any case (harness MailOff):
- * an e-mail the run would send is proved by its attempt, recorded with the reason.
+ * Mail is off for the run, but for those releases and the pages read as a site that sends mail reads them, and nothing
+ * reaches the mailer in any case (harness MailOff): an e-mail the run would send is proved by its attempt, recorded with
+ * the reason.
  *
  *   cd <docroot> && php administrator/components/com_alfa/tests/orders/placement-email-suite.php
  *
@@ -76,9 +83,13 @@ use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderPlacementEmail;
 use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStatusEmail;
 use Alfa\Component\Alfa\Administrator\Service\Task\DueRead;
 use Alfa\Component\Alfa\Administrator\Service\Task\Runner;
+use Alfa\Component\Alfa\Administrator\Service\Task\TaskRun;
 use Alfa\Component\Alfa\Administrator\Service\Task\Tasks;
+use Alfa\Component\Alfa\Administrator\Service\Task\TaskSettlement;
+use Alfa\Component\Alfa\Site\Service\Order\OrderConfirmation;
 use Joomla\CMS\Application\AdministratorApplication;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Layout\FileLayout;
 use Joomla\CMS\Session\Session;
 use Joomla\Session\SessionInterface;
 
@@ -158,6 +169,8 @@ $initial = OwnStatuses::make($db, 'placement-email initial', ['is_initial' => 1]
 $statusId = OwnStatuses::make($db, 'placement-email placed', ['notify_customer' => 1], [
     'email_positions_customer' => (string) json_encode(EmailService::defaultsForLanguage(layoutId: 'emails.order.default', langTag: 'en-GB')),
 ]);
+// A status that tells nobody.
+$quietId = OwnStatuses::make($db, 'placement-email quiet');
 
 echo '  the e-mail is owed for status #', $statusId, ' (it tells the customer, with its texts, and no staff)', "\n\n";
 
@@ -213,9 +226,10 @@ $customerUnit = 'customer:test@easylogic.gr';
 
 /**
  * A disposable order written as the placement writes it: in a transaction, its download access and its e-mail owed
- * with it, the commit's work held until the release. Its id; the hold stays on until the release.
+ * with it (for the status that tells the customer, unless another is given; to the customer, unless made silent), the
+ * commit's work held until the release. Its id; the hold stays on until the release.
  */
-$write = static function () use ($db, $initial, $statusId, $hold, &$held, &$orders): int {
+$write = static function (?int $owed = null, bool $customer = true) use ($db, $initial, $statusId, $hold, &$held, &$orders): int {
     $db->transactionStart(true);
 
     try {
@@ -234,7 +248,7 @@ $write = static function () use ($db, $initial, $statusId, $hold, &$held, &$orde
             'lines' => [],
         ], manageTransaction: false);
         $orders[] = (int) $created->orderId;
-        OrderPlacedFollowUp::owe(orderId: (int) $created->orderId, statusId: $statusId);
+        OrderPlacedFollowUp::owe(orderId: (int) $created->orderId, statusId: $owed ?? $statusId, customer: $customer);
         PostCommit::hold(db: $db, name: $hold);
         $held = true;
         TransactionState::commitLevel($db);
@@ -376,6 +390,90 @@ try {
         static fn (array $entry): bool => str_starts_with((string) ($entry['error'] ?? ''), 'Sending mail is switched off'),
         $quietAttempts,
     ))), [true]);
+
+    // E9: what the customer's pages say of the e-mail, and of the download links that go with it
+    $app->getLanguage()->load('com_alfa', JPATH_SITE, 'en-GB', true);
+    $says = static function (int $orderId, bool $mail = true) use ($mailOn): array {
+        $mailOn($mail);
+
+        try {
+            $order = OrderConfirmation::read(orderId: $orderId);
+        } finally {
+            $mailOn(false);
+        }
+
+        $html = (new FileLayout('order.detail', JPATH_SITE . '/components/com_alfa/layouts'))->render(['order' => $order, 'email' => $order->email]);
+        preg_match_all('~<p class="order-(?:confirmation|downloads)-notice">(.*?)</p>~s', $html, $lines);
+
+        return array_map('html_entity_decode', $lines[1]);
+    };
+    /** A download of the order ready to serve, granted so many seconds from now. */
+    $grant = static function (int $orderId, int $seconds) use ($db): void {
+        $token = bin2hex(random_bytes(32));
+        $row = (object) [
+            'id_order' => $orderId, 'id_order_item' => 0, 'token_prefix' => substr($token, 0, 8), 'token_hash' => hash('sha256', $token),
+            'storage_key' => hash('sha256', $token . 'file'), 'display_filename' => 'placement-email.pdf', 'status' => 1,
+            'granted_at' => gmdate('Y-m-d H:i:s', time() + $seconds),
+        ];
+        $db->insertObject('#__alfa_order_downloads', $row);
+    };
+    /** What a run of the order's e-mail leaves once it reached an address: its history, and as it ended when it did. */
+    $went = static function (int $orderId, string $address, string $ended = '') use ($db, $task): void {
+        $row = $task($orderId, OrderPlacementEmail::NAME);
+        $history = [...$row['history'], Tasks::entry('runner', 0, TaskRun::DONE, 'customer:' . $address)];
+        $handler = Tasks::handler(name: OrderPlacementEmail::NAME);
+
+        if ($ended === '') {
+            $running = (object) ['id' => (int) $row['id'], 'state' => Tasks::STATE_RUNNING, 'history' => Tasks::encodeHistory($history)];
+            $db->updateObject('#__alfa_tasks', $running, 'id');
+
+            return;
+        }
+
+        $settlement = new TaskSettlement(
+            taskId: (int) $row['id'],
+            handler: OrderPlacementEmail::NAME,
+            subjectType: 'order',
+            subjectId: $orderId,
+            payload: json_decode((string) $row['payload'], true),
+            event: TaskSettlement::RUN,
+            state: $ended,
+            units: $ended === Tasks::STATE_DONE ? [] : ['failed' => ['admin:staff@example.com']],
+            history: $history,
+        );
+        $ended === Tasks::STATE_DONE ? $handler->recordDone($settlement) : $handler->settled($settlement);
+        $settled = (object) ['id' => (int) $row['id'], 'state' => $ended, 'history' => Tasks::encodeHistory($history)];
+        $db->updateObject('#__alfa_tasks', $settled, 'id');
+    };
+    $coming = ['A confirmation will be sent to test@easylogic.gr shortly.', 'Your purchase includes downloadable files; the download links will be sent to your email address shortly.'];
+    $sent = ['A confirmation has been sent to test@easylogic.gr.', 'Your purchase includes downloadable files; the download links have been sent to your email address.'];
+
+    $told = $write();
+    $grant($told, -60);
+    $release(true);
+    $check('[E9] ★ while the background holds it, the pages say the confirmation and the download links will be sent', $says($told), $coming);
+    $check('[E9] ★ on a site that sends no mail they say nothing of either', $says($told, false), []);
+    $recover((string) $task($told, OrderPlacementEmail::NAME)['batch']);
+    $check('[E9] ★ refused, they say nothing of either', [$task($told, OrderPlacementEmail::NAME)['state'], $says($told)], ['failed', []]);
+    $went($told, 'test@easylogic.gr', Tasks::STATE_DONE);
+    $check('[E9] ★ once it went, they say both have been sent', $says($told), $sent);
+    $moved = (object) ['id' => $told, 'customer_email' => 'moved@example.com'];
+    $db->updateObject('#__alfa_orders', $moved, 'id');
+    $check('[E9] ★ and name the address it went to, not the one the order has since', $says($told), $sent);
+    $grant($told, 60);
+    $check('[E9] ★ a download granted after it went: its links are not said sent', $says($told), [$sent[0]]);
+
+    $partly = $write();
+    $release(true);
+    $went($partly, 'test@easylogic.gr');
+    $check('[E9] ★ sent by a run still going: said sent', $says($partly), [$sent[0]]);
+    $went($partly, 'test@easylogic.gr', Tasks::STATE_FAILED);
+    $check('[E9] ★ sent by a run that failed for another recipient: said sent', $says($partly), [$sent[0]]);
+
+    $silent = [$write($quietId), $write(null, false)];
+    $release(true);
+    array_walk($silent, static fn (int $orderId) => $grant($orderId, -60));
+    $check('[E9] ★ a status that tells nobody, and a creation made silent for the customer: they say nothing', array_map($says, $silent), [[], []]);
 } finally {
     if ($held) {
         $mailOn(false);

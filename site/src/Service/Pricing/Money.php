@@ -46,6 +46,7 @@ defined('_JEXEC') or die;
  * - 1 BTC is stored as 100,000,000 satoshis
  * - €50.00 is stored as 5000 cents
  *
+ * @api READ ONLY: an amount at its currency's scale; every call answers a new value and writes nothing.
  *
  * @author     Agamemnon Fakas <info@easylogic.gr>
  * @link     https://easylogic.gr

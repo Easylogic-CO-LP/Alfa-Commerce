@@ -9693,8 +9693,9 @@ final class PaymentLedger
     /**
      * Whether money of the order may still go back on its own: a refund of it is not settled (pending or authorized: a
      * gateway's request in flight, a provider refund held, one whose money the provider moved and the books do not
-     * hold yet, a refund typed and not settled), or the bank has not decided a dispute of it. Such an order is not paid
-     * again (PayAgain). Read only.
+     * hold yet, a refund typed and not settled), or the bank has not decided a dispute of it. While it may, the buyer is
+     * sent to no new payment: not by Pay now (PayAgain::verdict()), nor from the payment page of the visitor who placed
+     * the order (PayAgain::checkoutVerdict()). Read only.
      *
      * @param int $orderId The order.
      *

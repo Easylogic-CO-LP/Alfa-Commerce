@@ -60,7 +60,8 @@ final class WriteWarnings
     public const NOT_A_FIELD = 'not_a_field';
 
     /**
-     * A parcel was set to cancelled while its shipping plugin could not be asked, so its carrier may still hold it.
+     * A parcel was set to cancelled, or moved to another shipping method, while its shipping plugin could not be asked,
+     * so its carrier may still hold it.
      *
      * @since  3.0.1
      */

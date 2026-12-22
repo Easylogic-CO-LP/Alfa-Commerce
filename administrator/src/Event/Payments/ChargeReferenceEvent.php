@@ -62,6 +62,14 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use InvalidArgumentException;
 
+/**
+ * One charge of a stored credential, asked of its gateway, as this file's head says it.
+ *
+ * @api CONTRACT: the extension that charges calls onPaymentChargeReference() on that one gateway; its setters, exactly
+ *      one of them, are the answer (setSuccess(), setPending(), setFailure() or setNotSent()).
+ *
+ * @since  2.0.0
+ */
 class ChargeReferenceEvent extends ChargeAnswerEvent
 {
     /**

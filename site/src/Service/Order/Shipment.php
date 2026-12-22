@@ -49,6 +49,8 @@ final class Shipment
      * a row from the models and this reader from the events, and one canonical
      * type at those boundaries beats a type check at every entry.
      *
+     * @api READ ONLY: the shipment's reader.
+     *
      * @param object $row The row, or a reader already made of one.
      *
      *

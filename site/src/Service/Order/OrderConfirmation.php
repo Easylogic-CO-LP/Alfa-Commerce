@@ -22,6 +22,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderFacts;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderIdentity;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderLanguage;
+use Alfa\Component\Alfa\Administrator\Service\Order\Task\OrderStatusEmail;
 use Alfa\Component\Alfa\Site\Service\Place\PlaceTree;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Site\Service\Summary\SummaryRow;
@@ -49,10 +50,10 @@ use Joomla\Database\ParameterType;
  * a customer reads it, the lines with their chosen options, the summary rows (OrderSummary::rows(), the
  * order's frozen money), the delivery and invoice addresses, the two method names the
  * order recorded, the payment state from the payments balance, the e-mail the
- * confirmation went to, whether downloads were granted, the parcels the shop gave a
- * tracking number and the sales documents the customer reads (OrderDocuments). Never the
- * phone, the notes, the IP address, a transaction id or payment reference, a staff field
- * or the key.
+ * confirmation went to or is on its way to, whether the links of its downloads went or go
+ * with it, the parcels the shop gave a tracking number and the sales documents the
+ * customer reads (OrderDocuments). Never the phone, the notes, the IP address, a
+ * transaction id or payment reference, a staff field or the key.
  *
  * It only reads. Nothing here writes, so a reload of the page repeats nothing. It logs
  * nothing either: the key never reaches a log.
@@ -95,8 +96,12 @@ final class OrderConfirmation
      * @param string $shipment The shipping method's name as the order recorded it.
      * @param string $payment The payment method's name as the order recorded it.
      * @param string $paymentState One of the payment state constants; '' when the order asks for nothing.
-     * @param string $email The address the confirmation went to.
-     * @param bool $downloads Whether the order carries downloads ready to serve.
+     * @param string $email The address the confirmation went to, or is on its way to; '' when none was sent and none
+     *                      is on its way (the status tells the customer nothing, mail is off, it was refused).
+     * @param bool $emailSent Whether it went; false while it is on its way.
+     * @param bool $downloads Whether the order carries downloads ready to serve whose links went to the customer, or go
+     *                        with an e-mail on its way.
+     * @param bool $downloadsSent Whether the links went; false while they are on their way.
      * @param string $gateway The gateway of record: the plugin element the order recorded; '' for none.
      * @param int $statusId The order's status.
      * @param int $accountId The customer account the order is of; 0 for a guest's order.
@@ -123,7 +128,9 @@ final class OrderConfirmation
         public readonly string $payment,
         public readonly string $paymentState,
         public readonly string $email,
+        public readonly bool $emailSent,
         public readonly bool $downloads,
+        public readonly bool $downloadsSent,
         public readonly string $gateway,
         public readonly int $statusId,
         public readonly int $accountId,
@@ -314,6 +321,13 @@ final class OrderConfirmation
         $breakdown = OrderTotalHelper::exactFromArrays(items: $items, shipments: $shipments, discounts: $rules, contributions: $contributions);
         $addresses = self::addresses(order: $order);
 
+        // What the customer was e-mailed: the pages never say that something was sent which was not.
+        $mail = OrderStatusEmail::toCustomer(orderId: $orderId);
+        $address = OrderIdentity::notificationEmail($order);
+        $coming = $mail['coming'] && $address !== '';
+        $granted = self::downloadsGranted(orderId: $orderId);
+        $linksSent = $granted !== '' && $mail['at'] >= $granted;
+
         // The order the gateway is handed: its lines and its totals with it, as the payment page's order has them.
         $subject = clone $order;
         $subject->currency = $currency;
@@ -347,8 +361,10 @@ final class OrderConfirmation
             shipment: (string) ($order->shipment_method_name ?? ''),
             payment: (string) ($order->payment_method_name ?? ''),
             paymentState: self::paymentState(orderId: $orderId, total: Money::of($breakdown->grand_total_tax_incl, $currency)),
-            email: OrderIdentity::notificationEmail($order),
-            downloads: self::hasDownloads(orderId: $orderId),
+            email: $mail['address'] !== '' ? $mail['address'] : ($coming ? $address : ''),
+            emailSent: $mail['address'] !== '',
+            downloads: $linksSent || ($granted !== '' && $coming),
+            downloadsSent: $linksSent,
             gateway: (string) ($order->payment_method_type ?? ''),
             statusId: (int) ($order->id_order_status ?? 0),
             accountId: (int) ($order->id_user ?? 0),
@@ -615,22 +631,26 @@ final class OrderConfirmation
     }
 
     /**
-     * Whether a download of the order is ready to serve: only the notice is shown (the
-     * links went by e-mail; composing them here would rotate their tokens).
+     * When the newest of the order's downloads that are ready to serve was granted: an e-mail that went to the customer
+     * since carries their links. Only the notice is shown here (composing the links would rotate their tokens).
      *
      * @param int $orderId The order.
      *
-     * @since  2.2.0
+     * @return string UTC, as stored; '' when no download is ready to serve.
+     *
+     * @since  3.0.1
      */
-    private static function hasDownloads(int $orderId): bool
+    private static function downloadsGranted(int $orderId): string
     {
+        $granted = '';
+
         foreach (Entitlements::getForOrder(orderId: $orderId) as $entitlement) {
             if (Entitlements::isServable(status: (int) $entitlement->status)) {
-                return true;
+                $granted = max($granted, (string) $entitlement->granted_at);
             }
         }
 
-        return false;
+        return $granted;
     }
 
     /**

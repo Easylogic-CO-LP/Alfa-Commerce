@@ -558,6 +558,12 @@ class OrderopsController extends OrdersController
      * parcel's shipping cost out of the order total, which shrinks the
      * overpayment cap: a payment that fitted before may not fit after.
      *
+     * That change, and another id_shipment_method, ask the plugin the parcel
+     * records first (onAdminShipmentCancel), which may refuse while the parcel
+     * is booked with its carrier: 409 with its reason, nothing written. When the
+     * plugin is disabled or not installed the change goes on, and meta.warnings
+     * says that the carrier was not asked (carrier_not_asked).
+     *
      * `items` is deliberately three-valued: absent leaves the parcel
      * composition untouched, [] empties it, and a list replaces it. The admin
      * form posts [] whenever its multi-select is empty, which is an HTML

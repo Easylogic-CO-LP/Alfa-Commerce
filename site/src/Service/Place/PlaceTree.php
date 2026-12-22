@@ -213,6 +213,9 @@ final class PlaceTree
      * A place's name in the language of the request, or null for a zero or unknown id (the cart page names the place
      * it prices at).
      *
+     * @api READ ONLY: a place's name in the language of the request, else the shop's default language; null for 0 or an id
+     *      that does not exist.
+     *
      * @param int $placeId The `#__alfa_places` id.
      *
      * @since  2.2.1
@@ -229,6 +232,8 @@ final class PlaceTree
     /**
      * The names of places in the language of the request, else the shop's default language: id => name, for the ids
      * that exist.
+     *
+     * @api READ ONLY: several places' names, read together.
      *
      * @param int[] $placeIds The places.
      *
@@ -277,6 +282,8 @@ final class PlaceTree
     /**
      * A place's label: its name followed by the names of the places above it, up to five ("Larisa, Thessaly,
      * Greece"), in the language of the request. A place of any state is labelled, so a stored address keeps its label.
+     *
+     * @api READ ONLY: a place's name followed by the names of the places above it; '' for a place that does not exist.
      *
      * @param int $placeId The `#__alfa_places` id.
      *

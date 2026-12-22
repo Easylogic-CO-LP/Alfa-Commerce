@@ -77,6 +77,8 @@ final class Order
      * already a reader keeps ONE canonical type at those boundaries without a
      * proxy underneath it.
      *
+     * @api READ ONLY: the order's reader.
+     *
      * @param object $row The order row, or a reader already made of one.
      *
      *

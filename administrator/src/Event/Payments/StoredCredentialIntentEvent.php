@@ -28,6 +28,13 @@ use Joomla\CMS\Event\AbstractImmutableEvent;
 
 defined('_JEXEC') or die;
 
+/**
+ * Whether an order about to be paid needs a stored credential, as this file's head says it.
+ *
+ * @api CONTRACT: a gateway raises it for every enabled plugin that listens; setRequired() and isRequired() are its answer.
+ *
+ * @since  2.0.0
+ */
 class StoredCredentialIntentEvent extends AbstractImmutableEvent
 {
     /**

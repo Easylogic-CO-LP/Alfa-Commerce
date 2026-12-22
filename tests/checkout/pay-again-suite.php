@@ -46,6 +46,11 @@
  *         order and no Pay now; its e-mail carries none; Send payment link refuses, staff's as well, with the sentence
  *         that names Online sales; and its link followed answers 403 (CartController refuses every storefront cart
  *         task), the session naming no order, no gateway asked.
+ *   [PA12] ★ the payment page opened by the session that placed the order, or that a provider's return brought back:
+ *         while the order owes money and a refund of it is not settled, or a dispute of it is not decided, it answers
+ *         303 to the order's confirmation page with the reason, forgets the order, and asks no gateway; the refund
+ *         released or the dispute won, the gateway is asked again. It is asked, as before, for an order that owes
+ *         nothing and for one a failed payment set to a cancelled status, which its pay again address refuses.
  *   [X2]  ★ the shop is as it was: every table of the shop holds the rows it held, counted on a second connection
  *         under the site's prefix (harness BackgroundTables for the rows the shop writes on its own), no statement of
  *         the run or of a page process named a table of the shop's (IsolatedRun::refused()), and no PHP warning or
@@ -236,6 +241,7 @@ if (($argv[1] ?? '') === 'child') {
                 'button' => \Joomla\CMS\Language\Text::_('COM_ALFA_PAY_AGAIN_BUTTON'),
                 'login' => \Joomla\CMS\Language\Text::_('COM_ALFA_PAY_AGAIN_LOGIN_REQUIRED'),
                 'gateway' => \Alfa\Component\Alfa\Site\Service\Order\PayAgain::sentence(\Alfa\Component\Alfa\Site\Service\Order\PayAgain::GATEWAY),
+                'refund' => \Alfa\Component\Alfa\Site\Service\Order\PayAgain::sentence(\Alfa\Component\Alfa\Site\Service\Order\PayAgain::REFUND),
             ];
         } catch (\Throwable $e) {
             $made = ['error' => $e::class . ': ' . \Alfa\Component\Alfa\Administrator\Helper\ErrorText::of($e)];
@@ -297,11 +303,14 @@ use Alfa\Component\Alfa\Administrator\Service\Cart\OperatorPaymentPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderMailActions;
+use Alfa\Component\Alfa\Administrator\Service\Order\DisputeLedger;
+use Alfa\Component\Alfa\Administrator\Service\Order\DisputeWriter;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use Alfa\Component\Alfa\Site\Service\Checkout\SessionOrder;
 use Alfa\Component\Alfa\Site\Service\Order\PayAgain;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
+use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Joomla\CMS\Application\SiteApplication;
 use Joomla\CMS\Component\ComponentHelper;
@@ -551,8 +560,8 @@ try {
     // The line's product: a product of the run's own that tracks no stock, made from nothing the shop holds (OwnProduct).
     $product = OwnProduct::make(db: $db, tag: $run);
 
-    // The order of the run's own: a guest's, one line of 25 owed, placed without stock, on the run's method.
-    $made = OrderCreator::create(draft: [
+    // An order of the run's own: a guest's, one line of 25 owed, placed without stock, on the run's method.
+    $place = static fn (): int => (int) OrderCreator::create(draft: [
         'id_payment_method' => $methodId,
         'payment_method_type' => PA_OPEN,
         'payment_method_name' => 'Pay again ' . $run,
@@ -569,8 +578,8 @@ try {
         'actor_name' => 'pay again suite ' . $run,
         'deduct_stock' => false,
         'lines' => [['id_item' => $product, 'quantity' => 1, 'total_price_tax_excl' => 25.0, 'total_price_tax_incl' => 25.0]],
-    ]);
-    $orderId = (int) $made->orderId;
+    ])->orderId;
+    $orderId = $place();
 
     // Its payment, failed at the gateway.
     $failedId = (int) PaymentLedger::create([
@@ -776,6 +785,62 @@ try {
     } else {
         echo "  note [PA10] the Standard payment plugin is not installed on this site\n";
     }
+
+    // [PA12] The session of the checkout that placed the order, and of a provider's return, on an order of its own: 25
+    // owed, 10 of them paid. The payment page is the address [PA5] was sent on to.
+    echo "\nthe visitor who placed the order\n";
+    $placedId = $place();
+    $money = static fn (string $amount): Money => Money::of($amount, Currency::getDefault());
+    $pays = static fn (float $amount): int => (int) PaymentLedger::create([
+        'id_order' => $placedId, 'payment_type' => PaymentLedger::TYPE_PAYMENT, 'transaction_status' => PaymentLedger::STATUS_COMPLETED,
+        'amount' => $amount, 'id_payment_method' => $methodId, 'transaction_id' => 'PA12-' . $amount . '-' . $run,
+    ]);
+    $part = $pays(10.0);
+    $dispute = static fn (): DisputeLedger => DisputeLedger::for(paymentId: $part, reference: 'dp-' . $run, writer: DisputeWriter::gateway(element: PA_OPEN));
+    $visit = static function (string $origin = SessionOrder::PLACED) use ($site, $run, $placedId, $paid, &$problems): array {
+        $page = pa_page($site, pa_target($site, (string) ($paid['location'] ?? '')), 0, $run, $placedId, [SessionOrder::ID => $placedId, SessionOrder::ORIGIN => $placedId . ':' . $origin], $problems);
+        $location = (string) ($page['location'] ?? '');
+
+        return [
+            $page['status'] ?? null,
+            match (true) {
+                str_starts_with($location, 'https://pay.invalid/' . $run . '/order-' . $placedId . '/') => 'the gateway\'s page',
+                str_ends_with($location, (string) ($page['made']['completedAt'] ?? "\0")) => 'the order\'s page',
+                default => $location,
+            },
+            \in_array((string) ($page['made']['refund'] ?? ''), (array) ($page['messages'] ?? []), true),
+            $page['session']['id'] ?? null,
+            $page['asked'] ?? null,
+        ];
+    };
+    $got = ['nothing going back' => $visit()];
+    $reserved = PaymentLedger::reserveRefund(paymentId: $part, amount: $money('4'));
+    $got['a refund not settled'] = $visit();
+    $got['the same, back from the provider'] = $visit(SessionOrder::AUTHENTICATED_RETURN);
+    PaymentLedger::releaseRefund(reservationId: (int) $reserved['reservation'], reason: 'PA12');
+    $got['the refund released'] = $visit();
+    $dispute()->open()->amount(amount: '10', currency: Currency::getDefault()->getCode())->save();
+    $got['a dispute not decided'] = $visit();
+    $dispute()->won()->save();
+    $got['the dispute won'] = $visit();
+    $asked = [303, 'the gateway\'s page', false, $placedId, ['open' => [$placedId], 'plain' => []]];
+    $refused = [303, 'the order\'s page', true, 0, ['open' => [], 'plain' => []]];
+    $check('[PA12] ★ the payment page of the visitor who placed the order asks no gateway while the order owes money and a refund of it is not settled or a dispute of it not decided, says why on the order\'s page and forgets the order', $got, [
+        'nothing going back' => $asked, 'a refund not settled' => $refused, 'the same, back from the provider' => $refused, 'the refund released' => $asked,
+        'a dispute not decided' => $refused, 'the dispute won' => $asked,
+    ]);
+
+    // A cancelled status, as a failed payment may have set it, and an order that owes nothing: the gateway's own to answer.
+    $cancelledStatus = OwnStatuses::make($db, 'Pay again cancelled ' . $run, ['state' => 0, 'is_cancelled' => 1]);
+    $db->setQuery("UPDATE `{$p}alfa_orders` SET id_order_status = {$cancelledStatus} WHERE id = {$placedId}")->execute();
+    $got = ['a cancelled status' => [PayAgain::verdict(orderId: $placedId), $visit()]];
+    $db->setQuery("UPDATE `{$p}alfa_orders` SET id_order_status = {$statusId} WHERE id = {$placedId}")->execute();
+    $rest = $pays(15.0);
+    PaymentLedger::reserveRefund(paymentId: $rest, amount: $money('4'));
+    $got['nothing owed, a refund not settled'] = [PayAgain::verdict(orderId: $placedId), $visit()];
+    $check('[PA12] ★ it asks the gateway, as before, for an order a failed payment set to a cancelled status and for one that owes nothing', $got, [
+        'a cancelled status' => [PayAgain::CLOSED, $asked], 'nothing owed, a refund not settled' => [PayAgain::NOTHING_DUE, $asked],
+    ]);
 
     // [PA11] The shop showing its catalogue only, the order otherwise open to pay again: its gateway of record the
     // stand-in that declares it again.

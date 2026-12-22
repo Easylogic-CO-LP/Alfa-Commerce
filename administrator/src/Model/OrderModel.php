@@ -154,6 +154,9 @@ class OrderModel extends AlfaAdminModel
     /** The same for a change to cancelled, which goes on when the plugin is gone and says so. @since 3.0.1 */
     private const SHIPMENT_CANCEL_WORDS = ['unavailable' => 'COM_ALFA_SHIPMENT_CANCELLED_UNASKED'] + self::SHIPMENT_DELETE_WORDS;
 
+    /** The same for a move to another shipping method, which goes on as a change to cancelled does. @since 3.0.1 */
+    private const SHIPMENT_MOVE_WORDS = ['unavailable' => 'COM_ALFA_SHIPMENT_MOVED_UNASKED'] + self::SHIPMENT_DELETE_WORDS;
+
     /**
      * The records carry an edit lock: their form takes it and the list's Check-in releases it.
      *
@@ -2354,10 +2357,11 @@ class OrderModel extends AlfaAdminModel
         // Update
         $id = (int) $saveData['id'];
 
-        $write = static fn (): bool => ShipmentLedger::update($id, $saveData, entered: true);
-        $success = (string) ($saveData['status'] ?? '') === ShipmentLedger::STATUS_CANCELLED
-            ? $this->askingTheCarrier(shipmentId: $id, deletes: false, write: $write)
-            : $write();
+        $success = $this->askingTheCarrier(
+            shipmentId: $id,
+            write: static fn (): bool => ShipmentLedger::update($id, $saveData, entered: true),
+            save: $saveData,
+        );
 
         if ($success) {
             $data['id'] = $id;
@@ -2384,26 +2388,27 @@ class OrderModel extends AlfaAdminModel
     {
         return $this->ledgerWrite(fn (): bool => $this->askingTheCarrier(
             shipmentId: (int) $id,
-            deletes: true,
             write: static fn (): bool => ShipmentLedger::delete((int) $id, (int) $id_order),
         ), what: 'parcel', orderId: (int) $id_order);
     }
 
     /**
-     * Delete one shipment, or set it to cancelled, once the plugin it records has no objection (onAdminShipmentCancel):
-     * a parcel booked with a carrier is not dropped here while it stays booked there.
+     * Delete one shipment, or save it, once the plugin it records has no objection (onAdminShipmentCancel): a parcel
+     * booked with a carrier is not dropped here, by its delete, its change to cancelled or its move to another shipping
+     * method, while it stays booked there.
      *
-     * Not asked: a shipment that records no plugin, one that is cancelled already and is saved again, and one the ledger
-     * keeps itself. The plugin answers with no transaction open, since it may ask its carrier, and under the
-     * shipment's booking lock, so no booking of it starts or ends meanwhile. Moved to another plugin's method since, it
-     * was never put to that one: nothing is written.
+     * Not asked: a shipment that records no plugin, a save that neither cancels nor moves it, and a delete the ledger
+     * refuses itself. The plugin answers with no transaction open, since it may ask its carrier, and under the
+     * shipment's booking lock, so no booking of it starts or ends meanwhile. Given another shipping method since, the
+     * shipment was never judged on that one: nothing is written.
      *
-     * A plugin that is disabled or gone cannot answer: the delete is refused, as an order's is, and the cancel goes on
-     * and says that the carrier was not asked, so a shop that no longer has the plugin can still close its shipments.
+     * A plugin that is disabled or gone cannot answer: the delete is refused, as an order's is, and the cancel and the
+     * move go on and say that the carrier was not asked, so a shop that no longer has the plugin can still close its
+     * shipments or give them to another carrier.
      *
      * @param int $shipmentId The shipment.
-     * @param bool $deletes True for a delete, false for a change to cancelled.
      * @param Closure(): bool $write The ledger's write.
+     * @param array|null $save The fields a save writes; null for a delete.
      *
      * @return bool Whether it was written; a refusal is told as {@see self::refuseOrderItem()} tells one.
      *
@@ -2411,69 +2416,132 @@ class OrderModel extends AlfaAdminModel
      *
      * @since  3.0.1
      */
-    private function askingTheCarrier(int $shipmentId, bool $deletes, Closure $write): bool
+    private function askingTheCarrier(int $shipmentId, Closure $write, ?array $save = null): bool
     {
+        $shipment = $shipmentId > 0 ? $this->getOrderShipment($shipmentId) : null;
+
+        // A shipment that is not there is the ledger's to answer.
+        if (!\is_object($shipment)) {
+            return $write();
+        }
+
+        // A save that keeps the shipment with its carrier waits for no booking of it.
+        if ($save !== null && !self::leavesItsCarrier(shipment: $shipment, save: $save)) {
+            return $this->writeAsAsked(shipment: $shipment, write: $write);
+        }
+
         $written = false;
-        $free = $shipmentId <= 0 || ShipmentBookingLock::run($shipmentId, function () use ($shipmentId, $deletes, $write, &$written): void {
-            $shipment = $this->getOrderShipment($shipmentId);
-            $type = \is_object($shipment) ? ActionRegistry::methodType($shipment, 'shipment_method_type') : '';
-
-            if ($type === '' || ($deletes ? OrderEvidence::parcelStays(parcel: $shipment) : $shipment->status === ShipmentLedger::STATUS_CANCELLED)) {
-                $written = $write();
-
-                return;
-            }
-
-            $unasked = null;
-            $refusal = $this->askPluginOfRecord(
-                group: 'alfa-shipments',
-                type: $type,
-                event: new AdminShipmentCancelEvent('onAdminShipmentCancel', [
-                    'subject' => self::getItem((int) $shipment->id_order),
-                    'method' => $shipment,
-                    'deletes' => $deletes,
-                ]),
-                id: $shipmentId,
-                words: $deletes ? self::SHIPMENT_DELETE_WORDS : self::SHIPMENT_CANCEL_WORDS,
-                unasked: $unasked,
-            );
-
-            if ($refusal !== null && ($deletes || $unasked === null)) {
-                $this->refuseOrderItem($refusal);
-
-                return;
-            }
-
-            $written = $this->writeAsAsked(shipment: $shipment, type: $type, write: $write);
-
-            if ($written && $unasked !== null) {
-                WriteWarnings::note(code: WriteWarnings::CARRIER_NOT_ASKED, detail: $unasked, pointer: '/status');
-                Factory::getApplication()->enqueueMessage(htmlspecialchars($unasked, ENT_QUOTES, 'UTF-8'), 'warning');
-            }
+        $free = ShipmentBookingLock::run($shipmentId, function () use ($shipmentId, $write, $save, &$written): void {
+            $written = $this->writeOnceAsked(shipment: $this->getOrderShipment($shipmentId), write: $write, save: $save);
         });
 
         if (!$free) {
             $this->refuseOrderItem(Text::sprintf('COM_ALFA_SHIPMENT_CANCEL_BUSY', $shipmentId));
+        }
+
+        return $written;
+    }
+
+    /**
+     * The question of {@see self::askingTheCarrier()} and the write after it, under the shipment's booking lock.
+     *
+     * @param object|null $shipment The shipment, read under the lock.
+     * @param Closure(): bool $write The ledger's write.
+     * @param array|null $save The fields a save writes; null for a delete.
+     *
+     * @return bool Whether it was written.
+     *
+     * @throws Throwable What the plugin threw, or the write's own failure.
+     *
+     * @since  3.0.1
+     */
+    private function writeOnceAsked(?object $shipment, Closure $write, ?array $save): bool
+    {
+        $type = $shipment !== null ? ActionRegistry::methodType($shipment, 'shipment_method_type') : '';
+
+        if ($type === '' || ($save === null ? OrderEvidence::parcelStays(parcel: $shipment) : !self::leavesItsCarrier(shipment: $shipment, save: $save))) {
+            return $shipment === null ? $write() : $this->writeAsAsked(shipment: $shipment, write: $write);
+        }
+
+        $deletes = $save === null;
+        $newMethod = $deletes ? 0 : self::newMethod(shipment: $shipment, save: $save);
+        $unasked = null;
+        $refusal = $this->askPluginOfRecord(
+            group: 'alfa-shipments',
+            type: $type,
+            event: new AdminShipmentCancelEvent('onAdminShipmentCancel', [
+                'subject' => self::getItem((int) $shipment->id_order),
+                'method' => $shipment,
+                'deletes' => $deletes,
+                'newMethod' => $newMethod,
+            ]),
+            id: (int) $shipment->id,
+            words: match (true) {
+                $deletes => self::SHIPMENT_DELETE_WORDS,
+                $newMethod !== 0 => self::SHIPMENT_MOVE_WORDS,
+                default => self::SHIPMENT_CANCEL_WORDS,
+            },
+            unasked: $unasked,
+        );
+
+        if ($refusal !== null && ($deletes || $unasked === null)) {
+            $this->refuseOrderItem($refusal);
 
             return false;
         }
 
-        return $shipmentId <= 0 ? $write() : $written;
+        $written = $this->writeAsAsked(shipment: $shipment, write: $write);
+
+        if ($written && $unasked !== null) {
+            WriteWarnings::note(code: WriteWarnings::CARRIER_NOT_ASKED, detail: $unasked, pointer: $newMethod !== 0 ? '/id_shipment_method' : '/status');
+            Factory::getApplication()->enqueueMessage(htmlspecialchars($unasked, ENT_QUOTES, 'UTF-8'), 'warning');
+        }
+
+        return $written;
     }
 
     /**
-     * The write of {@see self::askingTheCarrier()}, while the shipment still records the plugin that was asked: compared
-     * under the order's lock, which every writer of a shipment takes first.
+     * Whether a save takes the shipment from its carrier: it sets it to cancelled, or moves it to another shipping method.
      *
-     * @param object $shipment The shipment as its plugin was asked about it.
-     * @param string $type The plugin that was asked.
+     * @param object $shipment The shipment as it stands.
+     * @param array $save The fields the save writes.
+     *
+     * @since  3.0.1
+     */
+    private static function leavesItsCarrier(object $shipment, array $save): bool
+    {
+        return self::newMethod(shipment: $shipment, save: $save) !== 0
+            || ((string) ($save['status'] ?? '') === ShipmentLedger::STATUS_CANCELLED && $shipment->status !== ShipmentLedger::STATUS_CANCELLED);
+    }
+
+    /**
+     * The shipping method a save moves the shipment to; 0 when it keeps its own. A save that names none leaves the
+     * shipment its plugin.
+     *
+     * @param object $shipment The shipment as it stands.
+     * @param array $save The fields the save writes.
+     *
+     * @since  3.0.1
+     */
+    private static function newMethod(object $shipment, array $save): int
+    {
+        $method = (int) ($save['id_shipment_method'] ?? 0);
+
+        return $method === (int) $shipment->id_shipment_method ? 0 : $method;
+    }
+
+    /**
+     * The write of {@see self::askingTheCarrier()}, while the shipment still has the shipping method and the plugin it
+     * was judged on: compared under the order's lock, which every writer of a shipment takes first.
+     *
+     * @param object $shipment The shipment as it was judged.
      * @param Closure(): bool $write The ledger's write.
      *
      * @throws Throwable The write's own failure.
      *
      * @since  3.0.1
      */
-    private function writeAsAsked(object $shipment, string $type, Closure $write): bool
+    private function writeAsAsked(object $shipment, Closure $write): bool
     {
         $db = $this->alfaDriver();
         $db->transactionStart(true);
@@ -2481,11 +2549,11 @@ class OrderModel extends AlfaAdminModel
         try {
             $db->setQuery('SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__alfa_orders')
                 . ' WHERE ' . $db->quoteName('id') . ' = ' . (int) $shipment->id_order . ' FOR UPDATE')->loadResult();
-            $now = $db->setQuery('SELECT ' . $db->quoteName('shipment_method_type') . ' FROM ' . $db->quoteName('#__alfa_order_shipments')
-                . ' WHERE ' . $db->quoteName('id') . ' = ' . (int) $shipment->id . ' FOR UPDATE')->loadResult();
+            $now = $db->setQuery('SELECT ' . $db->quoteName('id_shipment_method') . ', ' . $db->quoteName('shipment_method_type')
+                . ' FROM ' . $db->quoteName('#__alfa_order_shipments') . ' WHERE ' . $db->quoteName('id') . ' = ' . (int) $shipment->id . ' FOR UPDATE')->loadRow();
 
             // A shipment that is gone is the ledger's to answer.
-            $moved = $now !== null && (string) $now !== $type;
+            $moved = $now !== null && ((int) $now[0] !== (int) $shipment->id_shipment_method || (string) $now[1] !== (string) $shipment->shipment_method_type);
 
             if ($moved || !$write()) {
                 TransactionState::rollBackLevel($db);
@@ -4198,9 +4266,10 @@ class OrderModel extends AlfaAdminModel
     }
 
     /**
-     * Ask a row's plugin of record whether its order may be deleted, or its shipment deleted or cancelled (targeted): its
-     * declared handler of the event decides; a plugin that declares none has no objection. While the plugin is disabled,
-     * missing or cannot be loaded its veto cannot be asked, which is a refusal too, and told apart in $unasked.
+     * Ask a row's plugin of record whether its order may be deleted, or its shipment deleted, cancelled or moved to
+     * another shipping method (targeted): its declared handler of the event decides; a plugin that declares none has no
+     * objection. While the plugin is disabled, missing or cannot be loaded its veto cannot be asked, which is a refusal
+     * too, and told apart in $unasked.
      *
      * @param string $group The plugin group.
      * @param string $type The row's own method type.

@@ -54,6 +54,9 @@ use Throwable;
  *   PaymentsPlugin::supportsPayAgain() true: its process view opens a new attempt for an existing order. A gateway that
  *   does not answer, or fails to, is refused; core's Standard method, paid outside the shop, keeps the default.
  *
+ * The visitor who placed the order reaches its payment step without this address, from their own session: there only the
+ * money that may still go back is asked ({@see self::checkoutVerdict()}).
+ *
  * @since  3.0.0
  */
 final class PayAgain
@@ -114,6 +117,30 @@ final class PayAgain
         $order = self::row(orderId: $orderId);
 
         return $order === null ? self::NOT_AVAILABLE : self::verdictFor(order: $order);
+    }
+
+    /**
+     * Whether the payment page may ask the order's gateway for a visitor who did not open its pay again address: the one
+     * who placed the order, or who a gateway's return brought back. Refused as {@see self::verdict()} refuses it while
+     * the order owes money and money of it may still go back ({@see PaymentLedger::returnOpen()}).
+     *
+     * Nothing else is asked: a first visit pays by any method, or owes nothing, and goes on from there; and a payment
+     * that failed may have set the order to a cancelled status, which its buyer tries again from the same page. An
+     * order that is not there is the page's to answer.
+     *
+     * @param int $orderId The order.
+     *
+     * @return string self::OPEN or self::REFUND.
+     *
+     * @since  3.0.1
+     */
+    public static function checkoutVerdict(int $orderId): string
+    {
+        $order = self::row(orderId: $orderId);
+
+        return $order !== null && PaymentLedger::returnOpen(orderId: $orderId) && PaymentLedger::amountToCollect($order) > 0
+            ? self::REFUND
+            : self::OPEN;
     }
 
     /**

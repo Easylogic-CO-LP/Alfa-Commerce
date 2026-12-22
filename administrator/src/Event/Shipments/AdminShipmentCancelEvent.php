@@ -18,19 +18,21 @@ use Alfa\Component\Alfa\Site\Service\Order\Shipment;
 // phpcs:enable PSR1.Files.SideEffects
 
 /**
- * onAdminShipmentCancel: asked before staff or a REST client delete one shipment or set it to cancelled, at the plugin
- * the shipment records, so a parcel booked with a carrier is not dropped here while it stays booked there.
+ * onAdminShipmentCancel: asked before staff or a REST client delete one shipment, set it to cancelled or move it to
+ * another shipping method, at the plugin the shipment records, so a parcel booked with a carrier is not dropped here
+ * while it stays booked there.
  *
  * Answered as onAdminOrderDelete is: setError() with a reason, or setResult(false) with none, refuses; no answer
- * allows. getOrder() is the order, getShipment() the shipment as it stands, before the change, and isDelete() tells the
- * two changes apart. A change the plugin makes itself does not ask it.
+ * allows. getOrder() is the order and getShipment() the shipment as it stands, before the change. isDelete() and
+ * getNewMethodId() tell the changes apart: neither, and the shipment is set to cancelled. A change the plugin makes
+ * itself does not ask it.
  *
  * @since  3.0.1
  */
 class AdminShipmentCancelEvent extends AdminOrderDeleteEvent
 {
     /**
-     * The shipment that is to be deleted or cancelled, as it stands now.
+     * The shipment that is to be deleted, cancelled or moved, as it stands now.
      *
      * @since  3.0.1
      */
@@ -40,12 +42,23 @@ class AdminShipmentCancelEvent extends AdminOrderDeleteEvent
     }
 
     /**
-     * Whether the shipment is deleted; false when it is set to cancelled and stays on the order.
+     * Whether the shipment is deleted; false when it stays on the order, cancelled or with another shipping method.
      *
      * @since  3.0.1
      */
     public function isDelete(): bool
     {
         return (bool) ($this->arguments['deletes'] ?? false);
+    }
+
+    /**
+     * The shipping method the shipment moves to; 0 when it is not moved. The new method may be one of the same plugin's,
+     * with another account of the carrier. A save can set a moved shipment to cancelled too.
+     *
+     * @since  3.0.1
+     */
+    public function getNewMethodId(): int
+    {
+        return (int) ($this->arguments['newMethod'] ?? 0);
     }
 }

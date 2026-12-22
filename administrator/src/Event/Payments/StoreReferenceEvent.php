@@ -30,6 +30,14 @@ use Joomla\CMS\Event\AbstractImmutableEvent;
 
 defined('_JEXEC') or die;
 
+/**
+ * The question to the gateway of a completed payment: what will it need to charge again? As this file's head says it.
+ *
+ * @api CONTRACT: the extension that will charge again calls onPaymentStoreReference() on that one gateway;
+ *      setReference() is its answer.
+ *
+ * @since  2.0.0
+ */
 class StoreReferenceEvent extends AbstractImmutableEvent
 {
     /**

@@ -20,6 +20,9 @@ defined('_JEXEC') or die;
  *
  * Immutable currency representation with formatting rules.
  * Loads currency data from database and caches it.
+ *
+ * @api READ ONLY: a currency of the shop, its scale and how it writes an amount; writes nothing.
+ *
  * @since  1.0.0
  */
 class Currency

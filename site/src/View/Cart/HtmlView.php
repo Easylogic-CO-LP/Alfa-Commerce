@@ -314,21 +314,22 @@ class HtmlView extends BaseHtmlView
                 return;
             }
 
-            // PAY AGAIN: an order the buyer came back to pay is asked again whether it may still be paid, right before
-            // its gateway is asked. Refused, the session forgets it and the buyer reads why on its confirmation page.
-            if (SessionOrder::isPayAgain($app, $orderId)) {
-                $verdict = PayAgain::verdict(orderId: $orderId);
+            // MAY IT BE PAID NOW, asked right before its gateway is: an order the buyer came back to pay, whether it may
+            // still be paid; any other, whether money of it may still go back. Refused, the session forgets it and the
+            // buyer reads why on its confirmation page.
+            $verdict = SessionOrder::isPayAgain($app, $orderId)
+                ? PayAgain::verdict(orderId: $orderId)
+                : PayAgain::checkoutVerdict(orderId: $orderId);
 
-                if ($verdict !== PayAgain::OPEN) {
-                    SessionOrder::clear($app);
-                    $app->enqueueMessage(PayAgain::sentence($verdict), 'notice');
-                    $key = Models::of($this->getModel(), CartModel::class)->getCompletedOrderKey(id: $orderId);
-                    $app->redirect(Route::_($key === ''
-                        ? 'index.php?option=com_alfa&view=cart'
-                        : 'index.php?option=com_alfa&view=cart&layout=default_order_completed&id=' . $orderId . '&key=' . rawurlencode($key), false), 303);
+            if ($verdict !== PayAgain::OPEN) {
+                SessionOrder::clear($app);
+                $app->enqueueMessage(PayAgain::sentence($verdict), 'notice');
+                $key = Models::of($this->getModel(), CartModel::class)->getCompletedOrderKey(id: $orderId);
+                $app->redirect(Route::_($key === ''
+                    ? 'index.php?option=com_alfa&view=cart'
+                    : 'index.php?option=com_alfa&view=cart&layout=default_order_completed&id=' . $orderId . '&key=' . rawurlencode($key), false), 303);
 
-                    return;
-                }
+                return;
             }
 
             $ordersModel = Models::create(OrderModel::class, ['ignore_request' => true]);

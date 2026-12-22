@@ -255,6 +255,8 @@ final class AlfaPluginHelper
      * process with no application, a helper on the container's dispatcher (a broadcast reaches the listeners
      * already registered and imports nothing, a targeted call answers NO_APPLICATION).
      *
+     * @api READ ONLY: the shared plugin helper.
+     *
      * @since  2.2.0
      */
     public static function get(): self
@@ -313,6 +315,8 @@ final class AlfaPluginHelper
 
     /**
      * Before phases: Joomla's dispatch() on the shared dispatcher; a listener's exception propagates to the caller.
+     *
+     * @api ANSWERS: the event as every enabled plugin that listens left it; a listener's exception reaches the caller.
      *
      * @param EventInterface $event The event.
      *
@@ -480,6 +484,9 @@ final class AlfaPluginHelper
     /**
      * Boot one plugin through Joomla's lifecycle (the instance an import registers) and check its family; registers
      * nothing on the shared dispatcher.
+     *
+     * @api ANSWERS: the one plugin, loaded, for declares(), dispatchTo() and invoke(); a plugin that cannot be used is a
+     *      PluginUnavailable, which says why.
      *
      * @param PluginId $id The plugin.
      *
@@ -752,6 +759,8 @@ final class AlfaPluginHelper
      * ({@see self::handles()}): a caller that tolerates a plugin with no handler asks this first, so that anything
      * leaving dispatchTo() afterwards is the handler's own failure.
      *
+     * @api READ ONLY: whether the plugin handles the event.
+     *
      * @param LoadedPlugin $plugin The plugin, from bootSingle() or resolve().
      * @param string $eventName The event.
      *
@@ -807,6 +816,8 @@ final class AlfaPluginHelper
      * Call the selected plugin's method of the event's name with the event; the handler's exception propagates (the
      * operation's own contract), a PluginUnavailable it throws included: that is the handler's failure, never the
      * helper's answer.
+     *
+     * @api ANSWERS: the event as the one plugin's handler left it; the handler's exception reaches the caller.
      *
      * @param LoadedPlugin $plugin The plugin, from bootSingle() or resolve().
      * @param EventInterface $event The event.
@@ -868,6 +879,8 @@ final class AlfaPluginHelper
 
     /**
      * Call an operation its family's base class declares on the selected plugin; its exceptions propagate.
+     *
+     * @api ANSWERS: what the plugin's operation answers; its exception reaches the caller.
      *
      * @param LoadedPlugin $plugin The plugin, from bootSingle() or resolve().
      * @param string $operation The operation (PaymentsPlugin: unbookedProviderRefunds, supportsOperatorPlacement,

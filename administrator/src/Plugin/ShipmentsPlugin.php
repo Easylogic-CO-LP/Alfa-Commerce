@@ -1102,17 +1102,18 @@ abstract class ShipmentsPlugin extends Plugin
     }
 
     /**
-     * Veto hook fired before staff, or a REST client, delete one shipment of this plugin or set it to cancelled.
+     * Veto hook fired before staff, or a REST client, delete one shipment of this plugin, set it to cancelled or move it
+     * to another shipping method, one of your own included.
      *
      * The default allows it. Override to block it with $event->setError(), whose reason staff read, while the parcel is
      * booked with the carrier: say how it is cancelled there (your own button). No booking of the shipment runs
      * meanwhile (ShipmentBookingLock). The change can still be refused after your answer, so a parcel cancelled at the
      * carrier here is recorded on the shipment by you. Your own shipmentUpdate() and deleteShipment() do not ask you.
      *
-     * @api HOOK: before one shipment is deleted or set to cancelled by staff or over REST; vetoes with
-     *      $event->setError() or $event->setResult(false); allows by default.
+     * @api HOOK: before one shipment is deleted, set to cancelled or moved to another shipping method by staff or over
+     *      REST; vetoes with $event->setError() or $event->setResult(false); allows by default.
      *
-     * @param AdminShipmentCancelEvent $event getShipment(), getOrder(), isDelete().
+     * @param AdminShipmentCancelEvent $event getShipment(), getOrder(), isDelete(), getNewMethodId().
      *
      * @since  3.0.1
      */

@@ -145,6 +145,13 @@ class EmailService
     public const UNIT_SKIPPED = 'skipped:';
 
     /**
+     * How the customer's unit begins, before their address.
+     *
+     * @since  3.0.1
+     */
+    public const UNIT_CUSTOMER = 'customer:';
+
+    /**
      * Default layout id for the order-email wrapper. Order-email layouts
      * live under layouts/emails/order/<name>.php (id emails.order.<name>);
      * 'default' is the shipped one. Override via
@@ -945,7 +952,7 @@ class EmailService
 
         if ($notifyCustomer) {
             $address = self::resolveCustomerEmail(order: $order);
-            $unit = 'customer:' . $address;
+            $unit = self::UNIT_CUSTOMER . $address;
             $customerPositions = self::decodePositions(json: $status->email_positions_customer ?? '');
 
             if ($address === '') {
