@@ -336,8 +336,9 @@ final class Order
     }
 
     /**
-     * The charges plugins added to the cart's totals (onCartTotals), as the order froze them when it was placed, each
-     * with its own money and tax rate, in the order the totals show them.
+     * The charges the order carries beside its goods and its shipping, as it froze them when it was placed: those
+     * plugins added to the cart's totals (onCartTotals), and the payment method's fee (code payment_fee). Each has its
+     * own money and tax rate; they come in the order the totals show them.
      *
      *     foreach ($order->contributions() as $charge) { $charge->name(); $charge->amount(); $charge->tax(); }
      *

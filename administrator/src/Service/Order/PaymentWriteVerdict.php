@@ -31,7 +31,8 @@ use Throwable;
  *   refused         a money or business rule refused it; permanent for the order as it stands ($code says which);
  *   lock_not_taken  another operation on the order held its lock; nothing was written; temporary;
  *   write_failed    the database refused the row, or a failure was caught; nothing was written; temporary or a fault;
- *   raced           the row left the expected status first (an update with an expected status, a claim).
+ *   raced           the row left the expected status first (an update with an expected status, a claim), or the attempt
+ *                   to close holds another reference than the one the caller expected.
  * A code's value never changes and is never reused within the major version. A later release may add codes, never
  * kinds, so a plugin handles a code it does not know as its kind.
  *

@@ -7,7 +7,7 @@
 
         <addition>
             <item>For shipping plugin developers: onAdminShipmentCancel is asked of the plugin a shipment records before staff or a REST client delete it, set it to cancelled or move it to another shipping method. setError() refuses with the reason staff read; ShipmentsPlugin allows by default. getShipment(), getOrder(), isDelete() and getNewMethodId() say what is asked. The plugin's own shipmentUpdate() and deleteShipment() do not ask it.</item>
-            <item>For payment plugin developers: Order::contributions() reads the charges plugins added to the cart's totals, as the order froze them, each with its name, code, amount, net, tax and tax rate, so a gateway that sends order lines sends each charge as its own line.</item>
+            <item>For payment plugin developers: Order::contributions() reads the charges the order carries beside its goods and shipping, those plugins added to the cart's totals and the payment method's fee, as the order froze them, each with its name, code, amount, net, tax and tax rate, so a gateway that sends order lines sends each charge as its own line.</item>
             <item>For payment plugin developers: supersedeAttempt() and supersedeAttemptVerdict() take expectedReference, the provider's reference the attempt held when the plugin decided. When another visit has written another one since, nothing is closed and the answer is raced. Without it they work as before. A plugin that declares a method of its own with either name adds the parameter to it.</item>
         </addition>
 

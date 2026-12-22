@@ -16,7 +16,8 @@ use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Alfa\Component\Alfa\Site\Service\Pricing\Money;
 
 /**
- * One charge a plugin added to the cart's totals (onCartTotals), as the order froze it when it was placed, read.
+ * One charge the order carries beside its goods and its shipping, as it froze it when it was placed, read: a charge a
+ * plugin added to the cart's totals (onCartTotals), or the payment method's fee (code payment_fee).
  *
  * Its money is its own, with its own tax rate: the order's total adds it to the goods and the shipping. A gateway that
  * sends the provider order lines with their tax sends each charge as its own line from these figures.
@@ -45,13 +46,13 @@ final class OrderContribution
         return (int) ($this->row->id ?? 0);
     }
 
-    /** @return string The charge's fixed name, as its plugin gave it. @since 3.0.1 */
+    /** @return string The charge's fixed name, as its plugin gave it; payment_fee for the payment method's fee. @since 3.0.1 */
     public function code(): string
     {
         return (string) ($this->row->code ?? '');
     }
 
-    /** @return string Who added it: the plugin and the charge, as the order recorded them. @since 3.0.1 */
+    /** @return string Who added it, group.element.code as the order recorded it; the fee names its method's plugin. @since 3.0.1 */
     public function source(): string
     {
         return (string) ($this->row->source ?? '');

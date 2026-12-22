@@ -1029,9 +1029,9 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
     /**
      * Close a gateway attempt nobody is going to pay, and answer what the write did: the write
      * supersedeAttempt() makes, as a verdict. Written when this call closed it; raced when it was no longer pending, or
-     * held another reference than the one you expect;
-     * refused with REFUSAL_ROW_MISSING (the row or its order is gone) or REFUSAL_NOT_WRITER (another gateway's row: a
-     * gateway never closes another gateway's attempt); lock_not_taken; write_failed.
+     * held another reference than the one you expect; refused with REFUSAL_ROW_MISSING (the row or its order is gone) or
+     * REFUSAL_NOT_WRITER (another gateway's row: a gateway never closes another gateway's attempt); lock_not_taken;
+     * write_failed.
      *
      * Usage (step zero of opening an attempt: the plugin's own open attempt first):
      *   $open = $this->latestPendingPayment((int) $order->id);
