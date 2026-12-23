@@ -41,6 +41,22 @@
     var pageOnce = mintKey();
     var submitted = false;
 
+    /**
+     * Tell the window behind what happens in its action window (actions.js): that the action answered with a
+     * page of its own, which says itself how the window closes, and that this page submits another action, whose
+     * answer may be a file that can say nothing.
+     *
+     * @param {string} messageType 'alfa:action-page' or 'alfa:action-submitted'
+     */
+    var tellOpener = function (messageType) {
+        if (window.parent && window.parent !== window) {
+            window.parent.postMessage({ messageType: messageType }, window.location.origin);
+        }
+    };
+
+    // Said once, as the page arrives: a page restored from the back-forward cache is no answer of an action.
+    tellOpener('alfa:action-page');
+
     // A page restored from the back-forward cache is a new view of the form.
     window.addEventListener('pageshow', function (event) {
         if (event && event.persisted) {
@@ -128,6 +144,7 @@
             });
 
             document.body.appendChild(form);
+            tellOpener('alfa:action-submitted');
             form.submit();
 
             return true;

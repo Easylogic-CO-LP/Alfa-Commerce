@@ -920,14 +920,15 @@ $check('[V3] ★ a stale shipment button answers with the same refusal notice, a
 // ── [V4] OK on the notice reaches the order screen ──────────────────────────
 // The notice's button is data-action-reload; action-page.js turns that click into
 // the frame message, and the order screen's listener closes the frame and
-// reloads. The gate host has no browser, so the two scripts are read.
+// reloads. The gate host has no browser, so the two scripts are read (the
+// window is walked in a browser by admin/action-window-suite.php).
 $pageJs  = SourceFile::read(JPATH_ROOT . '/media/com_alfa/js/admin/action-page.js');
 $frameJs = SourceFile::read(JPATH_ROOT . '/media/com_alfa/js/admin/actions.js');
 $check('[V4] ★ OK posts alfa:action-frame with reload, and the order screen closes the frame and reloads on it', [
     'click'   => (bool) preg_match("/hasAttribute\\('data-action-reload'\\)\\) \\{\\s*AlfaAction\\.reload\\(\\);/", $pageJs),
     'reload'  => (bool) preg_match('/reload: function \\(\\) \\{\\s*this\\.close\\(true\\);/', $pageJs),
     'message' => str_contains($pageJs, "{ messageType: 'alfa:action-frame', reload: !!reload }"),
-    'opener'  => (bool) preg_match("/if \\(msg\\.messageType !== 'alfa:action-frame'\\) \\{ return; \\}[\\s\\S]*?inst\\.hide\\(\\);[\\s\\S]*?if \\(msg\\.reload\\) \\{/", $frameJs),
+    'opener'  => (bool) preg_match("/if \\(msg\\.messageType !== 'alfa:action-frame'\\) \\{ return; \\}[\\s\\S]*?inst\\.hide\\(\\);[\\s\\S]*?if \\(msg\\.reload \\|\\| unanswered\\) \\{\\s*Alfa\\.refreshAfterAction\\(\\);/", $frameJs),
 ], ['click' => true, 'reload' => true, 'message' => true, 'opener' => true]);
 
 // ── [V5] the partial refund to the wallet arrives empty ─────────────────────

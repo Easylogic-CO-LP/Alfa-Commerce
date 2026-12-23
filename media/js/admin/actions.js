@@ -7,6 +7,9 @@
  * that posts {close, reload} back here. A page registers Alfa.actionReload to
  * control how it refreshes (the orders list swaps rows in place; others reload).
  *
+ * A submitted action that answers with no page of its own (a file to print, a
+ * download) can post nothing: closing its window refreshes the page behind.
+ *
  * Buttons inside an iframe popup hand off to the top window so the modal is
  * never nested.
  *
@@ -242,6 +245,15 @@ Alfa.openActionFrame = function (url, title, fields, opts) {
     frame.style.height = opts.height || '72vh';
     frame.dataset.plain = opts.plain ? '1' : '';
 
+    // A SUBMITTED ACTION OWES THE PAGE BEHIND AN ANSWER. Its own page gives one:
+    // it says that it arrived (action-page.js) and then how its window closes
+    // ({close, reload}). An action that answers with a file (a voucher to
+    // print, a download) can say nothing, and the page behind kept showing
+    // what the action had just changed. The frame is marked from the submit
+    // until an action page answers; a window that closes while it is marked
+    // refreshes the page behind, whoever closes it.
+    frame.dataset.unanswered = fields ? '1' : '';
+
     // The modal opens instantly but the frame is still fetching; without this the
     // merchant stares at an empty white box and clicks again. Bound once; the POST
     // path blanks the frame first, and that about:blank load must NOT count as
@@ -293,8 +305,15 @@ Alfa.openActionFrame = function (url, title, fields, opts) {
     if (!modalEl.dataset.blankOnClose) {
         modalEl.dataset.blankOnClose = '1';
         modalEl.addEventListener('hidden.bs.modal', function () {
+            var unanswered = frame.dataset.unanswered === '1';
+
+            frame.dataset.unanswered = '';
             frame.dataset.lastHref = '';
             frame.src = 'about:blank';
+
+            if (unanswered) {
+                Alfa.refreshAfterAction();
+            }
         });
     }
 
@@ -404,9 +423,36 @@ document.addEventListener('click', function (event) {
 
 Alfa.actionReload = null;
 
+/**
+ * Refresh the page behind the action window, the way the page asked for
+ * (Alfa.actionReload), else by loading it again.
+ */
+Alfa.refreshAfterAction = function () {
+    if (typeof Alfa.actionReload === 'function') {
+        Alfa.actionReload();
+    } else if (typeof Alfa.reloadItemPage === 'function') {
+        Alfa.reloadItemPage();
+    } else {
+        window.location.reload();
+    }
+};
+
 window.addEventListener('message', function (event) {
     if (event.origin !== window.location.origin) { return; }
     var msg = event.data || {};
+    var shown = document.querySelector('#action-frame-modal .action-frame');
+
+    // The action page in the window says that it arrived, as the answer of the
+    // action that was submitted, and that it submits another action of its own
+    // (the Yes of a confirm, a form's Save): the frame's mark follows
+    // (Alfa.openActionFrame).
+    if (msg.messageType === 'alfa:action-page' || msg.messageType === 'alfa:action-submitted') {
+        if (shown && event.source === shown.contentWindow) {
+            shown.dataset.unanswered = msg.messageType === 'alfa:action-submitted' ? '1' : '';
+        }
+
+        return;
+    }
 
     // A button inside an iframe popup asks the top window to open the action,
     // so the modal opens here instead of nested in the popup.
@@ -418,19 +464,22 @@ window.addEventListener('message', function (event) {
     // The action page posts back when it is done (saved / cancelled).
     if (msg.messageType !== 'alfa:action-frame') { return; }
 
+    // The page says how its window closes, and the page behind is refreshed
+    // once: when the page asks for it, and when an action submitted from it
+    // was answered with a file (the page that closes is the one of before).
+    var unanswered = !!shown && shown.dataset.unanswered === '1';
+
+    if (shown) {
+        shown.dataset.unanswered = '';
+    }
+
     var modalEl = document.getElementById('action-frame-modal');
     if (modalEl) {
         var inst = bootstrap.Modal.getInstance(modalEl);
         if (inst) { inst.hide(); }
     }
 
-    if (msg.reload) {
-        if (typeof Alfa.actionReload === 'function') {
-            Alfa.actionReload();
-        } else if (typeof Alfa.reloadItemPage === 'function') {
-            Alfa.reloadItemPage();
-        } else {
-            window.location.reload();
-        }
+    if (msg.reload || unanswered) {
+        Alfa.refreshAfterAction();
     }
 });
