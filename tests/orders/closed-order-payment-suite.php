@@ -46,6 +46,7 @@ require_once __DIR__ . '/../disputes/DisputeKit.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\Transition;
@@ -81,10 +82,18 @@ $screenMove = static function (int $order, int $status) use ($app, $factory): bo
 
     return $saved;
 };
-/** The staff notice of a payment row: [severity, group, title, message, link], null when there is none. */
-$notice = static fn (int $payment): ?array => $db->setQuery(
-    "SELECT severity, notify_group, title, message, url FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote('payments.closed_order.' . $payment),
-)->loadRow();
+/**
+ * The staff notice of a payment row as its reader reads it: [severity, group, title, message, link], null when there
+ * is none. The title and the message are read by their keys, as the bell reads them, in this run's own language: the
+ * words a notice keeps beside its keys are in the shop's administrator language, which is the shop's to choose.
+ */
+$notice = static function (int $payment) use ($db, $p): ?array {
+    $kept = $db->setQuery("SELECT * FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote('payments.closed_order.' . $payment))->loadObject();
+
+    return $kept === null ? null : [
+        (string) $kept->severity, (string) $kept->notify_group, NotificationText::title(row: $kept), NotificationText::message(row: $kept), (string) $kept->url,
+    ];
+};
 $notices = static fn (): int => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_notifications` WHERE dedup_key LIKE 'payments.closed\\_order.%'")->loadResult();
 $written = static fn (int $payment): array => (array) $db->setQuery(
     "SELECT created, modified FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote('payments.closed_order.' . $payment),

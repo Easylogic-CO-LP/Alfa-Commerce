@@ -43,6 +43,7 @@ require_once __DIR__ . '/../disputes/DisputeKit.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/ApiCall.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 
+use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\Transition;
@@ -154,7 +155,13 @@ try {
     $db->setQuery("UPDATE `{$p}alfa_orders_statuses` SET is_customer_cancel = 0")->execute();
     $mayCancel = OwnStatuses::make($db, 'May cancel ' . $run, ['customer_can_cancel' => 1]);
     $byCustomer = OwnStatuses::make($db, 'By the customer ' . $run, ['is_cancelled' => 1, 'is_customer_cancel' => 1]);
-    $notice = static fn (int $order): ?array => $db->setQuery("SELECT severity, message FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote('order.customer_cancel.' . $order))->loadRow();
+    // The notice as its reader reads it: the message by its key, as the bell reads it, in this run's own language. The
+    // words a notice keeps beside its key are in the shop's administrator language, which is the shop's to choose.
+    $notice = static function (int $order) use ($db, $p): ?array {
+        $kept = $db->setQuery("SELECT * FROM `{$p}alfa_notifications` WHERE dedup_key = " . $db->quote('order.customer_cancel.' . $order))->loadObject();
+
+        return $kept === null ? null : [(string) $kept->severity, NotificationText::message(row: $kept)];
+    };
     $o5 = $k->order($method);
     $o6 = $k->order($method);
     $b = $shipment($o5, 'pending', 'TRK-H');
