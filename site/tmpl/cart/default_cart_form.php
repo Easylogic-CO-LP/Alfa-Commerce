@@ -149,8 +149,9 @@ Text::script('COM_ALFA_VALIDATE_FIELD_INVALID');
     </div>
 
     <?php // Off while the chosen payment method's plugin turned it off (CartOffersView::placeOrderDisabled()); ?>
-    <?php // cart.js keeps it in step when the buyer chooses another method (the radios' data-cart-place-order-off). ?>
-    <button type="submit" class="action primary block" data-cart-place-order<?php echo $this->snapshot->offers->placeOrderDisabled() ? ' disabled' : ''; ?>>
+    <?php // cart.js keeps it in step when the buyer chooses another method (the radios' data-cart-place-order-off), ?>
+    <?php // and lifts only this hold, which data-cart-place-order-held marks as the cart's own. ?>
+    <button type="submit" class="action primary block" data-cart-place-order<?php echo $this->snapshot->offers->placeOrderDisabled() ? ' disabled data-cart-place-order-held' : ''; ?>>
         <?php echo Text::_('COM_ALFA_BUTTON_PLACE_ORDER'); ?>
     </button>
 

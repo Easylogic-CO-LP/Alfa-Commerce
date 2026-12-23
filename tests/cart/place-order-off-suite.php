@@ -8,15 +8,22 @@
  * cart view event's disablePlaceOrder() turns the button off beside it, while that method is the chosen one. The method
  * stays on the list; the buyer who chooses another has the button back.
  *
- *   [PO1] ★ the method chosen: the cart's reading says the button is off, the page draws it disabled, the method's
- *         radio carries the mark the page's script reads, and the method is still offered.
+ *   [PO1] ★ the method chosen: the cart's reading says the button is off, the page draws it disabled and marked as
+ *         held by the cart, the method's radio carries the mark the page's script reads, and the method is still
+ *         offered.
  *   [PO2] ★ another method chosen: the button is on; the method's radio still carries the mark (the script turns the
  *         button off the moment the buyer chooses it), the other's carries none.
  *   [PO3] ★ a plugin that turns the button off and draws no panel: the button stays on, no radio is marked, and the
  *         cart's log names the plugin and the method.
  *   [PO4] ★ a plugin that only draws its panel turns nothing off.
- *   [PO5] the page's script, in both its forms, turns the button off while a checked method's radio carries the mark,
- *         and reads the mark again where the server's answer draws the methods again, with no watcher of the page.
+ *   [PO5] the page's script, in both its forms, turns the button off while a checked method's radio carries the mark:
+ *         it reads the mark as the page loads (a layout of the site's own may not draw the button off), when a radio
+ *         changes, and where the server's answer draws the methods again, with no watcher of the page.
+ *   [PO6] ★ the hold is the cart's own and only its own is lifted: the server draws the mark of the hold on the button
+ *         with disabled ([PO1]), the script sets it with every hold it puts on, and turns the button on in one place
+ *         only, where the button carries that mark. A button another script turned off (a carrier's picker with no
+ *         pickup point chosen) carries none and stays off when the buyer chooses another payment method; before, the
+ *         script set the button from the payment mark alone and turned it on again.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
  *         writes on its own meanwhile (harness BackgroundTables); the sealed work ended clean (InventoryFixtures::end()).
  *
@@ -202,13 +209,13 @@ try {
 
         return ['there' => true, 'checked' => (bool) preg_match('/\schecked[\s>]/', $found[0]), 'marked' => str_contains($found[0], 'data-cart-place-order-off')];
     };
-    /** The Place Order button on the page: whether it is there, and drawn disabled. */
+    /** The Place Order button on the page: whether it is there, drawn disabled, and marked as held by the cart itself. */
     $button = static function (string $page): array {
         if (!preg_match('/<button\b[^>]*\bdata-cart-place-order\b[^>]*>/s', $page, $found)) {
-            return ['there' => false, 'disabled' => false];
+            return ['there' => false, 'disabled' => false, 'held' => false];
         }
 
-        return ['there' => true, 'disabled' => (bool) preg_match('/\sdisabled[\s>]/', $found[0])];
+        return ['there' => true, 'disabled' => (bool) preg_match('/\sdisabled[\s>]/', $found[0]), 'held' => (bool) preg_match('/\sdata-cart-place-order-held[\s>=]/', $found[0])];
     };
     /** A guest's visit of a cart whose chosen method is given, the stand-in doing what is set: what the reading and the page say. */
     $visit = static function (int $chosen, array $does) use ($gateway, $cartOf, $guest, $a, $b, $radio, $button): array {
@@ -224,13 +231,13 @@ try {
             'b' => $radio($page, $b),
         ];
     };
-    $on = ['there' => true, 'disabled' => false];
+    $on = ['there' => true, 'disabled' => false, 'held' => false];
     $plain = static fn (bool $checked): array => ['there' => true, 'checked' => $checked, 'marked' => false];
     $marked = static fn (bool $checked): array => ['there' => true, 'checked' => $checked, 'marked' => true];
 
     // [PO1]
-    $check('[PO1] ★ the method that turned the button off, chosen: the reading says off, the button is drawn disabled, its radio is marked, and it is still offered', $visit($a, [$a => 'off', $b => 'draws']), [
-        'chosen' => $a, 'off' => true, 'button' => ['there' => true, 'disabled' => true], 'a' => $marked(true), 'b' => $plain(false),
+    $check('[PO1] ★ the method that turned the button off, chosen: the reading says off, the button is drawn disabled and marked as held by the cart, its radio is marked, and it is still offered', $visit($a, [$a => 'off', $b => 'draws']), [
+        'chosen' => $a, 'off' => true, 'button' => ['there' => true, 'disabled' => true, 'held' => true], 'a' => $marked(true), 'b' => $plain(false),
     ]);
 
     // [PO2]
@@ -264,12 +271,26 @@ try {
     $minified = (string) file_get_contents(JPATH_ROOT . '/media/com_alfa/js/site/cart/cart.min.js');
     $redraw = (string) strstr($script, 'function applyMethodsResponse(');
     $redraw = substr($redraw, 0, (int) strpos($redraw, "\n    }\n"));
-    $check('[PO5] the page\'s script, in both its forms, reads the button and the mark of a checked method, and reads them again after the methods are drawn again', [
+    $check('[PO5] the page\'s script, in both its forms, reads the button and the mark of a checked method: as the page loads, when a radio changes, and after the methods are drawn again', [
         str_contains($script, "querySelector('[data-cart-place-order]')"), str_contains($script, $rule),
         str_contains($minified, 'data-cart-place-order]'), str_contains($minified, $rule),
         str_contains($redraw, 'Alfa.cartRedraw(cartPayment,') && str_contains($redraw, 'syncPlaceOrder();'),
+        // The three readings: in the radios' change listener, once after it as the page loads, and after a redraw.
+        substr_count($script, 'syncPlaceOrder();'),
+        (bool) preg_match('/if \(event\.target\.type === \'radio\'\) \{\s+syncPlaceOrder\(\);\s+\}\s+\}\);\s+syncPlaceOrder\(\);/', $script),
         str_contains($script, 'MutationObserver'),
-    ], [true, true, true, true, true, false]);
+    ], [true, true, true, true, true, 3, true, false]);
+
+    // [PO6] The rule itself, as the script holds it, run on a button of this suite's own: what it does to a button
+    // nobody holds, to one it holds itself, and to one another script turned off.
+    $body = (string) strstr($script, 'function syncPlaceOrder() {');
+    $body = substr($body, 0, (int) strpos($body, "\n    }\n") + 7);
+    $lifts = preg_match_all('/button\.disabled = false;/', $body);
+    $guarded = (bool) preg_match('/\} else if \(button\.hasAttribute\(\'data-cart-place-order-held\'\)\) \{\s+button\.removeAttribute\(\'data-cart-place-order-held\'\);\s+button\.disabled = false;\s+\}/', $body);
+    $holds = (bool) preg_match('/:checked\'\) !== null\) \{\s+button\.disabled = true;\s+button\.setAttribute\(\'data-cart-place-order-held\', \'\'\);/', $body);
+    $check('[PO6] ★ (changelog: the cart lifts only its own hold of the Place Order button) the script marks the hold it puts on the button and turns the button on in one place only, where the button carries that mark; the minified form holds the mark too', [
+        $holds, $lifts, $guarded, str_contains($body, 'button.disabled = cartContainer'), substr_count($minified, 'data-cart-place-order-held') >= 3,
+    ], [true, 1, true, false, true]);
 } catch (\Throwable $e) {
     $check('the run reached its arms', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 'no Throwable');
 } finally {

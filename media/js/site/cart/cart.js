@@ -51,14 +51,26 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // THE PLACE ORDER BUTTON IS OFF WHILE THE CHOSEN PAYMENT METHOD SAYS SO. A method whose plugin cannot take an
     // order now marks its radio (data-cart-place-order-off, the cart view event's disablePlaceOrder()) and says why
-    // in its panel. The server draws the button off for the method the cart has chosen; this keeps it in step the
-    // moment the buyer chooses another method, and each time the server's answer draws the methods again
-    // (applyMethodsResponse()).
+    // in its panel. The server draws the button off for the method the cart has chosen; this reads the mark once as
+    // the page loads (a layout of the site's own may not draw the button off), the moment the buyer chooses another
+    // method, and each time the server's answer draws the methods again (applyMethodsResponse()).
+    //
+    // THE HOLD IS THIS RULE'S OWN, AND ONLY ITS OWN IS LIFTED. It is marked on the button
+    // (data-cart-place-order-held, which the server draws with it). A button another script turned off for a reason
+    // of its own (a carrier's picker with no pickup point chosen yet) carries no such mark and is left as it is.
     function syncPlaceOrder() {
         const button = cartContainer.querySelector('[data-cart-place-order]');
 
-        if (button) {
-            button.disabled = cartContainer.querySelector('input[type="radio"][data-cart-place-order-off]:checked') !== null;
+        if (!button) {
+            return;
+        }
+
+        if (cartContainer.querySelector('input[type="radio"][data-cart-place-order-off]:checked') !== null) {
+            button.disabled = true;
+            button.setAttribute('data-cart-place-order-held', '');
+        } else if (button.hasAttribute('data-cart-place-order-held')) {
+            button.removeAttribute('data-cart-place-order-held');
+            button.disabled = false;
         }
     }
 
@@ -67,6 +79,8 @@ document.addEventListener("DOMContentLoaded", () => {
             syncPlaceOrder();
         }
     });
+
+    syncPlaceOrder();
 
     // Another surface changed the cart: the server's sections replace this page's.
     // The page's own changes are already on screen from their answer, so its own
