@@ -32,7 +32,9 @@ use Alfa\Component\Alfa\Site\Service\Order\Shipment;
 class AdminShipmentCancelEvent extends AdminOrderDeleteEvent
 {
     /**
-     * The shipment that is to be deleted, cancelled or moved, as it stands now.
+     * The shipment that is to be deleted, cancelled or moved, as it stands now: the Shipment reader (id(), status(),
+     * trackingNumber(), and row() for the stored row), not the row itself that the action events' getShipment()
+     * (onGetActions, onExecuteAction) hands out. The reader has no ->id.
      *
      * @since  3.0.1
      */

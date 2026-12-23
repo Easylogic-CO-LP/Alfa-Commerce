@@ -31,7 +31,9 @@ use Alfa\Component\Alfa\Site\Service\Order\Payment;
 class AdminPaymentCancelEvent extends AdminOrderDeleteEvent
 {
     /**
-     * The payment that is to be deleted, or set to cancelled or failed, as it stands now.
+     * The payment that is to be deleted, or set to cancelled or failed, as it stands now: the Payment reader (id(),
+     * status(), transactionId(), and row() for the stored row), not the row itself that the action events
+     * (onGetActions, onExecuteAction) and StoreReferenceEvent hand out. The reader has no ->id.
      *
      * @since  3.0.1
      */
