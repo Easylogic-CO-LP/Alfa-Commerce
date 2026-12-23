@@ -2955,26 +2955,32 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
     }
 
     /**
-     * Veto hook fired before staff, or a REST client, delete one payment of this plugin or set it to cancelled or
-     * failed.
+     * Veto hook fired before staff, or a REST client, delete one payment of this plugin, set it to cancelled or
+     * failed, or move it to another payment method, one of your own included.
      *
      * The default allows it. Override it when your provider can still take the money for the payment: end that at your
      * provider and allow, or block the change with $event->setError(), whose reason staff read, until it can no longer
      * be paid. When you allow and something stays true at your provider, say it with $event->setNotice(): staff read
      * it once the change is written. You are asked with no lock held and no transaction open, so you may call your
-     * provider. Leave the payment's status and the provider's reference to core meanwhile: the change is written only
-     * while the payment still has both as they were when you were asked, and what you did at your provider goes into
-     * the payment's plugin data. Core judges its own rules first, as the payment stands, so you are not asked about a
-     * change they refuse (a payment whose money came in or that the provider holds is not deleted; a save that names
-     * another order, or another method while a refund names the payment, is not written). It judges them again when
-     * it writes: a change you allowed is not written when the payment changed meanwhile, or when the write itself
-     * fails. Not asked either: a refund, a payment that is cancelled or failed already and is saved again, and your
-     * own paymentUpdate() and deletePayment().
+     * provider. Leave the payment's status, its method and the provider's reference to core meanwhile: the change is
+     * written only while the payment still has them as they were when you were asked, and what you did at your
+     * provider goes into the payment's plugin data. A payment that moves ($event->getNewMethodId() is not 0) is no
+     * longer yours once the move is written, unless the new method is one of your own; one save can move it and set
+     * it to cancelled or failed, and then the one question carries both. Core judges its own rules first, as the
+     * payment stands, so you are not asked about a change they refuse (a payment whose money came in or that the
+     * provider holds is not deleted; a payment your provider collected, or that carries its reference, is not moved;
+     * a save that names another order, or another method while a refund names the payment, is not written). It judges
+     * them again when it writes: a change you allowed is not written when the payment changed meanwhile, when the
+     * write itself fails, or when a save that moves the payment also changes its amount, its status or its type and
+     * the order's money rules refuse that. Not asked either: a refund, a payment that is cancelled or failed already
+     * and is saved again on its own method, and your own paymentUpdate() and deletePayment().
      *
-     * @api HOOK: before one payment is deleted or set to cancelled or failed by staff or over REST; vetoes with
-     *      $event->setError() or $event->setResult(false); allows by default, with $event->setNotice() for a sentence.
+     * @api HOOK: before one payment is deleted, set to cancelled or failed, or moved to another payment method by staff
+     *      or over REST; vetoes with $event->setError() or $event->setResult(false); allows by default, with
+     *      $event->setNotice() for a sentence.
      *
-     * @param AdminPaymentCancelEvent $event getPayment(), getOrder(), isDelete(), getNewStatus(), setNotice().
+     * @param AdminPaymentCancelEvent $event getPayment(), getOrder(), isDelete(), getNewStatus(), getNewMethodId(),
+     *                                       setNotice().
      *
      * @since  3.0.1
      */

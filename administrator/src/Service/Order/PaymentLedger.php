@@ -22,7 +22,8 @@
  *    BOOKS:   $this->paymentUpdate($id)->cancelled()->bookkeeping()->save();
  *    ADMIN:   PaymentLedger::for($order)->amount(50)->pending()->save();
  *    STAFF:   PaymentLedger::update($id, $data, staff: true);   // a staff entry point: held to staffWriteRefusal(),
- *             // and the payment's plugin is asked before it is set to cancelled or failed (askedBeforeEnding())
+ *             // and the payment's plugin is asked before it is set to cancelled or failed, or moved to another
+ *             // payment method (askedBeforeEnding())
  *    CLI:     PaymentLedger::load($id)->completed()->note('Webhook')->save();
  *
  *  LOW-LEVEL - Static CRUD (escape hatch for exotic columns, batch ops):
@@ -1013,7 +1014,8 @@ final class PaymentLedger
     public const REFUSAL_REFUND_DOCUMENT = 'refund_document';
 
     /**
-     * @var string The payment's plugin refused, asked before staff set the payment to cancelled or failed by hand.
+     * @var string The payment's plugin refused, asked before staff set the payment to cancelled or failed, or moved
+     *             it to another payment method, by hand.
      *
      * @since  3.0.1
      */
@@ -1788,7 +1790,8 @@ final class PaymentLedger
      * Mark this write as a STAFF write: the write of one of the core's staff entry points (the REST settle verb; the
      * payment form passes update()'s $staff), held to the staff guard at the write door
      * ({@see self::staffWriteRefusal()}), where the payment's plugin is also asked before the payment is set to
-     * cancelled or failed ({@see self::askedBeforeEnding()}). Only those entry points mark their writes. A payment
+     * cancelled or failed, or moved to another payment method ({@see self::askedBeforeEnding()}). Only those entry
+     * points mark their writes. A payment
      * plugin never does: its writes, inside a staff user's request or not, are not held to the guard and ask nobody.
      *
      * Update mode only; ignored in create mode.
@@ -3153,9 +3156,10 @@ final class PaymentLedger
      *                               ->pluginData().
      * @param bool $staff The write of a staff entry point (the payment form's save, the REST settle verb): held to
      *                    the staff guard under the lock ({@see self::staffWriteRefusal()}), and the payment's plugin
-     *                    is asked before the lock when the write sets the payment to cancelled or failed and the
-     *                    ledger does not refuse it itself ({@see self::askedBeforeEnding()}). Never set by a payment
-     *                    plugin or by the ledger's own writes.
+     *                    is asked before the lock when the write sets the payment to cancelled or failed, or moves it
+     *                    to another payment method, and the ledger does not refuse it itself
+     *                    ({@see self::askedBeforeEnding()}). Never set by a payment plugin or by the ledger's own
+     *                    writes.
      * @param string $writer The payment plugin updating through its builder (PaymentsPlugin::paymentUpdate()):
      *                       only a row recorded as its own, moved only to another method of its own, and its recorded
      *                       plugin stays ({@see self::writerRefusal()}).
@@ -3774,8 +3778,9 @@ final class PaymentLedger
      * @param bool $staff The write of a staff entry point (the REST settle verb writes a payment row through this
      *                    door): held to the staff guard under the lock ({@see self::staffWriteRefusal()}), and the
      *                    payment's plugin is asked before the lock when the write sets the payment to cancelled or
-     *                    failed, the payment holds the expected status and the ledger does not refuse the write itself
-     *                    ({@see self::askedBeforeEnding()}); a payment that changed while it was asked is WRITE_RACED.
+     *                    failed, or moves it to another payment method, the payment holds the expected status and the
+     *                    ledger does not refuse the write itself ({@see self::askedBeforeEnding()}); a payment that
+     *                    changed while it was asked is WRITE_RACED.
      *                    Never set by a payment plugin or by the ledger's own writes.
      * @param string $writer The payment plugin writing through this door (its builder's ->expectStatus(),
      *                       settleAttempt(), supersedeAttempt()): held to the plain update's rule under the lock
@@ -4546,12 +4551,12 @@ final class PaymentLedger
     }
 
     /**
-     * Why a write may not change a payment's provider transaction id, or null. A payment its gateway took (its recorded
-     * payment_method_type is a gateway's: not empty, not the customer's credit, not the Standard method) keeps the
-     * provider's transaction id once it has one: its gateway finds it by that id and by that type, and the method
-     * lock ({@see self::gatewayMethodRefusal()}) reads it. Staff may still set the payment pending or cancelled. A clause
-     * of the staff guard ({@see self::staffWriteRefusal()}): asked for the write of a staff entry point only, through
-     * update() or the compare-and-set, never for a payment plugin's write.
+     * Why a write may not change a payment's provider transaction id, or null. A payment or an authorization its
+     * gateway took (its recorded payment_method_type is a gateway's: not empty, not the customer's credit, not the
+     * Standard method) keeps the provider's transaction id once it has one: its gateway finds it by that id and by
+     * that type, and the method lock ({@see self::gatewayMethodRefusal()}) reads it. Staff may still set the payment
+     * pending or cancelled. A clause of the staff guard ({@see self::staffWriteRefusal()}): asked for the write of a
+     * staff entry point only, through update() or the compare-and-set, never for a payment plugin's write.
      *
      * @param object $stored The row as read under the order lock (id, payment_type, payment_method_type, transaction_id).
      * @param array $data The write.
@@ -4565,7 +4570,8 @@ final class PaymentLedger
         $element = (string) ($stored->payment_method_type ?? '');
         $storedId = (string) ($stored->transaction_id ?? '');
 
-        if ((string) ($stored->payment_type ?? '') !== self::TYPE_PAYMENT || $storedId === '' || !\array_key_exists('transaction_id', $data)
+        if (!\in_array((string) ($stored->payment_type ?? ''), [self::TYPE_PAYMENT, self::TYPE_AUTHORIZATION], true)
+            || $storedId === '' || !\array_key_exists('transaction_id', $data)
             || (string) ($data['transaction_id'] ?? '') === $storedId
             || $element === '' || $element === self::STANDARD_METHOD || \in_array($element, self::NON_GATEWAY_TYPES, true)) {
             return null;
@@ -4575,26 +4581,29 @@ final class PaymentLedger
     }
 
     /**
-     * Whether a write changes a payment's method: a payment row, a method id given that differs from the stored one,
-     * and not a wallet spend (it keeps its method whatever is posted, {@see self::keepsWalletLabel()}).
+     * Whether a write changes a payment's method: a payment row or an authorization row, a method id given that
+     * differs from the stored one, and not a wallet spend (it keeps its method whatever is posted,
+     * {@see self::keepsWalletLabel()}). The method rules below ask it, and so does the staff question, which asks
+     * the payment's plugin before the move ({@see PaymentCancelQuestion::asks()}).
      *
-     * @param object $stored The row as read under the order lock (id, payment_type, id_payment_method, its wallet link).
+     * @param object $stored The row as read (id, payment_type, id_payment_method, its wallet link).
      * @param array $data The write.
      *
      * @since  2.1.0
      */
-    private static function methodMoves(object $stored, array $data): bool
+    public static function methodMoves(object $stored, array $data): bool
     {
         return (int) ($stored->id ?? 0) > 0
-            && (string) ($stored->payment_type ?? '') === self::TYPE_PAYMENT
+            && \in_array((string) ($stored->payment_type ?? ''), [self::TYPE_PAYMENT, self::TYPE_AUTHORIZATION], true)
             && \array_key_exists('id_payment_method', $data)
             && (int) $data['id_payment_method'] !== (int) ($stored->id_payment_method ?? 0)
             && !self::keepsWalletLabel($stored);
     }
 
     /**
-     * Why a write may not change a payment's method, or null: a payment that refunds or provider facts name (a refund
-     * not failed or cancelled: settled, reserved, held or kept for staff; a chargeback; a reversal) keeps its method,
+     * Why a write may not change a payment's method, or null: a payment or an authorization that refunds or provider
+     * facts name (a refund not failed or cancelled: settled, reserved, held or kept for staff; a chargeback; a
+     * reversal) keeps its method,
      * and so the payment plugin its payment_method_type names: that plugin settles its refunds (it acts only on its
      * own payments), and a refund of a gateway payment keeps its amount and reference for staff while the provider
      * may complete it. Re-methoding the payment would lift both. Asked by update() and updateIfStatus() for every
@@ -4628,13 +4637,14 @@ final class PaymentLedger
     }
 
     /**
-     * Why a staff write may not change a payment's method, or null: a payment its gateway collected
+     * Why a staff write may not change a payment's method, or null: a payment or an authorization its gateway collected
      * (its recorded payment_method_type is a gateway's: not empty, not the customer's credit, not the Standard method;
      * and it is completed or refunded, or carries the provider's transaction id) keeps its method at any time: the
      * gateway finds its payments by that type, so a refund the provider makes later still reaches the books. A pending
-     * checkout attempt with no provider id may still change its method. A clause of the staff guard
-     * ({@see self::staffWriteRefusal()}). A payment refunds or provider facts name is answered with
-     * {@see self::methodNamedRefusal()}'s sentence, which names them (that rule holds for every write).
+     * checkout attempt with no provider id may still change its method, once its plugin has no objection
+     * ({@see self::askedBeforeEnding()}). A clause of the staff guard ({@see self::staffWriteRefusal()}). A payment
+     * refunds or provider facts name is answered with {@see self::methodNamedRefusal()}'s sentence, which names them
+     * (that rule holds for every write).
      *
      * @param object $stored The row as read (id, payment_type, id_payment_method, payment_method_type, transaction_status, transaction_id).
      * @param array $data The write.
@@ -16423,17 +16433,20 @@ final class PaymentLedger
     }
 
     /**
-     * THE STAFF QUESTION: ask the plugin a payment records before staff end the payment by hand, by its delete or its
-     * change to cancelled or failed ({@see PaymentCancelQuestion}). One question at the write door, as the staff guard
-     * is one guard there: update() and updateIfStatus() ask it for a write a staff entry point marked, delete() for a
-     * delete without a writer. So the payment form, the REST payments and settle verbs and an extension that writes as
-     * staff all ask, and a payment plugin's own writes and the ledger's never do.
+     * THE STAFF QUESTION: ask the plugin a payment records before staff take the payment from it by hand, by its
+     * delete, its change to cancelled or failed, or its move to another payment method
+     * ({@see PaymentCancelQuestion}). One question at the write door, as the staff guard is one guard there: update()
+     * and updateIfStatus() ask it for a write a staff entry point marked, delete() for a delete without a writer. So
+     * the payment form, the REST payments and settle verbs and an extension that writes as staff all ask, and a
+     * payment plugin's own writes and the ledger's never do.
      *
      * Asked before the door locks anything, since the plugin may call its provider, and only about a write the
      * ledger's own rules do not refuse as the payment stands ({@see self::keptByLedger()}): a plugin that ends the
      * payment at its provider on its answer is not asked about a change those rules refuse. The door then writes only
      * while the payment is as the plugin was asked about it ({@see self::endsUnasked()}), judged under the order's
-     * lock; what can still stop the write after the answer is a change made meanwhile, or a write that fails.
+     * lock. What can still stop the write after the answer is a change made meanwhile, a write that fails, and, for
+     * a save that moves the payment and also changes its amount, its status or its type, the order's money rules,
+     * which are judged under the lock alone.
      *
      * @param object|null $payment The payment row as read before the lock; null when it is gone.
      * @param array|null $save The fields a save writes; null for a delete.
@@ -16453,14 +16466,15 @@ final class PaymentLedger
     }
 
     /**
-     * Whether the ledger itself refuses a staff write that would end a payment, as the payment stands: its delete
-     * ({@see self::deleteRefusal()}), or its save by the rules a payment set to cancelled or failed meets, the history
-     * the ledger keeps ({@see self::refuseLockedWrite()}), the method a payment keeps
-     * ({@see self::methodNamedRefusal()}), the staff guard ({@see self::staffWriteRefusal()}) and the classification
-     * the ledger owns ({@see self::classifyOwned()}, judged on a copy: the door classifies the write itself). They
-     * only read. The door judges the same rules on the same fields again under the order's lock and answers with
-     * them; the money caps, the refund start and the refund's document judge no payment on its way to cancelled or
-     * failed.
+     * Whether the ledger itself refuses a staff write that would take a payment from its plugin, as the payment
+     * stands: its delete ({@see self::deleteRefusal()}), or its save by the rules a payment set to cancelled or failed,
+     * or moved to another payment method, meets: the history the ledger keeps ({@see self::refuseLockedWrite()}), the
+     * method a payment keeps ({@see self::methodNamedRefusal()}), the staff guard
+     * ({@see self::staffWriteRefusal()}) and the classification the ledger owns ({@see self::classifyOwned()}, judged
+     * on a copy: the door classifies the write itself). They only read. The door judges the same rules on the same
+     * fields again under the order's lock and answers with them. The money caps, the refund start and the refund's
+     * document judge no payment on its way to cancelled or failed; they do judge, under the lock alone, a save that
+     * moves a payment and also changes its amount, its status or its type.
      *
      * @param object $payment The payment row as it stands.
      * @param array|null $save The fields a save writes, its order among them and its amount as the column's decimal;
@@ -16509,10 +16523,11 @@ final class PaymentLedger
     }
 
     /**
-     * Whether a staff write would end a payment its plugin did not answer about as it stands: the payment is one the
-     * plugin is asked about ({@see PaymentCancelQuestion::asks()}), the ledger does not refuse the write itself
-     * ({@see self::keptByLedger()}: its own refusal follows), and no answer was taken, or the payment has another
-     * status, another reference of the provider or another plugin than when it was asked. Read under the order's lock.
+     * Whether a staff write would take a payment from its plugin, which did not answer about it as it stands: the
+     * write is one the plugin is asked about ({@see PaymentCancelQuestion::asks()}), the ledger does not refuse it
+     * itself ({@see self::keptByLedger()}: its own refusal follows), and no answer was taken, or the payment has
+     * another status, another reference of the provider, another plugin or another payment method than when it was
+     * asked. Read under the order's lock.
      *
      * @param object $payment The payment row as it stands under the lock.
      * @param array|null $save The fields a save writes; null for a delete.
@@ -16540,9 +16555,9 @@ final class PaymentLedger
     }
 
     /**
-     * Tell what a written end of a payment leaves to say: that its plugin could not be asked (gateway_not_asked), or
-     * the sentence its plugin allowed it with (gateway_notice). A warning for staff, and the REST answer's
-     * meta.warnings. The write itself stands.
+     * Tell what a written end or move of a payment leaves to say: that its plugin could not be asked
+     * (gateway_not_asked), or the sentence its plugin allowed it with (gateway_notice). A warning for staff, and the
+     * REST answer's meta.warnings. The write itself stands.
      *
      * @param PaymentCancelQuestion|null $asked The answer of the write; null when no plugin was to ask.
      *

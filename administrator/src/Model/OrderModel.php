@@ -2141,7 +2141,7 @@ class OrderModel extends AlfaAdminModel
         }
 
         // The payment form is a staff entry point: its write is held to the staff guard, and the payment's plugin is
-        // asked before the payment is set to cancelled or failed.
+        // asked before the payment is set to cancelled or failed, or moved to another payment method.
         $success = PaymentLedger::update($id, $saveData, staff: true);
 
         if ($success) {

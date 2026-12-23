@@ -700,6 +700,11 @@ class OrderopsController extends OrdersController
      * method and one in the trash are refused (422 at the key); the method the payment is on is kept whatever its
      * state.
      *
+     * A payment or an authorization moved to another payment method is asked of its plugin first
+     * (onAdminPaymentCancel, whose getNewMethodId() names the method): a refusal answers 409 with the plugin's reason,
+     * and what the plugin says when it allows is in meta.warnings (gateway_notice). While that plugin is disabled or
+     * not installed the move is written, and meta.warnings says that it was not asked (gateway_not_asked).
+     *
      * @return static
      *
      * @since  3.0.0

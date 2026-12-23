@@ -25,7 +25,8 @@ use Throwable;
 /**
  * The plugin a payment or a shipment records, asked before staff undo what it did: before its order is deleted
  * (onAdminOrderDelete), before its shipment is deleted, cancelled or moved to another shipping method
- * (onAdminShipmentCancel), and before its payment is deleted or set to cancelled or failed (onAdminPaymentCancel).
+ * (onAdminShipmentCancel), and before its payment is deleted, set to cancelled or failed, or moved to another payment
+ * method (onAdminPaymentCancel).
  *
  * One way of asking for all of them, so that a plugin that refuses, one that has no handler and one that cannot be
  * asked are told to staff the same way everywhere.
