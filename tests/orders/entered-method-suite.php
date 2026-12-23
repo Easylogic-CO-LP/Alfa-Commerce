@@ -26,6 +26,11 @@
  *   [EM6] ★ the same save on an id of 0 or below, or on what is no whole number (a post made by hand), is refused
  *         with the sentence and writes nothing; a change that names no method, and one that names its method by its
  *         id as text, are saved.
+ *   [EM7] ★ the plugin a parcel records is the one it was booked with: a save on the same method after the
+ *         method was given another plugin keeps it (the order screen's save and a PATCH; the next save wrote the
+ *         method's new plugin, so the first plugin was no longer asked before a delete or a cancel and its actions
+ *         left the parcel), a save that names a plugin itself writes none, a move to another method records that
+ *         method's plugin, and a parcel that records none takes its method's.
  *   [census] every table of the shop's holds the rows it held, and no statement of the run named one.
  *
  * THE RUN. The disputes kit's (tests/disputes/DisputeKit.php): tables of its own, dropped with it. Mail is off.
@@ -203,6 +208,29 @@ $got = [
 $k->check('[EM6] ★ kept: a change that names no method, and one that names its method by its id as text', $got, [
     'a payment\'s change that names no method' => [[true, ''], [(string) $method, 'standard', $methodName, 'EM6 kept']],
     'a parcel\'s change on its method\'s id as text' => [[true, ''], [(string) $k->carrier, 'standard', $carrierName, 'EM6 kept']],
+]);
+
+// [EM7] The plugin a parcel records is the one it was booked with: it moves with the method, never with a later
+// change of the method's own plugin. The run's two methods are given another plugin under the parcel.
+$z = (int) ShipmentLedger::create(['id_order' => $order, 'id_shipment_method' => $k->carrier, 'status' => 'pending']);
+$db->setQuery("UPDATE `{$p}alfa_shipments` SET `type` = 'zentgiven' WHERE id = " . (int) $k->carrier)->execute();
+$db->setQuery("UPDATE `{$p}alfa_shipments` SET `type` = 'zentsecond' WHERE id = " . (int) $second)->execute();
+$got = [];
+$got['the order screen\'s save on the same method'] = [$save('saveOrderShipment', ['id' => $z, 'id_order' => $order, 'id_shipment_method' => (string) $k->carrier, 'tracking_number' => 'EM7-A'])[0], $parcelOf($z)];
+$answer = $api->request('PATCH', $base . '/shipments/' . $z, ['id_shipment_method' => $k->carrier, 'tracking_number' => 'EM7-B'], raw: true);
+$got['a PATCH on the same method'] = [(int) $answer['status'], $parcelOf($z)];
+$got['a save that names a plugin itself'] = [$save('saveOrderShipment', ['id' => $z, 'id_order' => $order, 'shipment_method_type' => 'zentposted', 'tracking_number' => 'EM7-C'])[0], $parcelOf($z)];
+$answer = $api->request('PATCH', $base . '/shipments/' . $z, ['id_shipment_method' => $second, 'tracking_number' => 'EM7-D'], raw: true);
+$got['moved to another method'] = [(int) $answer['status'], $parcelOf($z)];
+$db->setQuery("UPDATE `{$p}alfa_order_shipments` SET shipment_method_type = '' WHERE id = " . $y)->execute();
+$got['a parcel that records no plugin, saved on its method'] = [$save('saveOrderShipment', ['id' => $y, 'id_order' => $order, 'id_shipment_method' => (string) $k->carrier, 'tracking_number' => 'EM7-E'])[0], $parcelOf($y)];
+
+$k->check('[EM7] ★ (changelog: a parcel keeps the plugin it was booked with when it is saved after its shipping method was given another plugin) the plugin a parcel records moves with its method only, and fills a parcel that records none', $got, [
+    'the order screen\'s save on the same method' => [true, [(string) $k->carrier, 'standard', $carrierName, 'EM7-A']],
+    'a PATCH on the same method' => [200, [(string) $k->carrier, 'standard', $carrierName, 'EM7-B']],
+    'a save that names a plugin itself' => [true, [(string) $k->carrier, 'standard', $carrierName, 'EM7-C']],
+    'moved to another method' => [200, [(string) $second, 'zentsecond', 'Second ' . $k->run, 'EM7-D']],
+    'a parcel that records no plugin, saved on its method' => [true, [(string) $k->carrier, 'zentgiven', $carrierName, 'EM7-E']],
 ]);
 
 $k->finish();

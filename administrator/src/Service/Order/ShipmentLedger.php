@@ -2247,6 +2247,9 @@ final class ShipmentLedger
             return null;
         }
 
+        // The ledger decides the plugin a parcel records; a caller's value is never read.
+        unset($data['shipment_method_type']);
+
         // A parcel stays with the order it was recorded on: no screen or API call offers the move, and a parcel that
         // left would leave its order with no trace of it.
         if ($entered && (int) ($data['id_order'] ?? 0) !== (int) $oldSnapshot->id_order) {
@@ -2363,9 +2366,10 @@ final class ShipmentLedger
                 $data['shipment_method_name'] = self::resolveMethodName('Shipment', $movedTo);
             }
 
-            // A shipping plugin's update (the writer named) never changes the plugin a parcel records:
-            // writerRefusal() let through only a move to another method of its own.
-            if ($writer === '') {
+            // The type records the plugin the parcel was booked with: it moves with the id only (or fills a row that
+            // records none), never with a later edit of the method's own type. A shipping plugin's update (the
+            // writer named) never changes it: writerRefusal() let through only a move to another method of its own.
+            if ($writer === '' && ($movedFrom !== $movedTo || (string) ($oldSnapshot->shipment_method_type ?? '') === '')) {
                 $data['shipment_method_type'] = self::resolveMethodType('Shipment', $movedTo);
             }
         }
