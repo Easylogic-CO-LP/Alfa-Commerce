@@ -962,7 +962,9 @@ class HtmlView extends BaseHtmlView
     }
 
     /**
-     * Add breadcrumbs for category path
+     * Add the category's path to the breadcrumb trail: the categories below the page's menu item, none on the
+     * category's own menu item ({@see self::addToTrail()}).
+     *
      * @since  1.0.0
      */
     protected function addBreadcrumbs(): void
@@ -971,7 +973,11 @@ class HtmlView extends BaseHtmlView
             return;
         }
 
-        self::addToTrail(pathway: $this->app->getPathway(), categories: CategoryHelper::getCategoryPath((int) $this->category->id));
+        self::addToTrail(
+            pathway: $this->app->getPathway(),
+            categories: CategoryHelper::getCategoryPath((int) $this->category->id),
+            menu: $this->app->getMenu()->getActive(),
+        );
     }
 
     /**

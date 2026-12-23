@@ -145,12 +145,9 @@ class HtmlView extends BaseHtmlView
             $this->getDocument()->setMetadata('robots', $this->params->get('robots'));
         }
 
-        // Add Breadcrumbs
-        $pathway = $app->getPathway();
-        $breadcrumbTitle = Text::_('COM_ALFA_TITLE_MANUFACTURER');
-
-        if (!in_array($breadcrumbTitle, $pathway->getPathwayNames())) {
-            $pathway->addItem($breadcrumbTitle);
+        // The breadcrumb trail: on the list's own menu item Joomla's trail ends with this page already.
+        if (!self::menuShows(menu: $menu, view: 'manufacturers')) {
+            $app->getPathway()->addItem(Text::_('COM_ALFA_TITLE_MANUFACTURERS'));
         }
     }
 

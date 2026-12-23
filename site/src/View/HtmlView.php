@@ -15,6 +15,7 @@ defined('_JEXEC') or die;
 use Alfa\Component\Alfa\Administrator\View\HtmlPage;
 use Alfa\Component\Alfa\Site\Helper\CategoryHelper;
 use Alfa\Component\Alfa\Site\Helper\StockAlertDialog;
+use Joomla\CMS\Menu\MenuItem;
 use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Pathway\Pathway;
 
@@ -35,21 +36,52 @@ class HtmlView extends BaseHtmlView
     protected string $pageClass = '';
 
     /**
-     * Add categories to the page's breadcrumb trail, a name it holds already aside. Each goes with its address not
-     * routed, as Joomla's own components give theirs: who prints the trail routes it, for a link beside the words and
-     * whole for search engines, and a routed one can no longer be made whole.
+     * Whether a menu item shows this very page: one of the component's for the view and, when the page is one record's
+     * (a product, a manufacturer), for that record. Joomla starts the breadcrumb trail with the page's menu item and
+     * that one's parents, so a page that is its menu item's own adds nothing to it. A menu item is told by what it
+     * shows, never by its title, which is the merchant's own words: a part of the trail left out or added by its name
+     * put a category after its own menu item, and named a page twice under a menu item titled otherwise.
+     *
+     * @param MenuItem|null $menu The page's menu item, null for none.
+     * @param string $view The page's view (items, item, manufacturers, manufacturer, blank).
+     * @param int $id The record the page shows, 0 for a page of no one record.
+     *
+     * @since  3.0.1
+     */
+    protected static function menuShows(?MenuItem $menu, string $view, int $id = 0): bool
+    {
+        return $menu !== null
+            && ($menu->query['option'] ?? '') === 'com_alfa'
+            && ($menu->query['view'] ?? '') === $view
+            && ($id === 0 || (int) ($menu->query['id'] ?? 0) === $id);
+    }
+
+    /**
+     * Add a page's categories to its breadcrumb trail, the ones below the page's menu item. Joomla starts the trail
+     * with the menu item and that one's parents, so under a menu item of a category of the path the trail goes on with
+     * the categories after that one: under one of Plugins, the page of Plugins, Migration adds Migration, and under one
+     * of Migration it adds nothing. Under any other menu item (every product, a category outside the path, another
+     * kind of page, none) the whole path is added, as Joomla's own components add theirs. Each goes with its address
+     * not routed, as Joomla's own components give theirs: who prints the trail routes it, for a link beside the words
+     * and whole for search engines, and a routed one can no longer be made whole.
      *
      * @param Pathway $pathway The page's trail.
      * @param array $categories From the top, each with its id and name ({@see CategoryHelper::getCategoryPath()}).
+     * @param MenuItem|null $menu The page's menu item, null for none.
      *
      * @since  3.0.0
      */
-    protected static function addToTrail(Pathway $pathway, array $categories): void
+    protected static function addToTrail(Pathway $pathway, array $categories, ?MenuItem $menu): void
     {
-        foreach ($categories as $category) {
-            if (!\in_array($category['name'], $pathway->getPathwayNames())) {
-                $pathway->addItem($category['name'], 'index.php?option=com_alfa&view=items&category_id=' . (int) $category['id']);
-            }
+        $shown = 0;
+
+        if (self::menuShows(menu: $menu, view: 'items')) {
+            $at = array_search((int) ($menu->query['category_id'] ?? 0), array_map(static fn (array $category): int => (int) $category['id'], $categories), true);
+            $shown = $at === false ? 0 : $at + 1;
+        }
+
+        foreach (\array_slice($categories, $shown) as $category) {
+            $pathway->addItem($category['name'], 'index.php?option=com_alfa&view=items&category_id=' . (int) $category['id']);
         }
     }
 

@@ -515,16 +515,15 @@ class HtmlView extends BaseHtmlView
     {
         $app = WebApp::of(Factory::getApplication());
 
-        // Add Breadcrumbs
-        $pathway = $app->getPathway();
+        // The breadcrumb trail. On the product's own menu item Joomla's trail ends with this page already. Anywhere
+        // else: the categories below the menu item, down to the one the product's link goes through (never one whose
+        // page the visitor is refused), then the product.
+        $menu = $app->getMenu()->getActive();
 
-        // The categories down to the one the product's link goes through: never one whose page the visitor is refused.
-        self::addToTrail(pathway: $pathway, categories: self::breadcrumbCategories(item: $this->item, asked: (int) $this->category_id));
-
-        $breadcrumbTitle = $this->item->name;
-
-        if (!in_array($breadcrumbTitle, $pathway->getPathwayNames())) {
-            $pathway->addItem($breadcrumbTitle);
+        if (!self::menuShows(menu: $menu, view: 'item', id: (int) $this->item->id)) {
+            $pathway = $app->getPathway();
+            self::addToTrail(pathway: $pathway, categories: self::breadcrumbCategories(item: $this->item, asked: (int) $this->category_id), menu: $menu);
+            $pathway->addItem((string) $this->item->name);
         }
 
         // META TAGS
