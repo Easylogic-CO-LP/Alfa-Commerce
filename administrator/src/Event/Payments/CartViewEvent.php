@@ -27,11 +27,22 @@ use Alfa\Component\Alfa\Site\Service\Cart\Method;
  * method's plugin draws under the method in the cart's payment methods, through
  * paymentMethods(). A plugin that draws nothing leaves core's drawing of the method alone.
  *
+ * A method that cannot take an order now (its account with the provider is not set up, its keys are refused, the
+ * provider is not reached) says so in its panel and turns the cart's Place Order button off beside it, through
+ * disablePlaceOrder().
+ *
  * @since  1.0.0
  */
 class CartViewEvent extends PaymentsLayoutEvent
 {
     use HasSurfaces;
+
+    /**
+     * Whether the plugin turned the cart's Place Order button off.
+     *
+     * @since  3.0.1
+     */
+    private bool $placeOrderDisabled = false;
 
     /**
      * The method's panel under its row in the cart's payment methods. Fluent:
@@ -42,6 +53,35 @@ class CartViewEvent extends PaymentsLayoutEvent
     public function paymentMethods(): SurfaceBuilder
     {
         return $this->surfaceFor(CheckoutSurface::PaymentMethods->value);
+    }
+
+    /**
+     * Turn the cart's Place Order button off while this method is the one the cart has chosen: for a method that
+     * cannot take an order now. The plugin decides what the buyer reads: its panel under the method says what is
+     * wrong, in its own words, and this turns the button off beside it. The method stays on the list, and the buyer
+     * who chooses another method has the button back.
+     *
+     * Kept only together with a panel (paymentMethods() given a layout), where the buyer reads why; of a method that
+     * is not the chosen one it changes nothing.
+     *
+     * The button is a part of the page, which a request can be sent without: a plugin that turns it off refuses the
+     * placement as well, where placements are refused (onOrderBeforePlace).
+     *
+     * @since  3.0.1
+     */
+    public function disablePlaceOrder(): void
+    {
+        $this->placeOrderDisabled = true;
+    }
+
+    /**
+     * Whether the plugin turned the Place Order button off: what the cart reads after the plugin has drawn.
+     *
+     * @since  3.0.1
+     */
+    public function disablesPlaceOrder(): bool
+    {
+        return $this->placeOrderDisabled;
     }
 
     /**

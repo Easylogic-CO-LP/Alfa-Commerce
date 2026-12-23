@@ -32,6 +32,9 @@ final class MethodViewContribution
      * @param array $layoutData What to render it with.
      * @param string $pluginType The layout's plugin group.
      * @param string $pluginName The layout's plugin.
+     * @param bool $disablesPlaceOrder Whether a payment method's plugin turned the cart's Place Order button off with
+     *                                 this panel (its cart view event's disablePlaceOrder()): it holds while the method
+     *                                 is the chosen one.
      *
      * @since  2.0.0
      */
@@ -41,6 +44,7 @@ final class MethodViewContribution
         public readonly array $layoutData,
         public readonly string $pluginType,
         public readonly string $pluginName,
+        public readonly bool $disablesPlaceOrder = false,
     ) {
     }
 }

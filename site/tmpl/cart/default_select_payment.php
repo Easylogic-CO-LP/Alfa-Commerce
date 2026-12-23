@@ -75,6 +75,8 @@ $emptyKey = match (true) {
                     name="payment_method"
                     value="<?php echo $payment->id; ?>"
 				<?php echo $checked; ?>
+				<?php // Its plugin turned the Place Order button off (the cart view event's disablePlaceOrder()): off while this one is chosen. ?>
+				<?php echo $view?->disablesPlaceOrder ? 'data-cart-place-order-off' : ''; ?>
             >
 
             <label for="payment_method_<?php echo $payment->id; ?>">

@@ -1291,12 +1291,19 @@ $ledgerIds = static fn (array $actions): array => array_values(array_filter(
     array_map(static fn ($action): string => (string) $action->id, $actions),
     static fn (string $id): bool => str_starts_with($id, 'ledger_'),
 ));
+// Each payment's ledger actions from the two places that give them: asked of the registry for the row, as the order
+// page's rows are drawn ("direct"), and in the list by row the orders list and REST's actions route read ("listed").
+// A loaded order carries none: the load asks no plugin for buttons.
 $panelOf = static function (int $orderId) use ($orderModel, $ledgerIds): array {
-    $order = $orderModel()->getItem($orderId);
-    $out   = [];
+    $order  = $orderModel()->getItem($orderId);
+    $listed = ActionRegistry::orderActions(order: $order)['payments'];
+    $out    = [];
 
     foreach ($order->payments ?? [] as $row) {
-        $out[(int) $row->id] = ['direct' => $ledgerIds(ActionRegistry::getPaymentActions($row, $order)), 'loaded' => $ledgerIds($row->actions ?? [])];
+        $out[(int) $row->id] = [
+            'direct' => $ledgerIds(ActionRegistry::getPaymentActions($row, $order)),
+            'listed' => $ledgerIds(array_map(static fn (array $action): object => (object) $action, $listed[(int) $row->id] ?? [])),
+        ];
     }
 
     return $out;
@@ -1327,11 +1334,11 @@ $check('[RC20] ★ the ledger actions: Record a dispute on a completed gateway p
     ],
     [
         true, '',
-        ['direct' => ['ledger_dispute_record'], 'loaded' => ['ledger_dispute_record']],
-        ['direct' => ['ledger_reversal'], 'loaded' => ['ledger_reversal']],
-        ['direct' => [], 'loaded' => []],
-        ['direct' => [], 'loaded' => []],
-        ['direct' => [], 'loaded' => []],
+        ['direct' => ['ledger_dispute_record'], 'listed' => ['ledger_dispute_record']],
+        ['direct' => ['ledger_reversal'], 'listed' => ['ledger_reversal']],
+        ['direct' => [], 'listed' => []],
+        ['direct' => [], 'listed' => []],
+        ['direct' => [], 'listed' => []],
         ['ledger_dispute_close', 'ledger_dispute_reopen', 'ledger_dispute_change'],
     ]);
 // A pin, not a fail-first arm (re-labelled 2026-09-25, review finding F1): the
@@ -1344,8 +1351,8 @@ $check('[RC20] pin: no ledger action on wallet money or on a row with no gateway
         [\in_array($paid20, $askedAbout, true), \in_array($cb20, $askedAbout, true), \in_array($rv20b, $askedAbout, true)],
     ],
     [
-        [['direct' => [], 'loaded' => []], ['direct' => [], 'loaded' => []]],
-        [['direct' => [], 'loaded' => []], ['direct' => [], 'loaded' => []]],
+        [['direct' => [], 'listed' => []], ['direct' => [], 'listed' => []]],
+        [['direct' => [], 'listed' => []], ['direct' => [], 'listed' => []]],
         [true, false, false],
     ]);
 

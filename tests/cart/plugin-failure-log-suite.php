@@ -16,7 +16,8 @@
  *   [PF2] the helper of a carrier's price writes one line to com_alfa.cart at Log::ERROR, naming the carrier and that
  *         the method is withdrawn.
  *   [PF3] the cart's five catches of a plugin's failure go through those two helpers, and nothing else in the class
- *         writes to the log.
+ *         writes to the log but its word, a warning, to a payment plugin that turned the Place Order button off and
+ *         drew no panel (which is no failure: the button stays on).
  *   [PF4] the product page writes a field's failure in onItemView at the same level.
  *
  * Opens no database and writes no log file: the lines are kept in memory by a logger of the run's own. JDEBUG is off
@@ -135,7 +136,10 @@ try {
         str_contains($cart, '$this->quoteFailed((string) $currentType, $e);'),
         substr_count($cart, '$this->quoteFailed('),
     ], [true, true, 2]);
-    $check('[PF3] and the two helpers are all the class writes to the log', substr_count($cart, 'Log::add('), 2);
+    $check('[PF3] and the class writes nothing else to the log, but its word to a payment plugin that turned the Place Order button off and drew no panel', [
+        substr_count($cart, 'Log::add('),
+        str_contains($cart, 'Log::add( \'Cart: \' . $group . \'/\' . $type . \' turned the Place Order button off for method #\' . $methodId . \' and drew no panel in onCartView; the button stays on. Set a layout that says why.\', Log::WARNING, \'com_alfa.cart\', );'),
+    ], [3, true]);
 
     // [PF4] The level the cart's is level with.
     $item = $flat(JPATH_SITE . '/components/com_alfa/src/View/Item/HtmlView.php');

@@ -1760,9 +1760,9 @@ class OrderModel extends AlfaAdminModel
                 $payment->amount = $paymentAmount;
                 $payment->conversion_rate = (float) ($payment->conversion_rate ?? 1.0);
 
-                // Load plugin actions for this payment (Refund, Capture, etc.)
-                $payment->actions = ActionRegistry::getPaymentActions($payment, $order);
-
+                // No plugin is asked for a row's staff buttons here: a load serves the storefront, the e-mails and a
+                // plugin's own read of its order as well. The order page and its JSON and REST answers ask where
+                // they draw them (ActionRegistry::getPaymentActions(), getShipmentActions(), orderActions()).
                 $order->payments[] = $payment;
             }
 
@@ -1805,8 +1805,6 @@ class OrderModel extends AlfaAdminModel
 
                 // Items assigned to this shipment (for list display)
                 $shipment->items = $this->getShipmentItemNames((int) $shipment->id);
-
-                $shipment->actions = ActionRegistry::getShipmentActions($shipment, $order);
 
                 $order->shipments[] = $shipment;
             }

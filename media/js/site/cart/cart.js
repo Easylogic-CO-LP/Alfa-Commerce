@@ -49,6 +49,26 @@ document.addEventListener("DOMContentLoaded", () => {
     let methodsRefreshController = new AbortController();
     let sectionsController = new AbortController();
 
+    // THE PLACE ORDER BUTTON IS OFF WHILE THE CHOSEN PAYMENT METHOD SAYS SO. A method whose plugin cannot take an
+    // order now marks its radio (data-cart-place-order-off, the cart view event's disablePlaceOrder()) and says why
+    // in its panel. The server draws the button off for the method the cart has chosen; this keeps it in step the
+    // moment the buyer chooses another method, and whenever the server draws the methods again.
+    function syncPlaceOrder() {
+        const button = cartContainer.querySelector('[data-cart-place-order]');
+
+        if (button) {
+            button.disabled = cartContainer.querySelector('input[type="radio"][data-cart-place-order-off]:checked') !== null;
+        }
+    }
+
+    cartContainer.addEventListener('change', (event) => {
+        if (event.target.type === 'radio') {
+            syncPlaceOrder();
+        }
+    });
+    new MutationObserver(syncPlaceOrder).observe(cartContainer, { childList: true, subtree: true });
+    syncPlaceOrder();
+
     // Another surface changed the cart: the server's sections replace this page's.
     // The page's own changes are already on screen from their answer, so its own
     // signal is ignored.

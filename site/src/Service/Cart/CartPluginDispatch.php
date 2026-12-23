@@ -461,6 +461,8 @@ final class CartPluginDispatch
                 $plugins->dispatchTo($plugin, $event);
 
                 $panel = Surfaces::collect($event, $group, $type)[$slot] ?? null;
+                // A payment method's plugin may turn the Place Order button off with its panel (disablePlaceOrder()).
+                $buttonOff = $event instanceof PaymentsCartViewEvent && $event->disablesPlaceOrder();
 
                 if ($panel !== null) {
                     $views[$methodId] = new MethodViewContribution(
@@ -469,6 +471,16 @@ final class CartPluginDispatch
                         layoutData: (array) $panel['layoutData'],
                         pluginType: (string) $panel['layoutPluginType'],
                         pluginName: (string) $panel['layoutPluginName'],
+                        disablesPlaceOrder: $buttonOff,
+                    );
+                } elseif ($buttonOff) {
+                    // The button is turned off only beside a panel, where the buyer reads why: a plugin that drew
+                    // none leaves it on, and its author finds the reason here.
+                    Log::add(
+                        'Cart: ' . $group . '/' . $type . ' turned the Place Order button off for method #' . $methodId
+                        . ' and drew no panel in onCartView; the button stays on. Set a layout that says why.',
+                        Log::WARNING,
+                        'com_alfa.cart',
                     );
                 }
             } catch (Throwable $e) {

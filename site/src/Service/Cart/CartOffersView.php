@@ -177,6 +177,19 @@ final class CartOffersView
     }
 
     /**
+     * Whether the cart's Place Order button is drawn off: the plugin of the chosen payment method turned it off with
+     * the panel it drew ({@see MethodViewContribution::$disablesPlaceOrder}). A method that is not the chosen one
+     * turns nothing off, whatever its plugin said: its radio carries the mark (data-cart-place-order-off), and the
+     * page's script keeps the button in step when the buyer chooses it.
+     *
+     * @since  3.0.1
+     */
+    public function placeOrderDisabled(): bool
+    {
+        return $this->viewFor('payment', $this->selectedPaymentId)?->disablesPlaceOrder === true;
+    }
+
+    /**
      * The image the shop set for an offered method, or null: its first media row, as a manufacturer's image
      * is read. The images of every offered method of a kind are read together, once, the first time one is asked for,
      * so a page that never draws the selectors reads none.
