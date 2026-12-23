@@ -18,8 +18,9 @@
  *   [NP4] ★ the words: the item field's placement says its code in a product's text, the one its note gives, or a
  *         section of it shows its values elsewhere too, and names no editor button and no example code; no language file holds a premium plugin's codes
  *         ({aitem}, {acategory}, {amanufacturer}, a field of another product) or its button and window.
- *   [NP5] ★ the 3.0.0 notes say what the core changed with no premium plugin's name or codes, and no code asks
- *         Joomla whether a premium plugin is installed or enabled: every plugin a check names is Joomla's or ours.
+ *   [NP5] ★ the notes of 3.0.0 say what the core changed, and they and the notes of every release since hold no
+ *         premium plugin's name or codes; no code asks Joomla whether a premium plugin is installed or enabled: every
+ *         plugin a check names is Joomla's or ours.
  *
  * The changelog travels in the package beside the manifest; Joomla's installer copies the files the manifest declares,
  * the manifest and its installer script, and not the changelog. NP2's changelog and NP5's notes are therefore read in
@@ -285,7 +286,22 @@ $check('[NP4] the API routes\' search says what it finds, with no example, and w
 // NP5
 echo "NP5 the notes and the code\n";
 $changelog = (string) file_get_contents($shipped['changelog.xml'] ?? '/dev/null');
-$current = preg_match('~<changelog>.*?</changelog>~s', $changelog, $first) === 1 ? $first[0] : '';
+preg_match_all('~<changelog>.*?</changelog>~s', $changelog, $releases);
+// The changelog lists the newest release first: the notes of 3.0.0, found by their version, and of every release since.
+$of300 = '';
+$since = [];
+
+foreach ($releases[0] as $release) {
+    $since[] = $release;
+
+    if (str_contains($release, '<version>3.0.0</version>')) {
+        $of300 = $release;
+
+        break;
+    }
+}
+
+$current = $of300 !== '' ? implode("\n", $since) : '';
 $notes = [];
 
 foreach (PREMIUM_CODES as $code => $pattern) {
@@ -297,15 +313,15 @@ foreach (PREMIUM_CODES as $code => $pattern) {
 if ($noChangelog) {
     echo "  --    the 3.0.0 notes are the package's changelog, which this installed site has not: they are read in the repository\n";
 } else {
-    $check('[NP5] the first notes are 3.0.0\'s', str_contains($current, '<version>3.0.0</version>'), true);
-    $check('[NP5] ★ they name no premium plugin, nor its codes, its button or a premium plugin at all', [
+    $check('[NP5] the changelog holds the notes of 3.0.0', $of300 !== '', true);
+    $check('[NP5] ★ they and the notes of every release since name no premium plugin, nor its codes, its button or a premium plugin at all', [
         $namesIn($current),
         $notes,
         preg_match('/premium plugin/i', $current),
     ], [[], [], 0]);
-    $check('[NP5] ★ they say what the core does: no button or window of its own on the editors, and a code it does not draw prints as typed', [
-        str_contains($current, 'Alfa Commerce puts no button or window of its own on the editors of the administrator'),
-        str_contains($current, 'prints as typed unless an installed extension draws it'),
+    $check('[NP5] ★ the notes of 3.0.0 say what the core does: no button or window of its own on the editors, and a code it does not draw prints as typed', [
+        str_contains($of300, 'Alfa Commerce puts no button or window of its own on the editors of the administrator'),
+        str_contains($of300, 'prints as typed unless an installed extension draws it'),
     ], [true, true]);
 }
 
