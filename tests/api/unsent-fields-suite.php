@@ -351,7 +351,7 @@ $records = [
         ['color' => '', 'bg_color' => ''], ['name' => $less, 'name_customer' => $less, 'email_positions_customer' => json_encode(['body' => $video . $less])], ['ordering' => 41]],
     'locations' => [['title' => 'W ' . $run, 'state' => 0, 'capabilities' => ['storage'], 'kind' => 'warehouse'], 'alfa_inventory_locations', 'id_inventory_location', ['location_id'],
         ['title' => $less], ['name' => $less], ['ordering' => 41]],
-    'documentseries' => [['doc_type' => 'retail_receipt', 'code' => $run, 'title' => 'S', 'prefix' => $run . '-', 'padding' => 4, 'next_number' => 1, 'year_scoped' => 0, 'is_default' => 0, 'state' => 1, 'seller_name' => 'S'],
+    'documentseries' => [['doc_type' => 'core.retail_receipt', 'code' => $run, 'title' => 'S', 'prefix' => $run . '-', 'padding' => 4, 'next_number' => 1, 'year_scoped' => 0, 'is_default' => 0, 'state' => 1, 'seller_name' => 'S'],
         'alfa_document_series', '', ['series_id'], ['title' => $less, 'seller_name' => $less, 'seller_address' => $less, 'seller_extra' => $video, 'positions' => json_encode(['en_gb' => ['header' => $video . $less]])], [], ['padding' => 5]],
     'webhooks' => [['name' => 'K', 'url' => 'https://example.com/alfa-suite-' . strtolower($run), 'topics' => ['stock'], 'state' => 0], 'alfa_outbound_consumers', '', [],
         ['name' => $less], [], ['batch_size' => 7]],

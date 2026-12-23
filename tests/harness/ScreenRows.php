@@ -85,7 +85,7 @@ final class ScreenRows
                 'registration' => 0, 'billing' => 0, 'shipping' => 0]);
             $ids['orderstatuses'][] = $post('orderstatuses', $texts(['name' => $name]) + ['state' => 1]);
             $location = $ids['locations'][] = $post('locations', ['title' => $name, 'state' => 1, 'capabilities' => ['storage', 'fulfillment'], 'kind' => 'warehouse']);
-            $series = $ids['documentseries'][] = $post('documentseries', ['doc_type' => 'retail_receipt', 'code' => $mark . $turn, 'title' => $name, 'prefix' => $mark . '-', 'padding' => 4, 'next_number' => 1,
+            $series = $ids['documentseries'][] = $post('documentseries', ['doc_type' => 'core.retail_receipt', 'code' => $mark . $turn, 'title' => $name, 'prefix' => $mark . '-', 'padding' => 4, 'next_number' => 1,
                 'year_scoped' => 0, 'is_default' => 0, 'state' => 1, 'seller_name' => 'S']);
             // Not over the API, which looks its address up on the network.
             $webhook = $ids['webhooks'][] = $insert('alfa_outbound_consumers', ['kind' => 'webhook', 'name' => $name, 'url' => 'https://example.com/' . strtolower($turn === 0 ? 'hook-' . $mark : self::WORD . $mark), 'topics' => 'stock', 'state' => 0,
@@ -123,7 +123,7 @@ final class ScreenRows
             $ids['carts'][] = $cart = $insert('alfa_cart', ['id_payment' => $payment, 'id_shipment' => $shipment, 'id_user_info_delivery' => $address, 'id_user_info_invoice' => $address, 'id_currency' => $currency, 'id_customer' => $user,
                 'added' => $now, 'updated' => $now, 'recognize_key' => bin2hex(random_bytes(32)), 'source' => 'storefront']);
             $ids['cart_items'][] = $insert('alfa_cart_items', ['id_cart' => $cart, 'id_item' => $item, 'quantity' => 2]);
-            $ids['documents'][] = $insert('alfa_documents', ['doc_type' => 'retail_receipt', 'status' => 1, 'id_series' => $series, 'number' => 1 + $turn, 'number_formatted' => $mark . '-' . ($turn === 0 ? '0001' : substr(self::WORD, 0, 40)), 'issue_date' => $now,
+            $ids['documents'][] = $insert('alfa_documents', ['doc_type' => 'core.retail_receipt', 'status' => 1, 'id_series' => $series, 'number' => 1 + $turn, 'number_formatted' => $mark . '-' . ($turn === 0 ? '0001' : substr(self::WORD, 0, 40)), 'issue_date' => $now,
                 'issue_date_local' => substr($now, 0, 10), 'id_order' => $order, 'id_currency' => $currency, 'currency_scale' => 2, 'currency_code' => 'EUR', 'buyer_name' => $name, 'buyer_email' => $email, 'total_tax_excl' => 3703.68, 'total_tax_incl' => 3703.68,
                 'created' => $now]);
             $ids['inventorymovements'][] = $insert('alfa_inventory_movements', ['item_id' => $item, 'location_id' => $location, 'qty_change' => 5, 'movement_type' => 'adjust', 'source_type' => 'catalog_edit', 'source_id' => $item,
