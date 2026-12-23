@@ -44,6 +44,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\StaffSettleResult;
 use Alfa\Component\Alfa\Administrator\Service\Order\Transition;
+use Alfa\Component\Alfa\Administrator\Service\Order\WriteWarnings;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
 use Alfa\Component\Alfa\Administrator\Service\RefusedException;
 use Alfa\Component\Alfa\Api\Helper\ApiDocument;
@@ -1155,6 +1156,14 @@ class OrderopsController extends OrdersController
                 OrderStatusHelper::name($toStatusId),
                 StaffWords::reason(StaffWords::read($refusal ?? NotificationText::of('COM_ALFA_REFUSE_STATUS_LOG'))),
             ), 409);
+        }
+
+        // An order moved to a cancelled status keeps its shipments as they are, and no carrier is asked: the ones a
+        // carrier may still hold are named in meta.warnings.
+        $leftOpen = $transition->shipmentsLeftOpen();
+
+        if ($leftOpen !== null) {
+            WriteWarnings::note(code: WriteWarnings::SHIPMENTS_LEFT_OPEN, detail: StaffWords::read($leftOpen), pointer: '/id_order_status');
         }
 
         return $this->displayItem($orderId);

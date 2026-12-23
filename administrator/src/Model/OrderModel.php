@@ -5963,6 +5963,14 @@ class OrderModel extends AlfaAdminModel
         if ($moved) {
             $this->reportStockOutcome(transition: $transition);
 
+            // An order moved to a cancelled status keeps its shipments as they are, and no carrier is asked: the ones a
+            // carrier may still hold are named.
+            $leftOpen = $transition->shipmentsLeftOpen();
+
+            if ($leftOpen !== null) {
+                $app->enqueueMessage(htmlspecialchars(StaffWords::read($leftOpen), ENT_QUOTES, 'UTF-8'), 'warning');
+            }
+
             return;
         }
 

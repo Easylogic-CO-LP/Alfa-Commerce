@@ -17,12 +17,13 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
  *
  * A write that stands but did not do exactly what was sent notes it here: a second parcel's charge set to zero because
  * the order already charges shipping, a parcel's quantity cut to what the order still has to send, a detail field the
- * shop's display rules hide, or a detail key the section has no field for (neither saved). The notes live for the
- * request; the order view reads them when it answers. The back office tells its operator through its own messages,
- * so nothing here is shown there.
+ * shop's display rules hide, or a detail key the section has no field for (neither saved). So does a write that left
+ * something for staff to see to: a carrier or a payment provider that could not be asked, and an order cancelled
+ * while a carrier may still hold shipments of it. The notes live for the request; the order view reads them when it
+ * answers. The back office tells its operator through its own messages, so nothing here is shown there.
  *
  * code    a fixed name for the kind of change, never reworded: shipping_charged_once, quantity_cut, hidden_by_rule,
- *         not_a_field, carrier_not_asked, gateway_not_asked, gateway_notice.
+ *         not_a_field, carrier_not_asked, gateway_not_asked, gateway_notice, shipments_left_open.
  * detail  the sentence, in the interface language, as the API's error sentences are; ?lang= chooses the language of
  *         the content, not of the messages.
  * pointer where in the request body the value was (a JSON pointer, "/alfa_form_fields/vatnumber"); '' for none.
@@ -82,6 +83,14 @@ final class WriteWarnings
      * @since  3.0.1
      */
     public const GATEWAY_NOTICE = 'gateway_notice';
+
+    /**
+     * An order was moved to a cancelled status while a carrier may still hold shipments of it: the move cancels no
+     * shipment and asks no carrier.
+     *
+     * @since  3.0.1
+     */
+    public const SHIPMENTS_LEFT_OPEN = 'shipments_left_open';
 
     /**
      * The notes of this request, in the order they were made.

@@ -3106,6 +3106,37 @@ final class ShipmentLedger
         return $db->loadObjectList() ?: [];
     }
 
+    /**
+     * The order's shipments a carrier may still hold: the ones that left the shop and are neither delivered nor
+     * returned (shipped), and the ones still in the shop (pending or on hold) that carry a tracking number, so a parcel
+     * was booked for them. A shipment in the shop without a tracking number is none of them: an order placed with a
+     * shipping method has one from its first moment.
+     *
+     * Read when the order moves into the cancelled family, a move that cancels no shipment and asks no carrier
+     * ({@see Transition::shipmentsLeftOpen()}).
+     *
+     * @param int $orderId The order.
+     *
+     * @return list<object> The shipment rows, oldest first.
+     *
+     * @since  3.0.1
+     */
+    public static function openWithCarrier(int $orderId): array
+    {
+        $open = array_values(array_filter(
+            self::getByOrder(orderId: $orderId),
+            static fn (object $shipment): bool => match ((string) ($shipment->status ?? '')) {
+                self::STATUS_SHIPPED => true,
+                self::STATUS_PENDING, self::STATUS_ON_HOLD => trim((string) ($shipment->tracking_number ?? '')) !== '',
+                default => false,
+            },
+        ));
+
+        usort($open, static fn (object $one, object $other): int => (int) $one->id <=> (int) $other->id);
+
+        return $open;
+    }
+
     //  Static item assignment API
 
     /**

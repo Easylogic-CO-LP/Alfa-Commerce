@@ -43,8 +43,9 @@ use Throwable;
  * The move is the order's ordinary status change (Transition) to the shop's status, made only while the order is still
  * in the status the customer saw (expectStatus()), attributed to the customer, with the note "Cancelled by the
  * customer" in its history. The status decides everything else, as for any change into it: its stock rule, the
- * customer's e-mail when it sends one, the staff e-mail to its recipients. Nothing is refunded by it. Staff are told
- * by a notification as well, so a cancelled order never waits unseen.
+ * customer's e-mail when it sends one, the staff e-mail to its recipients. Nothing is refunded by it, no shipment is
+ * cancelled and no carrier is asked. Staff are told by a notification as well, so a cancelled order never waits
+ * unseen; it names the shipments a carrier may still hold (Transition::shipmentsLeftOpen()).
  *
  * @since  3.0.0
  */
@@ -178,15 +179,18 @@ final class CustomerCancel
                 };
             }
 
-            // Staff learn of it at once: written with the change, so a rollback takes it too.
+            // Staff learn of it at once: written with the change, so a rollback takes it too. The cancel cancels no
+            // shipment and asks no carrier, so the shipments a carrier may still hold are named with it.
             $number = EmailService::orderNumber(order: $order);
+            $cancelled = NotificationText::of('COM_ALFA_NOTIFY_CUSTOMER_CANCEL_MSG', $number);
+            $leftOpen = $transition->shipmentsLeftOpen();
             NotificationHelper::push(
                 dedupKey: 'order.customer_cancel.' . $orderId,
                 title: NotificationText::of('COM_ALFA_NOTIFY_CUSTOMER_CANCEL_TITLE', $number),
                 options: [
                     'group' => NotificationHelper::GROUP_ORDERS,
                     'severity' => 'warning',
-                    'message' => NotificationText::of('COM_ALFA_NOTIFY_CUSTOMER_CANCEL_MSG', $number),
+                    'message' => $leftOpen === null ? $cancelled : NotificationText::sentences($cancelled->parameter(), $leftOpen->parameter()),
                     'url' => 'index.php?option=com_alfa&task=order.edit&id=' . $orderId,
                     'view' => ['action' => 'alfa.orders.view', 'asset' => 'com_alfa'],
                     'link' => ['action' => 'alfa.orders.edit', 'asset' => 'com_alfa'],

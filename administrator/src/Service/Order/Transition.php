@@ -252,6 +252,14 @@ class Transition
     private bool $stockRefusedByPlugin = false;
 
     /**
+     * The shipments the last save() left open when it moved the order into the cancelled family, as staff read it
+     * ({@see self::shipmentsLeftOpen()}); null for none.
+     *
+     * @since  3.0.1
+     */
+    private ?NotificationText $shipmentsLeftOpen = null;
+
+    /**
      * The transitions waiting for their stock drain's outcome, by the drain's task id: the drain runs as the first
      * single of the change's batch and hands its outcome to the transition that wrote it, when that one still exists.
      *
@@ -551,6 +559,24 @@ class Transition
     public function getStockFailure(): ?string
     {
         return $this->stockFailure;
+    }
+
+    /**
+     * The shipments of the order a carrier may still hold after the last save() moved it into the cancelled family, as
+     * one sentence for staff; null when the order was not moved into that family, or has no such shipment.
+     *
+     * Moving an order to a cancelled status cancels none of its shipments and asks no carrier: a shipment that left
+     * the shop, or one booked with a tracking number, stays as it is ({@see ShipmentLedger::openWithCarrier()}). The
+     * caller that has someone to tell says it: the order screen and the REST API as a warning of the save, the
+     * customer's own cancel in its notice to staff.
+     *
+     * @return NotificationText|null The sentence, naming the order and each shipment with its status and tracking number.
+     *
+     * @since  3.0.1
+     */
+    public function shipmentsLeftOpen(): ?NotificationText
+    {
+        return $this->shipmentsLeftOpen;
     }
 
     /**
@@ -892,6 +918,7 @@ class Transition
         $this->stockRefusedByPlugin = false;
         $this->stockReservedFloor = null;
         $this->stockFailure = null;
+        $this->shipmentsLeftOpen = null;
 
         if ($this->orderId <= 0 || $this->toStatusId <= 0) {
             return false;
@@ -1057,6 +1084,8 @@ class Transition
 
         // Whether the change wrote its stock single; without one there is nothing to apply.
         $stockOwed = false;
+        // The shipments a move into the cancelled family leaves with their carriers.
+        $leftOpen = [];
 
         try {
             // Leaving the cancelled family only happens on a conscious admin act.
@@ -1136,6 +1165,12 @@ class Transition
             if ($ownsSideEffects) {
                 $stockOwed = $this->writeConsequences(oldStatusId: $oldStatusId, unpaidException: $unpaidException, facts: $facts, claimChanged: $claimChanged);
             }
+
+            // The move into the cancelled family cancels no shipment and asks no carrier. The shipments a carrier may
+            // still hold are read here, under the order's lock, for the caller to tell staff.
+            if ($ownsSideEffects && !OrderStatusHelper::isCancelled($oldStatusId) && OrderStatusHelper::isCancelled($this->toStatusId)) {
+                $leftOpen = ShipmentLedger::openWithCarrier(orderId: $this->orderId);
+            }
         } catch (Throwable $e) {
             TransactionState::rollBackLevel(db: $db, failure: $e);
 
@@ -1174,7 +1209,43 @@ class Transition
             $this->stockResult = ['action' => 'none', 'count' => 0];
         }
 
+        $this->shipmentsLeftOpen = self::leftOpenText(orderId: $this->orderId, shipments: $leftOpen);
+
         return true;
+    }
+
+    /**
+     * The sentence of {@see self::shipmentsLeftOpen()}: the order, and each shipment with its status and, when it has
+     * one, its tracking number.
+     *
+     * @param int $orderId The order.
+     * @param list<object> $shipments The shipments left open, as ShipmentLedger::openWithCarrier() reads them.
+     *
+     * @return NotificationText|null Null for none.
+     *
+     * @since  3.0.1
+     */
+    private static function leftOpenText(int $orderId, array $shipments): ?NotificationText
+    {
+        if ($shipments === []) {
+            return null;
+        }
+
+        $named = array_map(static function (object $shipment): array {
+            $status = OrderEvidence::statusText(status: (string) ($shipment->status ?? ''))->parameter();
+            $tracking = trim((string) ($shipment->tracking_number ?? ''));
+
+            return $tracking !== ''
+                ? NotificationText::key('COM_ALFA_ORDER_SHIPMENT_TRACKED', (int) $shipment->id, $status, $tracking)
+                : NotificationText::key('COM_ALFA_ORDER_KEPT_SHIPMENT', (int) $shipment->id, $status);
+        }, $shipments);
+
+        return NotificationText::of(
+            \count($named) === 1 ? 'COM_ALFA_ORDER_CANCELLED_SHIPMENTS_OPEN_1' : 'COM_ALFA_ORDER_CANCELLED_SHIPMENTS_OPEN_MORE',
+            $orderId,
+            NotificationText::items(items: $named),
+            \count($named),
+        );
     }
 
     /**
