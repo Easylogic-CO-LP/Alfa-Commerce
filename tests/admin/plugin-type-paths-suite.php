@@ -94,6 +94,7 @@ use Alfa\Component\Alfa\Administrator\Helper\PluginLayoutHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginType;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
+use Alfa\Component\Alfa\Administrator\Service\Order\PluginOfRecord;
 use Alfa\Component\Alfa\Site\Helper\Layout as SiteLayout;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -465,10 +466,9 @@ $check(
     [$ledger['thrown'], $ledger['result']['plugin'] ?? null],
     [null, $none],
 );
-$order = $app->bootComponent('com_alfa')->getMVCFactory()->createModel('Order', 'Administrator', ['ignore_request' => true]);
 $event = new \Alfa\Component\Alfa\Administrator\Event\Payments\AdminOrderDeleteEvent('onAdminOrderDelete', ['subject' => (object) ['id' => 7], 'method' => (object) ['id' => 5]]);
 $words = (new ReflectionClassConstant(\Alfa\Component\Alfa\Administrator\Model\OrderModel::class, 'ORDER_DELETE_WORDS'))->getValue();
-$asked = $planted(static fn () => (new ReflectionMethod($order, 'askPluginOfRecord'))->invoke($order, 'alfa-payments', '../x', $event, 7, $words));
+$asked = $planted(static fn () => PluginOfRecord::ask(group: 'alfa-payments', type: '../x', event: $event, id: 7, words: $words));
 $check(
     '[PP4] ★ an order whose payment\'s stored type is a path is not deleted, said with the plugin named in plain words, nothing thrown',
     [$asked['thrown'], str_contains((string) $asked['result'], $none)],

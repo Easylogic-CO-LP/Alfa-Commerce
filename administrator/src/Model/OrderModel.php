@@ -2151,10 +2151,8 @@ class OrderModel extends AlfaAdminModel
     }
 
     /**
-     * Refuse a payment or a parcel that names a method the shop does not have ({@see MethodState::MISSING}), and tell
-     * the operator. The forms list the shop's methods, whatever their state; a write that names an id itself (the
-     * REST API's, or a form sent after its method was deleted) is held to the same choice, since a row on an id that
-     * is no method would record no plugin. A write that names no method is judged by its own rules.
+     * Refuse a payment or a parcel that names a method the shop does not have ({@see self::unknownMethod()}), and tell
+     * the operator.
      *
      * @param MethodKind $kind The kind of method the write names.
      * @param array $data The write's data.
@@ -2165,15 +2163,48 @@ class OrderModel extends AlfaAdminModel
      */
     private function refusesUnknownMethod(MethodKind $kind, array $data): bool
     {
-        $named = (int) ($data['id_' . $kind->value . '_method'] ?? 0);
+        $unknown = $this->unknownMethod(kind: $kind, data: $data);
 
-        if ($named <= 0 || MethodState::of(kind: $kind->value, methodId: $named) !== MethodState::MISSING) {
+        if ($unknown === null) {
             return false;
         }
 
-        $this->refuseOrderItem(Text::sprintf($kind->textKey('COM_ALFA_ORDER_{KIND}_METHOD_UNKNOWN'), $named));
+        $this->refuseOrderItem($unknown);
 
         return true;
+    }
+
+    /**
+     * Why a payment or a parcel names no method of the shop, for the operator, or null when it names one or none.
+     *
+     * The forms list the shop's methods, whatever their state; a write that names an id itself (the REST API's, a form
+     * sent after its method was deleted, a post made by hand) is held to the same choice, since a row on an id that is
+     * no method would record no plugin: the id is a whole number above zero of a method the shop has
+     * ({@see MethodState::MISSING} is none). A write that names no method (the key left out, null or empty) is judged
+     * by its own rules.
+     *
+     * @param MethodKind $kind The kind of method the write names.
+     * @param array $data The write's data.
+     *
+     * @since  3.0.1
+     */
+    private function unknownMethod(MethodKind $kind, array $data): ?string
+    {
+        $value = $data['id_' . $kind->value . '_method'] ?? null;
+
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        $named = match (true) {
+            \is_int($value) => $value,
+            \is_string($value) && preg_match('/^-?[0-9]{1,10}$/D', $value) === 1 => (int) $value,
+            default => 0,
+        };
+
+        return $named > 0 && MethodState::of(kind: $kind->value, methodId: $named) !== MethodState::MISSING
+            ? null
+            : Text::sprintf($kind->textKey('COM_ALFA_ORDER_{KIND}_METHOD_UNKNOWN'), $named);
     }
 
     /**
@@ -2431,8 +2462,8 @@ class OrderModel extends AlfaAdminModel
      * booked with a carrier is not dropped here, by its delete, its change to cancelled or its move to another shipping
      * method, while it stays booked there.
      *
-     * Not asked: a shipment that records no plugin, a save that neither cancels nor moves it, and a delete the ledger
-     * refuses itself. The plugin answers with no transaction open, since it may ask its carrier, and under the
+     * Not asked: a shipment that records no plugin, a save that neither cancels nor moves it, a save the ledger refuses
+     * for its status ({@see ShipmentLedger::statusRefusal()}), and a delete the ledger refuses itself. The plugin answers with no transaction open, since it may ask its carrier, and under the
      * shipment's booking lock, so no booking of it starts or ends meanwhile. Given another shipping method since, the
      * shipment was never judged on that one: nothing is written.
      *
@@ -2454,8 +2485,9 @@ class OrderModel extends AlfaAdminModel
     {
         $shipment = $shipmentId > 0 ? $this->getOrderShipment($shipmentId) : null;
 
-        // A shipment that is not there is the ledger's to answer.
-        if (!\is_object($shipment)) {
+        // A shipment that is not there is the ledger's to answer, and so is a save it refuses for its status: no
+        // carrier is asked about a change that is not written.
+        if (!\is_object($shipment) || ($save !== null && ShipmentLedger::statusRefusal(data: $save) !== null)) {
             return $write();
         }
 
@@ -5247,11 +5279,16 @@ class OrderModel extends AlfaAdminModel
             if (!$this->saveOrderPayment($paymentData)) {
                 $stopped = $this->getError(null, false);
 
-                throw $stopped instanceof FailedException ? $stopped : new OrderPartRefusedException('/payment', $this->createdPaymentRefusal(
-                    orderId: $orderId,
-                    amount: $paymentData['amount'],
-                    sentence: PaymentLedger::queuedRefusal(app: $app, told: $told),
-                ));
+                // The sentence of a method the shop does not have names the method, never the order: it is kept as it
+                // is, whatever number the new order was given.
+                throw $stopped instanceof FailedException ? $stopped : new OrderPartRefusedException(
+                    '/payment',
+                    $this->unknownMethod(kind: MethodKind::Payment, data: $paymentData) ?? $this->createdPaymentRefusal(
+                        orderId: $orderId,
+                        amount: $paymentData['amount'],
+                        sentence: PaymentLedger::queuedRefusal(app: $app, told: $told),
+                    ),
+                );
             }
         }
 

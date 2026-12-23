@@ -224,6 +224,7 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
     public const REFUSAL_REFUND_PAST_ORDER = PaymentLedger::REFUSAL_REFUND_PAST_ORDER;
     public const REFUSAL_REFUND_START = PaymentLedger::REFUSAL_REFUND_START;
     public const REFUSAL_REFUND_DOCUMENT = PaymentLedger::REFUSAL_REFUND_DOCUMENT;
+    public const REFUSAL_UNKNOWN_WORD = PaymentLedger::REFUSAL_UNKNOWN_WORD;
 
     // refundPayment() outcomes
     public const OUTCOME_OK = PaymentLedger::OUTCOME_OK;
@@ -2963,9 +2964,12 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
      * it once the change is written. You are asked with no lock held and no transaction open, so you may call your
      * provider. Leave the payment's status and the provider's reference to core meanwhile: the change is written only
      * while the payment still has both as they were when you were asked, and what you did at your provider goes into
-     * the payment's plugin data. The change can still be refused after your answer. Not asked: a refund, a payment
-     * that is cancelled or failed already and is saved again, a delete core refuses itself (a payment whose money came
-     * in, or that the provider holds), and your own paymentUpdate() and deletePayment().
+     * the payment's plugin data. Core judges its own rules first, as the payment stands, so you are not asked about a
+     * change they refuse (a payment whose money came in or that the provider holds is not deleted; a save that names
+     * another order, or another method while a refund names the payment, is not written). It judges them again when
+     * it writes: a change you allowed is not written when the payment changed meanwhile, or when the write itself
+     * fails. Not asked either: a refund, a payment that is cancelled or failed already and is saved again, and your
+     * own paymentUpdate() and deletePayment().
      *
      * @api HOOK: before one payment is deleted or set to cancelled or failed by staff or over REST; vetoes with
      *      $event->setError() or $event->setResult(false); allows by default, with $event->setNotice() for a sentence.

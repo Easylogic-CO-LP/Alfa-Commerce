@@ -41,6 +41,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\OrderCoupons;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreateParts;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
+use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\StaffSettleResult;
 use Alfa\Component\Alfa\Administrator\Service\Order\Transition;
 use Alfa\Component\Alfa\Administrator\Service\Refusal;
@@ -403,7 +404,9 @@ class OrderopsController extends OrdersController
      * {amount, id_payment_method, transaction_status?, payment_type?, transaction_id?, note?}
      *
      * id_payment_method names a payment method of the shop: left out, or an id
-     * that is none, is refused (422 at the key).
+     * that is none, is refused (422 at the key). payment_type is payment or
+     * authorization and transaction_status one of the payment's statuses,
+     * letter for letter: another value is refused (422 at the key).
      *
      * Goes through PaymentLedger, which caps the amount at the order's
      * outstanding balance under a row lock. A refund is NOT created here; use
@@ -445,6 +448,10 @@ class OrderopsController extends OrdersController
         if (\in_array($data['payment_type'], PaymentLedger::FACT_TYPES, true)) {
             throw new Save('A reversal or chargeback is recorded from the provider\'s report, never added as a payment', 409);
         }
+
+        // The type and the status are the ledger's own words, exactly.
+        $this->requireWord(field: 'payment_type', value: $data['payment_type'], words: [PaymentLedger::TYPE_PAYMENT, PaymentLedger::TYPE_AUTHORIZATION]);
+        $this->requireWord(field: 'transaction_status', value: $data['transaction_status'], words: PaymentLedger::allStatuses());
 
         // A payment is on a payment method of the shop, as the order screen's payment form requires.
         if (!isset($body['id_payment_method'])) {
@@ -494,6 +501,9 @@ class OrderopsController extends OrdersController
      * split the charge, and the parcel answers its shipping_tax_parts.
      * shipping_tax_mode and shipping_tax_parts in the body are not read.
      *
+     * status is one of the parcel's statuses, letter for letter (pending when
+     * left out): another value is refused (422 at the key).
+     *
      * @return static
      *
      * @since  2.0.0
@@ -514,6 +524,8 @@ class OrderopsController extends OrdersController
             'tracking_number' => $body['tracking_number'] ?? '',
             'status' => (string) ($body['status'] ?? 'pending'),
         ];
+
+        $this->requireWord(field: 'status', value: $data['status'], words: ShipmentLedger::allStatuses());
 
         // The carrier company's name is the parcel's carrier_name.
         if (isset($body['carrier'])) {
@@ -575,7 +587,9 @@ class OrderopsController extends OrdersController
      * records first (onAdminShipmentCancel), which may refuse while the parcel
      * is booked with its carrier: 409 with its reason, nothing written. When the
      * plugin is disabled or not installed the change goes on, and meta.warnings
-     * says that the carrier was not asked (carrier_not_asked).
+     * says that the carrier was not asked (carrier_not_asked). A status that is
+     * none of the parcel's statuses, letter for letter, is refused (422 at the
+     * key) and no plugin is asked.
      *
      * `items` is deliberately three-valued: absent leaves the parcel
      * composition untouched, [] empties it, and a list replaces it. The admin
@@ -603,6 +617,10 @@ class OrderopsController extends OrdersController
             if (isset($body[$key])) {
                 $data[$key] = (string) $body[$key];
             }
+        }
+
+        if (isset($data['status'])) {
+            $this->requireWord(field: 'status', value: $data['status'], words: ShipmentLedger::allStatuses());
         }
 
         // The carrier company's name is the parcel's carrier_name.
@@ -755,6 +773,26 @@ class OrderopsController extends OrdersController
         $this->runOrderRemoval('deleteOrderShipment', (int) $shipment->id, $orderId);
 
         return $this->displayItem($orderId);
+    }
+
+    /**
+     * Refuse a field that is none of its own words, letter for letter. The database is not as exact: a payment's
+     * columns take a word in another letter case, or its number in the list, as the word itself, and a parcel's
+     * status column keeps any text.
+     *
+     * @param string $field The body's key.
+     * @param string $value What the body sent for it.
+     * @param list<string> $words The words the field takes.
+     *
+     * @throws RefusedException When it is none of them (422, at the key).
+     *
+     * @since  3.0.1
+     */
+    private function requireWord(string $field, string $value, array $words): void
+    {
+        if (!\in_array($value, $words, true)) {
+            throw RefusedException::invalid(code: 'invalid', sentence: $field . ' must be one of: ' . implode(', ', $words), pointer: '/' . $field);
+        }
     }
 
     /**

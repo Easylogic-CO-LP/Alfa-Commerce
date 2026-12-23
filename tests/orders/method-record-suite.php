@@ -20,6 +20,9 @@
  *   [MR4] ★ the order screen's reads of one payment and of one parcel: the same four.
  *   [MR5] a second read of the same method after a failed one answers the whole record, never the half the failed
  *         read had begun.
+ *   [MR6] ★ the placement's hook: an order that came back from its save without the record of its payment method
+ *         is not handed to its payment plugin, the payment side is reported as not set up, and the orders log says
+ *         that the plugin was not asked. An order with the record is handed over as before.
  *   [census] every table of the shop's holds the rows it held, and no statement of the run named one.
  *
  * HOW A METHOD IS MADE UNREADABLE. The method's model reads the method's row and then its scopes; the run's own copy
@@ -41,11 +44,27 @@ PHP_SAPI === 'cli' or exit;
 require_once __DIR__ . '/../disputes/DisputeKit.php';
 require_once JPATH_ADMINISTRATOR . '/components/com_alfa/tests/harness/MailOff.php';
 
+use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
 use Alfa\Component\Alfa\Administrator\Service\Order\MethodRecord;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentLedger;
+use Alfa\Component\Alfa\Site\Service\Checkout\OrderPlacement;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Log\Log;
+use Joomla\Registry\Registry;
+
+/** A payment plugin that notes each order it is handed once the order is placed, and whether it carries the method's record. */
+final class MethodRecordPlacedGateway extends DisputeKitGateway
+{
+    /** @var list<array{int, bool}> */
+    public array $handed = [];
+
+    public function onOrderAfterPlace($event): void
+    {
+        $order = $event->getOrder();
+        $this->handed[] = [$order->id(), $order->paymentMethod() !== null];
+    }
+}
 
 $k = new DisputeKit('method record', run: 'zmethrec');
 MailOff::engage();
@@ -189,6 +208,48 @@ try {
 $k->check('[MR5] ★ one reader asked for the same method twice while it cannot be read answers null and logs both times; asked again once it can, the whole record', $halves, [
     'payment' => [null, 1, null, 1, [['a record', $method, true], []]],
     'shipment' => [null, 1, null, 1, [['a record', $k->carrier, true], []]],
+]);
+
+// [MR6] The placement's hook after the order is saved, asked with the order as its read answered it.
+$stand = new MethodRecordPlacedGateway(['name' => 'standard', 'type' => 'alfa-payments', 'params' => new Registry()]);
+
+/** One placement's hooks for an order as read: [the sides reported as not set up, what the plugin was handed, what the orders log said of it]. */
+$hooks = static function (object $placed) use ($k, $stand, &$said): array {
+    $stand->handed = [];
+    $said = [];
+    $placement = (new ReflectionClass(OrderPlacement::class))->newInstanceWithoutConstructor();
+
+    foreach (['subject' => CartSubject::ambient(), 'order' => $placed, 'payment_type' => 'standard', 'shipment_type' => ''] as $property => $value) {
+        (new ReflectionProperty(OrderPlacement::class, $property))->setValue($placement, $value);
+    }
+
+    $failed = $k->withStandard($stand, static fn (): array => (new ReflectionMethod(OrderPlacement::class, 'triggerAfterPlaceEvents'))->invoke($placement));
+
+    return [$failed, $stand->handed, array_values(array_filter($said, static fn (string $line): bool => str_contains($line, 'onOrderAfterPlace')))];
+};
+
+$placedHooks = [];
+
+try {
+    $whole = $orderModel()->getItem($order);
+    $db->setQuery("RENAME TABLE `{$p}{$kinds['payment']['scope']}` TO `{$p}{$kinds['payment']['scope']}_away`")->execute();
+
+    try {
+        $without = $orderModel()->getItem($order);
+    } finally {
+        $db->setQuery("RENAME TABLE `{$p}{$kinds['payment']['scope']}_away` TO `{$p}{$kinds['payment']['scope']}`")->execute();
+    }
+
+    $placedHooks = ['with its record' => $hooks($whole), 'without it' => [$shape($without->selected_payment ?? null), $hooks($without)]];
+} catch (\Throwable $e) {
+    $placedHooks = 'throws ' . $e::class . ': ' . $e->getMessage();
+}
+
+$k->check('[MR6] ★ (changelog: an order that comes back from its placement without the record of its payment method is not handed to its payment plugin) the plugin is handed the order with its record; without it the payment side is reported, the plugin is not asked and the orders log says so', $placedHooks, [
+    'with its record' => [[], [[$order, true]], []],
+    'without it' => [null, [['payment'], [], [
+        'Skipped onOrderAfterPlace for order #' . $order . ': the order came without the record of its payment method #' . $method . ', so its plugin "standard" was not asked. THE PLUGIN\'S PAYMENT ROW WAS NOT CREATED.',
+    ]]],
 ]);
 
 $k->finish();

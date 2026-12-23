@@ -24,7 +24,8 @@ use Alfa\Component\Alfa\Site\Service\Order\Payment;
  * Answered as onAdminOrderDelete is: setError() with a reason, or setResult(false) with none, refuses; no answer
  * allows. A plugin that allows may add a sentence for staff with setNotice(), read once the change is written.
  * getOrder() is the order and getPayment() the payment as it stands, before the change. isDelete() and
- * getNewStatus() tell the changes apart. A change the plugin makes itself does not ask it.
+ * getNewStatus() tell the changes apart. A change the plugin makes itself does not ask it, and neither does one the
+ * payments ledger's own rules refuse as the payment stands.
  *
  * @since  3.0.1
  */

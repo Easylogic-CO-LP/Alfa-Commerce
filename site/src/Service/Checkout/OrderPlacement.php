@@ -1532,7 +1532,9 @@ class OrderPlacement
      * "nothing due" and lets the buyer through the process page as though the
      * order were paid.
      *
-     * So the failure is reported rather than swallowed, and the caller is told.
+     * So the failure is reported rather than swallowed, and the caller is told. 'payment' is reported when the plugin
+     * cannot be loaded, when the order came back without the record of its payment method (the plugin is then not
+     * asked: it has no settings to work with), or when its hook failed.
      *
      * Each hook is dispatched once. Before the shipment hook, Alfa records the
      * order's parcel with the shipping charge and every item
@@ -1574,6 +1576,23 @@ class OrderPlacement
                     Log::ERROR,
                     'com_alfa.orders',
                 );
+                $this->payment_type = '';
+            }
+
+            if ($paymentPlugin !== null && !empty($this->payment_type) && $this->order && Order::of($this->order)->paymentMethod() === null) {
+                // The order came back without the record of its payment method: the method is gone since it was
+                // chosen, or it could not be read now, which the orders log says. Its plugin has no settings to work
+                // with, and one that returns for that reason would leave the order with no payment row and nobody
+                // told. So it is not asked, and the absence is reported as for a plugin that cannot be loaded.
+                $failed[] = 'payment';
+                Log::add(
+                    'Skipped onOrderAfterPlace for order #' . (int) $this->order->id
+                        . ': the order came without the record of its payment method #' . (int) ($this->order->id_payment_method ?? 0)
+                        . ', so its plugin "' . $this->payment_type . '" was not asked. THE PLUGIN\'S PAYMENT ROW WAS NOT CREATED.',
+                    Log::ERROR,
+                    'com_alfa.orders',
+                );
+                $paymentPlugin = null;
                 $this->payment_type = '';
             }
 

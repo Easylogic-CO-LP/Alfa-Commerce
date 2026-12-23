@@ -1120,8 +1120,9 @@ try {
     $malform($zPay);
     $was    = $footprint($zPay);
 
+    // The popup's post names no method: one that named an id no method holds would be refused for that first.
     $post = ['id' => 0, 'id_order' => $zPay, 'amount' => 5.0, 'payment_type' => 'payment', 'transaction_status' => 'pending',
-        'id_payment_method' => 0, 'payment_method' => 'Order currency suite'];
+        'payment_method' => 'Order currency suite'];
 
     $verdict = static fn (array $result): array => [$result['outcome'] ?? null, $result['reason'] ?? null];
 
@@ -1323,7 +1324,8 @@ try {
     $parcelId = $ship($zShip, 5.0);
     $malform($zShip);
     $was      = $footprint($zShip);
-    $post     = ['id' => 0, 'id_order' => $zShip, 'id_shipment_method' => 0, 'shipment_method_name' => 'Order currency suite', 'shipping_cost_tax_incl' => 1.0, 'shipping_cost_tax_excl' => 1.0];
+    // As the payment's popup above: the post names no method.
+    $post     = ['id' => 0, 'id_order' => $zShip, 'shipment_method_name' => 'Order currency suite', 'shipping_cost_tax_incl' => 1.0, 'shipping_cost_tax_excl' => 1.0];
 
     $check('[OC5] ★ a shipment: creating a parcel, changing one, moving its status, removing one and the order popup\'s save are each refused with the sentence before the ledger writes; the order and its parcel are as they were',
         [

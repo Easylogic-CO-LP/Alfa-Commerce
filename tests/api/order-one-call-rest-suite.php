@@ -142,6 +142,7 @@ use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\RoleRegistry;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
+use Alfa\Component\Alfa\Administrator\Service\Order\OrderPartRefusedException;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageHelper;
@@ -533,6 +534,26 @@ try {
         'a shipping method the shop does not have' => [409, true, 0],
         'a payment method the shop does not have' => [409, true, 0],
     ]);
+
+    // The sentence names the method, never the order: it is kept when the id sent is the number the new order is given.
+    $nextOrder = static function () use ($oracle, $p): int {
+        $made = (array) $oracle->setQuery("SHOW CREATE TABLE `{$p}alfa_orders`")->loadRow();
+
+        return preg_match('/AUTO_INCREMENT=([0-9]+)/', (string) ($made[1] ?? ''), $found) === 1 ? (int) $found[1] : 1;
+    };
+    $number = $nextOrder();
+
+    // A number a payment method of the shop holds is passed over: a create refused at its parcel takes it.
+    for ($passed = 0; $passed < 50 && $count("SELECT COUNT(*) FROM `{$p}alfa_payments` WHERE id = {$number}") > 0; $passed++) {
+        $ask('POST', 'v1/alfa/orders', $order($run . ' passes a number', ['lines' => [['id_item' => $one, 'quantity' => 1]], 'shipment' => ['id_shipment_method' => 2000000001]]));
+        $number = $nextOrder();
+    }
+
+    $note = $run . ' part a payment method of the order\'s own number';
+    $answer = $ask('POST', 'v1/alfa/orders', $order($note, ['lines' => [['id_item' => $one, 'quantity' => 1]], 'payment' => ['id_payment_method' => $number, 'amount' => '1.00']]));
+    $check('[OC3] ★ (changelog: a payment or a parcel entered by hand names a method the shop has) a payment method the shop does not have keeps its sentence when its id is the number the new order was given; no order left', [
+        $answer['status'], $title($answer), $madeWith($note), $nextOrder() - $number,
+    ], [409, (new OrderPartRefusedException('/payment', sprintf(Text::_('COM_ALFA_ORDER_PAYMENT_METHOD_UNKNOWN'), $number)))->plain, 0, 1]);
 
     $line = ['lines' => [['id_item' => $one, 'quantity' => 1]]];
     $got = [];

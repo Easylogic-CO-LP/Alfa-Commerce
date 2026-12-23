@@ -167,7 +167,7 @@ const LEFT_IN_ENGLISH = [
             'recordReversal: processed_at must be a UTC', 'recordChargeback: processed_at must be a UTC',
         ],
         'DisputeLedger.php' => ['closed', 'reason', 'providerLink', 'state', 'utc', 'plan: a new dispute of payment #%d states its amount: amount()'],
-        'LedgerSupport.php' => ['moneyForStorage: %s of order #%d is not an amount of its money (%s given)'],
+        'LedgerSupport.php' => ['moneyForStorage: %s of order #%d is not an amount of its money (%s given)', 'wordRefusal'],
         'ShipmentLedger.php' => ['load', 'saveVerdict', 'doBuilderCreate', 'doBuilderUpdate', 'create: create(): id_order is required', 'partsRefusal', 'taxModeRefusal', 'chainRefusal', 'basisRefusal', 'update', 'updateIfStatusWrite', 'assignItems'],
         'CustomerCreditLedger.php' => [
             'walletMoney', 'write: CustomerCreditLedger: a credit entry needs', 'write: CustomerCreditLedger: a manual entry requires a reason.',
@@ -237,7 +237,7 @@ const LEFT_IN_ENGLISH = [
         'OrderopsController.php' => [
             'lineConfiguration', 'lineQuantity', 'addPayment', 'addShipment', 'refuseParcelNote', 'updatePayment', 'methodId', 'changeStatus', 'recordDispute', 'changeDispute',
             'disputeEvidence', 'closeDispute', 'reconcileDispute', 'addCoupon', 'payFromCredit', 'issueDocument', 'issueCorrection', 'disputeBody', 'disputeValues', 'decimalField',
-            'utcField', 'documentLines', 'documentCharges', 'runRowAction', 'refundAmount', 'parcelCost', 'newLineData', 'changedLineData',
+            'utcField', 'documentLines', 'documentCharges', 'runRowAction', 'refundAmount', 'parcelCost', 'newLineData', 'changedLineData', 'requireWord',
             'refundPayment: refund_type is derived from the amount',
         ],
         'DocumentsController.php' => ['void', 'replace', 'html', 'requireDocument'],

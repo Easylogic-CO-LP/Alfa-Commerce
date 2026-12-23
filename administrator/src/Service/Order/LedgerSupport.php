@@ -641,6 +641,49 @@ trait LedgerSupport
     }
 
     /**
+     * Why a write names, in a column that holds one word of a fixed list, something that is none of its words; null
+     * when each such column it names holds one of its own.
+     *
+     * A ledger compares these words exactly, and the database does not: it takes a word in another letter case or
+     * with spaces after it as the word itself, for a list it keeps itself also the word's number in the list, and in a
+     * text column any text at all. A write that named one was so stored as a cancelled payment, a refund, a provider's
+     * fact or a cancelled parcel that no rule of the ledger had judged as one, and no plugin had been asked about. A
+     * column left out names nothing, and neither does the empty choice of a column that may hold no word
+     * (NULLABLE_ENUM_COLUMNS).
+     *
+     * @param array $data The write.
+     * @param array<string, list<string>> $words The words of each such column of the ledger's table.
+     *
+     * @return string|null The refusal, in plain English for the orders log.
+     *
+     * @since  3.0.1
+     */
+    private static function wordRefusal(array $data, array $words): ?string
+    {
+        foreach ($words as $column => $own) {
+            $value = $data[$column] ?? null;
+
+            if ($value === null || ($value === '' && \in_array($column, self::NULLABLE_ENUM_COLUMNS, true))) {
+                continue;
+            }
+
+            if (!\is_string($value) || !\in_array($value, $own, true)) {
+                // Of a text, its first characters: a request can send any length.
+                $given = \is_string($value) ? mb_substr($value, 0, 32) : $value;
+
+                return sprintf(
+                    '%s %s is none of: %s',
+                    $column,
+                    \is_scalar($given) ? json_encode($given, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) : get_debug_type($given),
+                    implode(', ', $own),
+                );
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Log a warning to the Joomla log and the admin message area.
      *
      * The log tag is the concrete ledger class (via late static binding), so

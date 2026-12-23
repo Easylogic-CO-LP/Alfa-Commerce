@@ -29,6 +29,11 @@
  *   [SC13] ★ a plugin that is disabled: the move goes on and says that the former carrier was not asked; over REST 200
  *         with the warning carrier_not_asked at /id_shipment_method.
  *   [SC14] ★ a shipment given another method while its plugin was asked is not written, the same plugin's included.
+ *   [SC15] ★ a status that is not one of the ledger's own words, letter for letter, is refused for that word: the
+ *         column holds any text, so "CANCELLED" was written as it came, a status the ledger does not know, and the
+ *         carrier was not asked. A change by the form asks no carrier, about a move in the same save either; a new
+ *         shipment, the ledger's compare-and-set and a plugin's own write are refused the same; over REST 422 at the
+ *         field.
  *   [census] every table of the shop's holds the rows it held, and no statement of the run named one.
  *
  * THE RUN. The disputes kit's (tests/disputes/DisputeKit.php): tables of its own, dropped with it. Mail is off.
@@ -87,6 +92,12 @@ final class ShipmentCancelCheckCarrier extends ShipmentsPlugin
     public function deleteMine(int $id, int $order): bool
     {
         return $this->deleteShipment($id, $order);
+    }
+
+    /** The plugin's own change of a shipment's status to a word it did not take from the ledger. */
+    public function setMine(int $id, int $order, string $status): bool
+    {
+        return (bool) $this->shipmentUpdate($id)->set('id_order', $order)->set('status', $status)->save();
     }
 
     public function onCalculateShippingCost(CalculateShippingCostEvent $event): void
@@ -273,6 +284,52 @@ $got = [$act($save($n, ['id_shipment_method' => $foreign, 'tracking_number' => '
 $changed = [false, sprintf(Text::_('COM_ALFA_SHIPMENT_CANCEL_CHANGED'), $n), 1];
 $k->check('[SC14] ★ given another method of the same plugin while its plugin was asked: not written, and said so', $got, [$changed, ['pending', 'SC12c'], $changed, ['pending', 'SC12c']]);
 
+// [SC15] The ledger reads a shipment's status exactly, and its column holds any text. Each carrier here would refuse.
+$words = 'pending, shipped, delivered, cancelled, on_hold, returned';
+
+/** One refused write: [done, the ledger's reason for that word among what staff read, how often the plugin was asked]. */
+$noWord = static function (callable $do, string $word) use ($act, $refuses, $words): array {
+    [$done, $read, $asked] = $act($do, $refuses);
+
+    return [$done, str_contains($read, 'status ' . json_encode($word) . ' is none of: ' . $words), $asked];
+};
+$held = static fn (): int => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_order_shipments` WHERE id_order = {$order}")->loadResult();
+$got = [];
+$want = [];
+
+// A change by the form: the carrier would be asked about "cancelled", and about a move to another method.
+foreach (['CANCELLED', 'Cancelled', 'cancelled ', 'nonsense', ''] as $word) {
+    $id = $parcel();
+    $got['the form: ' . json_encode($word)] = [$noWord($save($id, ['status' => $word, 'tracking_number' => 'SC15']), $word), $row($id)];
+    $want['the form: ' . json_encode($word)] = [[false, true, 0], ['pending', '']];
+}
+
+$moved = $parcel();
+$stood = $ofRow($moved);
+$got['the form: "CANCELLED" and another shipping method'] = [$noWord($save($moved, ['status' => 'CANCELLED', 'id_shipment_method' => $foreign]), 'CANCELLED'), $ofRow($moved) === $stood];
+$want['the form: "CANCELLED" and another shipping method'] = [[false, true, 0], true];
+$k->check('[SC15] ★ a change to a status that is not the ledger\'s own word, letter for letter, is refused for that word, and the carrier is not asked, about a move in the same save either', $got, $want);
+
+// A new shipment, the ledger's compare-and-set and a plugin's own write ask no carrier in any case: refused for the word.
+$cas = $parcel();
+$own = $parcel();
+$before = $held();
+$k->check('[SC15] ★ a new shipment, the compare-and-set and a plugin\'s own write with such a status are refused for that word, and nothing is written', [
+    'the form: a new shipment as "DELIVERED"' => array_slice($noWord(static function ($m) use ($order, $k): bool {
+        $data = ['id' => 0, 'id_order' => $order, 'id_shipment_method' => $k->carrier, 'status' => 'DELIVERED'];
+
+        return $m->saveOrderShipment($data);
+    }, 'DELIVERED'), 0, 2),
+    'rows it added' => $held() - $before,
+    'the compare-and-set' => [array_slice($noWord(static fn (): int => ShipmentLedger::updateIfStatus(id: $cas, data: ['id_order' => $order, 'status' => 'Delivered'], expectedStatus: 'pending'), 'Delivered'), 0, 2), $row($cas)],
+    'a plugin\'s own write' => [array_slice($noWord(static fn (): bool => $carrier->setMine($own, $order, 'SHIPPED'), 'SHIPPED'), 0, 2), $row($own)],
+], [
+    'the form: a new shipment as "DELIVERED"' => [false, true],
+    'rows it added' => 0,
+    'the compare-and-set' => [[ShipmentLedger::WRITE_FAILED, true], ['pending', '']],
+    'a plugin\'s own write' => [[false, true], ['pending', '']],
+]);
+
 // [SC6] and [SC13] The plugin as the site has it, disabled in the run's own #__extensions; REST in processes of their own.
 ExtensionHelper::$extensions[PluginInterface::class]['standard:alfa-shipments'] = $real;
 $g = $parcel();
@@ -305,5 +362,21 @@ $body = json_decode((string) $done['body'], true);
 $k->check('[SC13] ★ a disabled plugin: the move goes on and says the former carrier was not asked, over REST with the warning carrier_not_asked', [
     $got, (int) $done['status'], $body['meta']['warnings'] ?? null, $ofRow($j),
 ], [[[true, $unmoved($i), 0], $moved], 200, [['code' => 'carrier_not_asked', 'detail' => $unmoved($j), 'pointer' => '/id_shipment_method']], $moved]);
+
+// [SC15] over REST: the door answers for the field, and nothing is written.
+$q = $parcel();
+$before = $held();
+$answered = static fn (array $answer): array => [(int) $answer['status'], ApiCall::errorTitle($answer), (string) ($answer['json']['errors'][0]['source']['pointer'] ?? '')];
+$k->check('[SC15] ★ over REST a status that is not the ledger\'s word, letter for letter, answers 422 at its field, and nothing is written', [
+    'a change' => $answered($api->request('PATCH', 'v1/alfa/orders/' . $order . '/shipments/' . $q, ['status' => 'CANCELLED'], raw: true)),
+    'a new shipment' => $answered($api->request('POST', 'v1/alfa/orders/' . $order . '/shipments', ['id_shipment_method' => $k->carrier, 'status' => 'Shipped'], raw: true)),
+    'the shipment' => $row($q),
+    'rows added' => $held() - $before,
+], [
+    'a change' => [422, 'status must be one of: ' . $words . '. Nothing was saved.', '/status'],
+    'a new shipment' => [422, 'status must be one of: ' . $words . '. Nothing was saved.', '/status'],
+    'the shipment' => ['pending', ''],
+    'rows added' => 0,
+]);
 
 $k->finish();

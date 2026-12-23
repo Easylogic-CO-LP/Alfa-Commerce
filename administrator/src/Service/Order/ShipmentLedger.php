@@ -657,6 +657,25 @@ final class ShipmentLedger
     }
 
     /**
+     * Why a write names a status that is none of the shipment's own, letter for letter ({@see self::allStatuses()});
+     * null when it names one of them, or leaves the status out.
+     *
+     * Every write is refused for it first, and the order model asks it before it asks a carrier about a save
+     * (OrderModel::askingTheCarrier()): the column is text and holds whatever it is given, so "CANCELLED" was written
+     * as it came, a status no rule of the ledger knows, and the carrier was not asked.
+     *
+     * @param array $data The write.
+     *
+     * @return string|null The refusal, in plain English for the orders log.
+     *
+     * @since  3.0.1
+     */
+    public static function statusRefusal(array $data): ?string
+    {
+        return self::wordRefusal(data: $data, words: ['status' => self::allStatuses()]);
+    }
+
+    /**
      * Get current builder mode.
      *
      * @return string 'create' or 'update'
@@ -812,6 +831,16 @@ final class ShipmentLedger
         // A shipment's cost is money in its order's currency: an order that
         // names none takes no shipment row.
         OrderCurrency::of(orderId: $orderId);
+
+        // The ledger reads a parcel's status exactly and the database compares it without regard to letter case: one
+        // that is none of the ledger's words is refused before anything reads it.
+        $unknown = self::statusRefusal(data: $data);
+
+        if ($unknown !== null) {
+            self::warn(message: $unknown, context: 'create()');
+
+            return false;
+        }
 
         // Extract item assignments (not a DB column)
         $selectedItems = $data['items'] ?? [];
@@ -2139,6 +2168,15 @@ final class ShipmentLedger
         // No shipment row of an order that names no currency is written.
         OrderCurrency::of(orderId: $orderId);
 
+        // As create(): a status that is none of the ledger's words is refused before anything reads it.
+        $unknown = self::statusRefusal(data: $data);
+
+        if ($unknown !== null) {
+            self::warn(message: $unknown, context: 'update()');
+
+            return false;
+        }
+
         // One transaction: the row, its item assignments, its timeline row and the automation it owes commit
         // together, as in updateIfStatus().
         $db = self::db();
@@ -2746,6 +2784,15 @@ final class ShipmentLedger
 
         // No shipment row of an order that names no currency is written.
         OrderCurrency::of(orderId: $orderId);
+
+        // As create(): a status that is none of the ledger's words is refused before anything reads it.
+        $unknown = self::statusRefusal(data: $data);
+
+        if ($unknown !== null) {
+            self::warn(message: $unknown, context: 'updateIfStatus()');
+
+            return self::WRITE_FAILED;
+        }
 
         $db = self::db();
         $nested = TransactionState::isOpen($db);

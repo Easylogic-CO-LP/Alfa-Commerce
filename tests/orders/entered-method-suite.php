@@ -23,6 +23,9 @@
  *         without the key, or with null, leaves the parcel on its method.
  *   [EM5] ★ the order screen's save: a new parcel, a parcel's change, a new payment and a payment's change that name
  *         an id that is no method are refused with the sentence; nothing is written.
+ *   [EM6] ★ the same save on an id of 0 or below, or on what is no whole number (a post made by hand), is refused
+ *         with the sentence and writes nothing; a change that names no method, and one that names its method by its
+ *         id as text, are saved.
  *   [census] every table of the shop's holds the rows it held, and no statement of the run named one.
  *
  * THE RUN. The disputes kit's (tests/disputes/DisputeKit.php): tables of its own, dropped with it. Mail is off.
@@ -172,5 +175,34 @@ $k->check('[EM5] ★ the order screen\'s save of a parcel or a payment on an id 
     'a new payment' => [false, $noPayment], 'a payment\'s change' => [false, $noPayment],
 ]);
 $k->check('[EM5] ★ nothing is written', [$parcels(), $payments()], $before);
+
+// [EM6] The order screen posts text, and a post made by hand carries anything.
+$noShippingWith = static fn (int $id): string => sprintf(Text::_('COM_ALFA_ORDER_SHIPMENT_METHOD_UNKNOWN'), $id);
+$noPaymentWith = static fn (int $id): string => sprintf(Text::_('COM_ALFA_ORDER_PAYMENT_METHOD_UNKNOWN'), $id);
+$before = [$parcels(), $payments()];
+$got = [
+    'a parcel\'s change to 0' => $save('saveOrderShipment', ['id' => $y, 'id_order' => $order, 'id_shipment_method' => '0', 'tracking_number' => 'EM6-A']),
+    'a parcel\'s change to an id below 0' => $save('saveOrderShipment', ['id' => $y, 'id_order' => $order, 'id_shipment_method' => '-5', 'tracking_number' => 'EM6-B']),
+    'a new parcel on text that is no number' => $save('saveOrderShipment', ['id' => 0, 'id_order' => $order, 'id_shipment_method' => '1 or 2', 'status' => 'pending', 'tracking_number' => 'EM6-C']),
+    'a new payment on an id below 0' => $save('saveOrderPayment', ['id' => 0, 'id_order' => $order, 'id_payment_method' => -5, 'amount' => '1.00', 'payment_type' => 'payment', 'transaction_status' => 'pending', 'note' => 'EM6-D']),
+    'a payment\'s change to 0' => $save('saveOrderPayment', ['id' => $pending, 'id_order' => $order, 'id_payment_method' => 0, 'note' => 'EM6-E']),
+    'a payment\'s change to a list' => $save('saveOrderPayment', ['id' => $pending, 'id_order' => $order, 'id_payment_method' => [(string) $method], 'note' => 'EM6-F']),
+];
+
+$k->check('[EM6] ★ the order screen\'s save on an id of 0 or below, or on what is no whole number, is refused with the sentence', $got, [
+    'a parcel\'s change to 0' => [false, $noShippingWith(0)], 'a parcel\'s change to an id below 0' => [false, $noShippingWith(-5)],
+    'a new parcel on text that is no number' => [false, $noShippingWith(0)],
+    'a new payment on an id below 0' => [false, $noPaymentWith(-5)], 'a payment\'s change to 0' => [false, $noPaymentWith(0)],
+    'a payment\'s change to a list' => [false, $noPaymentWith(0)],
+]);
+$k->check('[EM6] ★ nothing is written', [$parcels(), $payments()], $before);
+$got = [
+    'a payment\'s change that names no method' => [$save('saveOrderPayment', ['id' => $pending, 'id_order' => $order, 'note' => 'EM6 kept']), $paymentOf($pending)],
+    'a parcel\'s change on its method\'s id as text' => [$save('saveOrderShipment', ['id' => $y, 'id_order' => $order, 'id_shipment_method' => (string) $k->carrier, 'tracking_number' => 'EM6 kept']), $parcelOf($y)],
+];
+$k->check('[EM6] ★ kept: a change that names no method, and one that names its method by its id as text', $got, [
+    'a payment\'s change that names no method' => [[true, ''], [(string) $method, 'standard', $methodName, 'EM6 kept']],
+    'a parcel\'s change on its method\'s id as text' => [[true, ''], [(string) $k->carrier, 'standard', $carrierName, 'EM6 kept']],
+]);
 
 $k->finish();

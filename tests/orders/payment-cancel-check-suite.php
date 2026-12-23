@@ -30,6 +30,18 @@
  *         its reason and no sentence.
  *   [PC10] ★ a plugin that is disabled: the delete is refused with what to do; the change to cancelled goes on and
  *         says that the provider was not asked; over REST 409, and 200 with the warning gateway_not_asked.
+ *   [PC11] ★ a change the ledger's own rules refuse reaches no plugin (a link only the ledger writes, a wallet link,
+ *         another order, an amount that is none; by the form, by the ledger's update and by its compare-and-set), and
+ *         neither does a settle of a payment that left the status it was read in.
+ *   [PC12] ★ a settle with a note longer than the note's column is written with the note's first 255 characters;
+ *         the database refused the whole write before, after the plugin was asked. A refund's reason likewise: the
+ *         refund was not recorded before.
+ *   [PC13] ★ a status or a type that is not one of the ledger's own words, letter for letter, is refused for that
+ *         word (the orders log names it): in another letter case, with a space after it or as its number in the list
+ *         the database took it for the word itself, so the payment was cancelled or failed with its plugin not asked,
+ *         and a refund or a provider's fact was entered as a new payment. A change by the form and by the staff's
+ *         compare-and-set asks no plugin; the status a compare-and-set expects is taken as exactly; a plugin's own
+ *         write is answered unknown_word; over REST 422 at the field.
  *   [census] every table of the shop's holds the rows it held, and no statement of the run named one.
  *
  * THE RUN. The disputes kit's (tests/disputes/DisputeKit.php): tables of its own, dropped with it. Mail is off.
@@ -53,6 +65,7 @@ use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PaymentsPlugin;
+use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
 use Alfa\Component\Alfa\Administrator\Service\Order\StaffSettleResult;
 use Alfa\Component\Alfa\Administrator\Service\Order\WriteWarnings;
@@ -89,6 +102,32 @@ final class PaymentCancelCheckGateway extends PaymentsPlugin
     public function noteMine(int $id, string $note): bool
     {
         return (bool) $this->paymentUpdate($id)->pluginData(['voided' => $note])->save();
+    }
+
+    /** The plugin's own change of a payment's status to a word it did not take from the ledger: [the verdict's kind, its code]. */
+    public function setMine(int $id, string $status): array
+    {
+        $verdict = $this->paymentUpdate($id)->set('transaction_status', $status)->saveWithVerdict();
+
+        return [$verdict->kind, $verdict->code];
+    }
+
+    /** The plugin's own cancel of a payment it expects in a status it did not take from the ledger: [the verdict's kind, its code]. */
+    public function cancelMineFrom(int $id, string $expected): array
+    {
+        $verdict = $this->paymentUpdate($id)->expectStatus($expected)->cancelled()->saveWithVerdict();
+
+        return [$verdict->kind, $verdict->code];
+    }
+
+    /** The plugin's own refund of a payment with a reason: [the outcome, the reason the refund's row holds]. */
+    public function refundMine(int $id, string $reason, array $options = []): array
+    {
+        $result = $this->refundPayment($id, null, ['reason' => $reason] + $options);
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $query = $db->getQuery(true)->select($db->quoteName('refund_reason'))->from($db->quoteName('#__alfa_order_payments'))->where($db->quoteName('id') . ' = ' . (int) $result['refund_id']);
+
+        return [$result['outcome'], (string) $db->setQuery($query)->loadResult()];
     }
 
     public function deleteMine(int $id, int $order): bool
@@ -311,6 +350,138 @@ $k->check('[PC9] ★ a plugin that allows with a sentence: the change is written
     'refused' => [[false, $why($t), 1], [], ['pending', '']],
 ]);
 
+// [PC11] A plugin may end the payment at its provider on its answer, so it is not asked about a change the ledger's
+// own rules refuse. Each plugin here would refuse with its own reason: none is asked, and none of its words is read.
+$elsewhere = $k->order($method, 1000.0);
+$u = $payment();
+$w = $payment();
+$x = $payment();
+$y = $payment();
+$z = $payment();
+$v = $payment();
+$read = PaymentLedger::get($v);
+$sets($v, 'transaction_status', 'authorized')();
+
+/** One refused write: [done, the plugin's reason among what staff read, how often the plugin was asked]. */
+$kept = static function (callable $do) use ($act, $refuses, $reason): array {
+    [$done, $told, $asked] = $act($do, $refuses);
+
+    return [$done, str_contains($told, $reason), $asked];
+};
+$asStaff = static fn (int $id, array $fields): Closure => static fn (): int => PaymentLedger::updateIfStatus(id: $id, data: ['id_order' => $order, 'transaction_status' => 'cancelled'] + $fields, expectedStatus: 'pending', staff: true);
+$toAnotherOrder = $act(static fn (): bool => PaymentLedger::update($x, ['id_order' => $elsewhere, 'transaction_status' => 'cancelled'], staff: true), $refuses);
+$leftItsStatus = $act(static function () use ($read, $order): array {
+    $result = PaymentLedger::staffSettle(payment: $read, orderId: $order, toStatus: 'cancelled');
+
+    return [$result->outcome, $result->sentence];
+}, $refuses);
+$k->check('[PC11] ★ a change the ledger refuses itself, and a settle of a payment that left the status it was read in, reach no plugin', [
+    'the form: a link the ledger writes itself' => [$kept($save($u, ['transaction_status' => 'cancelled', 'id_dispute' => 77])), $row($u)],
+    'the form: a wallet link' => [$kept($save($w, ['transaction_status' => 'cancelled', 'id_credit_transaction' => 77])), $row($w)],
+    'saved as staff to another order' => [$toAnotherOrder[0], str_contains($toAnotherOrder[1], sprintf(Text::_('COM_ALFA_PAYMENT_OF_ANOTHER_ORDER'), $x, $order)), $toAnotherOrder[2], $row($x)],
+    'the compare-and-set: a link the ledger writes itself' => [$kept($asStaff($y, ['id_dispute' => 77])), $row($y)],
+    'the compare-and-set: an amount that is none' => [$kept($asStaff($z, ['amount' => 'five'])), $row($z)],
+    'settled after it left its status' => [$leftItsStatus, $row($v)],
+], [
+    'the form: a link the ledger writes itself' => [[false, false, 0], ['pending', '']],
+    'the form: a wallet link' => [[false, false, 0], ['pending', '']],
+    'saved as staff to another order' => [false, true, 0, ['pending', '']],
+    'the compare-and-set: a link the ledger writes itself' => [[PaymentLedger::WRITE_FAILED, false, 0], ['pending', '']],
+    'the compare-and-set: an amount that is none' => [[PaymentLedger::WRITE_FAILED, false, 0], ['pending', '']],
+    'settled after it left its status' => [[[StaffSettleResult::RACED, $changed($v)], '', 0], ['authorized', '']],
+]);
+
+// [PC12] A note longer than its column: the database refused the whole write, after the plugin was asked.
+$long = $payment();
+$note = str_repeat('n', 250) . str_repeat('é', 50);
+$got = [$act(static function () use ($long, $order, $note): array {
+    $result = PaymentLedger::staffSettle(payment: PaymentLedger::get($long), orderId: $order, toStatus: 'cancelled', note: $note);
+
+    return [$result->outcome, $result->sentence];
+}), $row($long)];
+$k->check('[PC12] ★ a settle with a note longer than the note\'s column is written with its first 255 characters, the plugin asked once', $got, [
+    [[StaffSettleResult::SETTLED, ''], '', 1],
+    ['cancelled', mb_substr($note, 0, 255)],
+]);
+
+// [PC12] A refund's reason has the same column: a plugin's refund with a longer one was not recorded, the one its
+// provider had already paid out included.
+$reason = str_repeat('r', 250) . str_repeat('é', 50);
+$k->check('[PC12] ★ a plugin\'s refund with a reason longer than the reason\'s column is recorded with its first 255 characters, money its provider moved too', [
+    'a refund it books' => $gateway->refundMine($payment('completed'), $reason),
+    'money its provider moved' => $gateway->refundMine($payment('completed'), $reason, ['gateway_moved' => true, 'transaction_id' => 'PC12-' . $k->run]),
+], [
+    'a refund it books' => [PaymentLedger::OUTCOME_OK, mb_substr($reason, 0, 255)],
+    'money its provider moved' => [PaymentLedger::OUTCOME_OK, mb_substr($reason, 0, 255)],
+]);
+
+// [PC13] The ledger reads a payment's status and type exactly, and the database does not: a word in another letter
+// case, with a space after it, or its number in the list was stored as the word itself. Each plugin here would refuse.
+$general = sprintf(Text::_('COM_ALFA_PAYMENT_WRITE_REFUSED'), EmailService::orderNumber(order: (object) ['id' => $order]));
+$statuses = 'pending, authorized, completed, failed, cancelled, refunded';
+$types = 'payment, refund, authorization, reversal, chargeback';
+
+/**
+ * One refused write: [done, the ledger's own sentence among what staff read, the refusal for that word in the orders
+ * log (how often), how often the plugin was asked].
+ */
+$noWord = static function (callable $do, string $detail) use ($act, $refuses, $general, $log): array {
+    clearstatcache();
+    $from = is_file($log) ? (int) filesize($log) : 0;
+    [$done, $told, $asked] = $act($do, $refuses);
+    clearstatcache();
+
+    return [$done, str_contains($told, $general), substr_count((string) file_get_contents($log, offset: $from), '[PaymentLedger] ' . $detail), $asked];
+};
+$entered = static fn (string $type, string $status): Closure => static function ($m) use ($order, $method, $type, $status): bool {
+    $data = ['id' => 0, 'id_order' => $order, 'id_payment_method' => $method, 'payment_type' => $type, 'transaction_status' => $status, 'amount' => 4.0];
+
+    return $m->saveOrderPayment($data);
+};
+$rows = static fn (): int => (int) $db->setQuery("SELECT COUNT(*) FROM `{$p}alfa_order_payments` WHERE id_order = {$order}")->loadResult();
+$got = [];
+$want = [];
+
+// A change of a payment that waits: the plugin would be asked about the word itself, and is not.
+foreach (['CANCELLED', 'Failed', 'cancelled ', '5'] as $word) {
+    $id = $payment();
+    $got['the form: ' . json_encode($word)] = [$noWord($save($id, ['transaction_status' => $word, 'note' => 'PC13']), 'update(): transaction_status ' . json_encode($word) . ' is none of: ' . $statuses), $row($id)];
+    $want['the form: ' . json_encode($word)] = [[false, true, 1, 0], ['pending', '']];
+}
+
+$cas = $payment();
+$expected = $payment();
+$got += [
+    'the compare-and-set as staff' => [$noWord(static fn (): int => PaymentLedger::updateIfStatus(id: $cas, data: ['id_order' => $order, 'transaction_status' => 'CANCELLED'], expectedStatus: 'pending', staff: true), 'updateIfStatus(): transaction_status "CANCELLED" is none of: ' . $statuses), $row($cas)],
+    'the compare-and-set as staff, the status it expects' => [$noWord(static fn (): int => PaymentLedger::updateIfStatus(id: $expected, data: ['id_order' => $order, 'transaction_status' => 'cancelled'], expectedStatus: 'Pending', staff: true), 'updateIfStatus(): expectedStatus "Pending" is none of: ' . $statuses), $row($expected)],
+];
+$want += [
+    'the compare-and-set as staff' => [[PaymentLedger::WRITE_FAILED, true, 1, 0], ['pending', '']],
+    'the compare-and-set as staff, the status it expects' => [[PaymentLedger::WRITE_FAILED, true, 1, 0], ['pending', '']],
+];
+$k->check('[PC13] ★ a change to a status that is not the ledger\'s own word, letter for letter, is refused for that word, and the plugin is not asked', $got, $want);
+
+// A new row, and a plugin's own writes: no plugin is asked about these in any case; they are refused for the word.
+$held = $rows();
+$own = $payment();
+$raced = $payment();
+$got = [
+    'the form: a new row as a provider\'s fact' => $noWord($entered('Chargeback', 'completed'), 'create(): payment_type "Chargeback" is none of: ' . $types),
+    'the form: a new row as a refund' => $noWord($entered('Refund', 'completed'), 'create(): payment_type "Refund" is none of: ' . $types),
+    'the form: a new payment as "Completed"' => $noWord($entered('payment', 'Completed'), 'create(): transaction_status "Completed" is none of: ' . $statuses),
+    'rows the three added' => $rows() - $held - 2,
+    'a plugin\'s own write' => [$gateway->setMine($own, 'Cancelled'), $row($own)],
+    'a plugin\'s own compare-and-set, the status it expects' => [$gateway->cancelMineFrom($raced, 'Pending'), $row($raced)],
+];
+$k->check('[PC13] ★ a new row, and a plugin\'s own write, with a type or a status that is not the ledger\'s own word is refused for that word; a plugin is answered unknown_word', $got, [
+    'the form: a new row as a provider\'s fact' => [false, true, 1, 0],
+    'the form: a new row as a refund' => [false, true, 1, 0],
+    'the form: a new payment as "Completed"' => [false, true, 1, 0],
+    'rows the three added' => 0,
+    'a plugin\'s own write' => [[PaymentLedger::VERDICT_REFUSED, PaymentLedger::REFUSAL_UNKNOWN_WORD], ['pending', '']],
+    'a plugin\'s own compare-and-set, the status it expects' => [[PaymentLedger::VERDICT_REFUSED, PaymentLedger::REFUSAL_UNKNOWN_WORD], ['pending', '']],
+]);
+
 // [PC10] The plugin as the site has it, disabled in the run's own #__extensions; REST in processes of their own.
 ExtensionHelper::$extensions[PluginInterface::class]['standard:alfa-payments'] = $real;
 $m = $payment();
@@ -334,5 +505,28 @@ $body = json_decode((string) $done['body'], true);
 $k->check('[PC10] ★ over REST: the delete 409 with the sentence, the settle 200 with the warning gateway_not_asked', [
     (int) $refused['status'], ApiCall::errorTitle($refused), $stood, (int) $done['status'], $body['meta']['warnings'] ?? null, $row($o),
 ], [409, $notDeleted($o), ['pending', ''], 200, [['code' => 'gateway_not_asked', 'detail' => $unasked($o), 'pointer' => '']], ['cancelled', '']]);
+
+// [PC13] over REST: the door answers for the field, and no row is written.
+$held = $rows();
+$posted = static function (array $body) use ($api, $order, $method): array {
+    $answer = $api->request('POST', 'v1/alfa/orders/' . $order . '/payments', ['amount' => '4.00', 'id_payment_method' => $method] + $body, raw: true);
+
+    return [(int) $answer['status'], ApiCall::errorTitle($answer), (string) ($answer['json']['errors'][0]['source']['pointer'] ?? '')];
+};
+$noType = [422, 'payment_type must be one of: payment, authorization. Nothing was saved.', '/payment_type'];
+$noStatus = [422, 'transaction_status must be one of: ' . $statuses . '. Nothing was saved.', '/transaction_status'];
+$k->check('[PC13] ★ over REST a type or a status that is not the ledger\'s word, letter for letter, answers 422 at its field, and no row is written', [
+    'a provider\'s fact' => $posted(['payment_type' => 'Chargeback']),
+    'a refund' => $posted(['payment_type' => 'REFUND']),
+    'a status' => $posted(['transaction_status' => 'Completed']),
+    'a number of the list' => $posted(['transaction_status' => 3]),
+    'rows added' => $rows() - $held,
+], [
+    'a provider\'s fact' => $noType,
+    'a refund' => $noType,
+    'a status' => $noStatus,
+    'a number of the list' => $noStatus,
+    'rows added' => 0,
+]);
 
 $k->finish();
