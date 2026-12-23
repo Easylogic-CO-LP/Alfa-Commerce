@@ -77,6 +77,13 @@ final class StaffSettleResult
     public const REFUSED = 'refused';
 
     /**
+     * The payment's plugin refused, asked before the payment is set to cancelled or failed.
+     *
+     * @since  3.0.1
+     */
+    public const KEPT_BY_PLUGIN = 'kept_by_plugin';
+
+    /**
      * The write failed: nothing was written, and the log says why.
      *
      * @since  3.0.0

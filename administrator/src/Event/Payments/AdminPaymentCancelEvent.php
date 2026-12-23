@@ -1,0 +1,86 @@
+<?php
+
+/**
+ * Alfa Commerce
+ *
+ * @package    Alfa Commerce
+ * @author     Agamemnon Fakas <info@easylogic.gr>
+ * @copyright  (C) 2024-2026 Easylogic CO LP / Agamemnon Fakas. All rights reserved.
+ * @license    GNU General Public License version 3 or later; see LICENSE
+ */
+
+namespace Alfa\Component\Alfa\Administrator\Event\Payments;
+
+use Alfa\Component\Alfa\Site\Service\Order\Payment;
+
+// phpcs:disable PSR1.Files.SideEffects
+\defined('_JEXEC') or die;
+// phpcs:enable PSR1.Files.SideEffects
+
+/**
+ * onAdminPaymentCancel: asked before staff or a REST client delete one payment or set it to cancelled or failed, at the
+ * plugin the payment records, so a payment is not ended here while its provider can still take the money for it.
+ *
+ * Answered as onAdminOrderDelete is: setError() with a reason, or setResult(false) with none, refuses; no answer
+ * allows. A plugin that allows may add a sentence for staff with setNotice(), read once the change is written.
+ * getOrder() is the order and getPayment() the payment as it stands, before the change. isDelete() and
+ * getNewStatus() tell the changes apart. A change the plugin makes itself does not ask it.
+ *
+ * @since  3.0.1
+ */
+class AdminPaymentCancelEvent extends AdminOrderDeleteEvent
+{
+    /**
+     * The payment that is to be deleted, or set to cancelled or failed, as it stands now.
+     *
+     * @since  3.0.1
+     */
+    public function getPayment(): Payment
+    {
+        return Payment::of($this->getMethod());
+    }
+
+    /**
+     * Whether the payment is deleted; false when it stays on the order, cancelled or failed.
+     *
+     * @since  3.0.1
+     */
+    public function isDelete(): bool
+    {
+        return (bool) ($this->arguments['deletes'] ?? false);
+    }
+
+    /**
+     * The status the payment is set to, cancelled or failed; '' when it is deleted.
+     *
+     * @since  3.0.1
+     */
+    public function getNewStatus(): string
+    {
+        return (string) ($this->arguments['newStatus'] ?? '');
+    }
+
+    /**
+     * Allow the change and tell staff something about it: what stays true at the provider once the payment is ended
+     * here. Staff read it once the change is written, beside the payment and the plugin's name; a REST client finds it
+     * in meta.warnings (gateway_notice). A refusal carries its reason through setError(), and no notice.
+     *
+     * @param string $notice Plain text in the reader's language.
+     *
+     * @since  3.0.1
+     */
+    public function setNotice(string $notice): void
+    {
+        $this->arguments['notice'] = $notice;
+    }
+
+    /**
+     * The sentence of an allowed answer, or '' when the plugin gave none or refused.
+     *
+     * @since  3.0.1
+     */
+    public function getNotice(): string
+    {
+        return $this->getResult() ? (string) ($this->arguments['notice'] ?? '') : '';
+    }
+}

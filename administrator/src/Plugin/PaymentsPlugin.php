@@ -107,6 +107,7 @@
 
 namespace Alfa\Component\Alfa\Administrator\Plugin;
 
+use Alfa\Component\Alfa\Administrator\Event\Payments\AdminPaymentCancelEvent;
 use Alfa\Component\Alfa\Administrator\Event\Payments\ChargeReferenceEvent;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\Models;
@@ -2948,6 +2949,32 @@ abstract class PaymentsPlugin extends Plugin implements SubscriberInterface
      * @since  1.0.0
      */
     public function onAdminOrderDelete($event): void
+    {
+        $event->setResult(true);
+    }
+
+    /**
+     * Veto hook fired before staff, or a REST client, delete one payment of this plugin or set it to cancelled or
+     * failed.
+     *
+     * The default allows it. Override it when your provider can still take the money for the payment: end that at your
+     * provider and allow, or block the change with $event->setError(), whose reason staff read, until it can no longer
+     * be paid. When you allow and something stays true at your provider, say it with $event->setNotice(): staff read
+     * it once the change is written. You are asked with no lock held and no transaction open, so you may call your
+     * provider. Leave the payment's status and the provider's reference to core meanwhile: the change is written only
+     * while the payment still has both as they were when you were asked, and what you did at your provider goes into
+     * the payment's plugin data. The change can still be refused after your answer. Not asked: a refund, a payment
+     * that is cancelled or failed already and is saved again, a delete core refuses itself (a payment whose money came
+     * in, or that the provider holds), and your own paymentUpdate() and deletePayment().
+     *
+     * @api HOOK: before one payment is deleted or set to cancelled or failed by staff or over REST; vetoes with
+     *      $event->setError() or $event->setResult(false); allows by default, with $event->setNotice() for a sentence.
+     *
+     * @param AdminPaymentCancelEvent $event getPayment(), getOrder(), isDelete(), getNewStatus(), setNotice().
+     *
+     * @since  3.0.1
+     */
+    public function onAdminPaymentCancel(AdminPaymentCancelEvent $event): void
     {
         $event->setResult(true);
     }

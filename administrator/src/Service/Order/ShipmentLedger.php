@@ -59,12 +59,10 @@ use Alfa\Component\Alfa\Administrator\Background\BackgroundWork;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
-use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
 use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel;
-use Alfa\Component\Alfa\Administrator\Model\ShipmentModel;
 use Alfa\Component\Alfa\Administrator\Service\Cart\CartSubject;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\ItemMethods;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
@@ -2951,7 +2949,8 @@ final class ShipmentLedger
      * Load a single shipment with method params.
      *
      * ->params is the shipment method's record, or null when the shipment names no method, the method's row is gone,
-     * or it cannot be read (logged): never Joomla's blank new record for id 0, and never the model's false.
+     * or it cannot be read (logged): never Joomla's blank new record for id 0, and never the model's false
+     * ({@see MethodRecord::of()}, the one reader of both kinds).
      *
      * @param int $id Shipment row PK
      *
@@ -2978,21 +2977,7 @@ final class ShipmentLedger
             return null;
         }
 
-        $shipment->params = null;
-        $methodId = (int) $shipment->id_shipment_method;
-
-        if ($methodId > 0) {
-            try {
-                $method = Models::create(ShipmentModel::class, ['ignore_request' => true])->getItem($methodId);
-                $shipment->params = \is_object($method) && (int) ($method->id ?? 0) === $methodId ? $method : null;
-            } catch (Throwable $e) {
-                Log::add(
-                    entry:    'Shipment #' . $id . ': its shipment method #' . $methodId . ' could not be read: ' . ErrorText::of($e),
-                    priority: Log::WARNING,
-                    category: 'com_alfa.orders',
-                );
-            }
-        }
+        $shipment->params = MethodRecord::of(kind: MethodState::SHIPMENT, methodId: (int) $shipment->id_shipment_method, for: 'Shipment #' . $id);
 
         return $shipment;
     }

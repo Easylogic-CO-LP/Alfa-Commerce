@@ -42,7 +42,9 @@
  *         deleted once it is set failed, and a parcel of an unknown status once it is set cancelled.
  *   [OE10] ★ a payment row and its order are judged by one rule: for each kind of row, by hand and of a provider, and
  *         each status, one core does not know and none too, the row is deleted exactly when it does not keep its order.
- *         What staff read about a row with no status, an unknown one or no type.
+ *         A provider's payment or authorization is put to its plugin first (onAdminPaymentCancel), so one whose plugin
+ *         is not installed stays until that plugin can be asked. What staff read about a row with no status, an unknown
+ *         one or no type.
  *   [OE11] ★ the refusal has an end. An order with a hundred documents names its first five records and says how many
  *         more there are, the model and REST alike: its money first (the credit it holds too), then its dispute, its
  *         parcel, and the documents last, though they were written first. Of many orders the first ten are named, then
@@ -606,13 +608,15 @@ foreach ($going as $type => $go) {
             $one = $newest($id);
             $keeps = OrderEvidence::refusal(orderIds: [$id]) !== null;
             $judged[$what] = ['keeps its order' => $keeps, 'stays itself' => $told('payment', $id, $one) !== ''];
-            $expected[$what] = ['keeps its order' => !\in_array($state, $go, true), 'stays itself' => !\in_array($state, $go, true)];
+            // A provider's payment or authorization is put to its plugin before its delete: this one's is not installed.
+            $unasked = $element === 'zprovider' && \in_array($type, ['payment', 'authorization'], true);
+            $expected[$what] = ['keeps its order' => !\in_array($state, $go, true), 'stays itself' => !\in_array($state, $go, true) || $unasked];
             $db->setQuery("DELETE FROM `{$p}alfa_order_payments` WHERE id = {$one}")->execute();
         }
     }
 }
 
-$k->check('[OE10] ★ a payment row is deleted exactly when it does not keep its order, whatever its kind, its status and who took it', $judged, $expected);
+$k->check('[OE10] ★ a payment row is deleted exactly when it does not keep its order, whatever its kind, its status and who took it; a provider\'s payment whose plugin is not installed stays until it can be asked', $judged, $expected);
 
 $asked = [];
 $kinds = [];

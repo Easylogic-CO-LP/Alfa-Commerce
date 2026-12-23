@@ -22,7 +22,7 @@ namespace Alfa\Component\Alfa\Administrator\Service\Order;
  * so nothing here is shown there.
  *
  * code    a fixed name for the kind of change, never reworded: shipping_charged_once, quantity_cut, hidden_by_rule,
- *         not_a_field, carrier_not_asked.
+ *         not_a_field, carrier_not_asked, gateway_not_asked, gateway_notice.
  * detail  the sentence, in the interface language, as the API's error sentences are; ?lang= chooses the language of
  *         the content, not of the messages.
  * pointer where in the request body the value was (a JSON pointer, "/alfa_form_fields/vatnumber"); '' for none.
@@ -66,6 +66,22 @@ final class WriteWarnings
      * @since  3.0.1
      */
     public const CARRIER_NOT_ASKED = 'carrier_not_asked';
+
+    /**
+     * A payment was set to cancelled or failed while its payment plugin could not be asked, so its provider may still
+     * take the money for it.
+     *
+     * @since  3.0.1
+     */
+    public const GATEWAY_NOT_ASKED = 'gateway_not_asked';
+
+    /**
+     * A payment was deleted or set to cancelled or failed, and its payment plugin, asked first, allowed it with a
+     * sentence of its own about what stays true at its provider.
+     *
+     * @since  3.0.1
+     */
+    public const GATEWAY_NOTICE = 'gateway_notice';
 
     /**
      * The notes of this request, in the order they were made.

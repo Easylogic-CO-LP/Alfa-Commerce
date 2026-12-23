@@ -55,7 +55,7 @@ use Throwable;
  *   does not answer, or fails to, is refused; core's Standard method, paid outside the shop, keeps the default.
  *
  * The visitor who placed the order reaches its payment step without this address, from their own session: there only the
- * money that may still go back is asked ({@see self::checkoutVerdict()}).
+ * trash and the money that may still go back are asked ({@see self::checkoutVerdict()}).
  *
  * @since  3.0.0
  */
@@ -73,7 +73,7 @@ final class PayAgain
     /** Nothing is owed. */
     public const NOTHING_DUE = 'nothing_due';
 
-    /** The order's status is in the cancelled or the completed family. */
+    /** The order's status is in the cancelled or the completed family; for the visitor who placed it, also an order in the trash. */
     public const CLOSED = 'closed';
 
     /** A payment of the order is held at a provider. */
@@ -98,7 +98,7 @@ final class PayAgain
     {
         $order = self::row(orderId: $orderId);
 
-        if ($order === null || !PaymentToken::verify($orderId, (string) ($order->secure_key ?? ''), $token)) {
+        if ($order === null || self::inTrash(order: $order) || !PaymentToken::verify($orderId, (string) ($order->secure_key ?? ''), $token)) {
             return null;
         }
 
@@ -121,8 +121,9 @@ final class PayAgain
 
     /**
      * Whether the payment page may ask the order's gateway for a visitor who did not open its pay again address: the one
-     * who placed the order, or who a gateway's return brought back. Refused as {@see self::verdict()} refuses it while
-     * the order owes money and money of it may still go back ({@see PaymentLedger::returnOpen()}).
+     * who placed the order, or who a gateway's return brought back. Refused for an order in the trash, which can no
+     * longer be paid (CLOSED, the sentence its buyer reads), and, as {@see self::verdict()} refuses it, while the order
+     * owes money and money of it may still go back ({@see PaymentLedger::returnOpen()}).
      *
      * Nothing else is asked: a first visit pays by any method, or owes nothing, and goes on from there; and a payment
      * that failed may have set the order to a cancelled status, which its buyer tries again from the same page. An
@@ -130,7 +131,7 @@ final class PayAgain
      *
      * @param int $orderId The order.
      *
-     * @return string self::OPEN or self::REFUND.
+     * @return string self::OPEN, self::CLOSED or self::REFUND.
      *
      * @since  3.0.1
      */
@@ -138,9 +139,15 @@ final class PayAgain
     {
         $order = self::row(orderId: $orderId);
 
-        return $order !== null && PaymentLedger::returnOpen(orderId: $orderId) && PaymentLedger::amountToCollect($order) > 0
-            ? self::REFUND
-            : self::OPEN;
+        if ($order === null) {
+            return self::OPEN;
+        }
+
+        if (self::inTrash(order: $order)) {
+            return self::CLOSED;
+        }
+
+        return PaymentLedger::returnOpen(orderId: $orderId) && PaymentLedger::amountToCollect($order) > 0 ? self::REFUND : self::OPEN;
     }
 
     /**
@@ -154,7 +161,7 @@ final class PayAgain
     {
         $orderId = (int) ($order->id ?? 0);
 
-        if ($orderId <= 0 || (int) ($order->state ?? 1) === -2) {
+        if ($orderId <= 0 || self::inTrash(order: $order)) {
             return self::NOT_AVAILABLE;
         }
 
@@ -287,7 +294,8 @@ final class PayAgain
     }
 
     /**
-     * The order's row; null when there is no such order or it is in the trash.
+     * The order's row, whatever its state; null when there is no such order. An order in the trash is each caller's to
+     * refuse ({@see self::inTrash()}).
      *
      * @param int $orderId The order.
      *
@@ -305,11 +313,22 @@ final class PayAgain
                 ->select('*')
                 ->from($db->quoteName('#__alfa_orders'))
                 ->where($db->quoteName('id') . ' = :id')
-                ->where($db->quoteName('state') . ' != -2')
                 ->bind(':id', $orderId, ParameterType::INTEGER),
         )->loadObject();
 
         return \is_object($order) ? $order : null;
+    }
+
+    /**
+     * Whether an order's row is in the trash.
+     *
+     * @param object $order The order's row.
+     *
+     * @since  3.0.1
+     */
+    private static function inTrash(object $order): bool
+    {
+        return (int) ($order->state ?? 1) === -2;
     }
 
     /**

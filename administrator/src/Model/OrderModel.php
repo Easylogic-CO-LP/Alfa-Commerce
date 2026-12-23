@@ -24,7 +24,6 @@ use Alfa\Component\Alfa\Administrator\Helper\DocumentHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\FieldsHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ItemConfigurationHelper;
-use Alfa\Component\Alfa\Administrator\Helper\Models;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
@@ -39,8 +38,8 @@ use Alfa\Component\Alfa\Administrator\Helper\TransactionState;
 use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
-use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Customer\UnusedGuestDetails;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentWords;
@@ -54,6 +53,8 @@ use Alfa\Component\Alfa\Administrator\Service\Order\InventoryBridge;
 use Alfa\Component\Alfa\Administrator\Service\Order\ItemFieldsSnapshot;
 use Alfa\Component\Alfa\Administrator\Service\Order\LedgerFailures;
 use Alfa\Component\Alfa\Administrator\Service\Order\ManualDiscountScope;
+use Alfa\Component\Alfa\Administrator\Service\Order\MethodRecord;
+use Alfa\Component\Alfa\Administrator\Service\Order\MethodState;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCoupons;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreateParts;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreator;
@@ -71,6 +72,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\OrderRuleShares;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderSource;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderTrash;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
+use Alfa\Component\Alfa\Administrator\Service\Order\PluginOfRecord;
 use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationFacts;
 use Alfa\Component\Alfa\Administrator\Service\Order\ReconciliationStore;
 use Alfa\Component\Alfa\Administrator\Service\Order\ShipmentBookingLock;
@@ -100,7 +102,6 @@ use Alfa\Component\Alfa\Site\Service\ShowOn\SubmitAuthority;
 use Closure;
 use DomainException;
 use Exception;
-use InvalidArgumentException;
 use Joomla\CMS\Application\CMSWebApplicationInterface;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Form\Field\ListField;
@@ -121,8 +122,7 @@ use Throwable;
  * a unified architecture with shared helpers.
  *
  * Architecture:
- *   Reusable helpers   -> getRelatedModel(), toMoney(),
- *                         saveDataOnTable(), deleteTableEntry()
+ *   Reusable helpers   -> toMoney(), saveDataOnTable(), deleteTableEntry()
  *   Data loading       -> getItem(), getPaymentData(), getShipmentData(), getOrderItemData()
  *   Save / Delete      -> save(), saveOrderPayment(), saveOrderShipment(), saveOrderItem()
  *   Activity log       -> logOrderActivity(), getOrderActivityLog()
@@ -1744,15 +1744,16 @@ class OrderModel extends AlfaAdminModel
             // Get user info
             $this->attachCustomer(order: $order);
 
-            // Get payments (with money objects)
+            // Get payments (with money objects). A method's record is the record or null; one reader for the whole
+            // order, so a method that several of its rows name one after the other is read once.
+            $methods = new MethodRecord();
             $paymentMethods = $this->getOrderPayments($orderId);
-            $paymentModel = $this->getRelatedModel('Payment');
 
             $order->payments = [];
 
             foreach ($paymentMethods as $paymentMethod) {
                 $payment = $paymentMethod;
-                $payment->params = $paymentModel->getItem($paymentMethod->id_payment_method);
+                $payment->params = $methods->read(kind: MethodState::PAYMENT, methodId: (int) $payment->id_payment_method, for: 'Payment #' . (int) $payment->id);
 
                 // Convert to Money objects
                 $paymentAmount = $this->toMoney($payment->amount, $currency);
@@ -1787,16 +1788,15 @@ class OrderModel extends AlfaAdminModel
             // no longer computes an abs() of its own.
             $order->excess = Money::of($facts->excess, $currency);
 
-            $order->selected_payment = $paymentModel->getItem($order->id_payment_method);
+            $order->selected_payment = $methods->read(kind: MethodState::PAYMENT, methodId: (int) ($order->id_payment_method ?? 0), for: 'Order #' . $orderId);
 
             // Get shipments (with money objects)
             $shipmentMethods = $this->getOrderShipments($orderId);
-            $shipmentModel = $this->getRelatedModel('Shipment');
 
             $order->shipments = [];
             foreach ($shipmentMethods as $shipmentMethod) {
                 $shipment = $shipmentMethod;
-                $shipment->params = $shipmentModel->getItem($shipmentMethod->id_shipment_method);
+                $shipment->params = $methods->read(kind: MethodState::SHIPMENT, methodId: (int) $shipment->id_shipment_method, for: 'Shipment #' . (int) $shipment->id);
 
                 // Convert to Money objects
                 $shipment->shipping_cost_tax_incl = $this->toMoney($shipment->shipping_cost_tax_incl, $currency);
@@ -1811,7 +1811,7 @@ class OrderModel extends AlfaAdminModel
                 $order->shipments[] = $shipment;
             }
 
-            $order->selected_shipment = $shipmentModel->getItem($order->id_shipment_method);
+            $order->selected_shipment = $methods->read(kind: MethodState::SHIPMENT, methodId: (int) ($order->id_shipment_method ?? 0), for: 'Order #' . $orderId);
 
             // 5. CALCULATE ORDER TOTALS: Single Source of Truth
             //
@@ -2009,8 +2009,7 @@ class OrderModel extends AlfaAdminModel
         $payment = $db->loadObject();
 
         if ($payment) {
-            $paymentModel = $this->getRelatedModel('Payment');
-            $payment->params = $paymentModel->getItem($payment->id_payment_method);
+            $payment->params = MethodRecord::of(kind: MethodState::PAYMENT, methodId: (int) $payment->id_payment_method, for: 'Payment #' . (int) $payment->id);
 
             // A payment is money in its order's currency, and in no other. Its
             // popup shows the figure as stored, at the currency's decimal places
@@ -2086,6 +2085,10 @@ class OrderModel extends AlfaAdminModel
             unset($saveData['payment']);
         }
 
+        if ($this->refusesUnknownMethod(kind: MethodKind::Payment, data: $saveData)) {
+            return false;
+        }
+
         $isNew = empty($saveData['id']) || (int) $saveData['id'] === 0;
 
         if ($isNew) {
@@ -2136,7 +2139,8 @@ class OrderModel extends AlfaAdminModel
             return false;
         }
 
-        // The payment form is a staff entry point: its write is held to the staff guard.
+        // The payment form is a staff entry point: its write is held to the staff guard, and the payment's plugin is
+        // asked before the payment is set to cancelled or failed.
         $success = PaymentLedger::update($id, $saveData, staff: true);
 
         if ($success) {
@@ -2144,6 +2148,32 @@ class OrderModel extends AlfaAdminModel
         }
 
         return $success;
+    }
+
+    /**
+     * Refuse a payment or a parcel that names a method the shop does not have ({@see MethodState::MISSING}), and tell
+     * the operator. The forms list the shop's methods, whatever their state; a write that names an id itself (the
+     * REST API's, or a form sent after its method was deleted) is held to the same choice, since a row on an id that
+     * is no method would record no plugin. A write that names no method is judged by its own rules.
+     *
+     * @param MethodKind $kind The kind of method the write names.
+     * @param array $data The write's data.
+     *
+     * @return bool True when the write is refused; the reason is told as {@see self::refuseOrderItem()} tells it.
+     *
+     * @since  3.0.1
+     */
+    private function refusesUnknownMethod(MethodKind $kind, array $data): bool
+    {
+        $named = (int) ($data['id_' . $kind->value . '_method'] ?? 0);
+
+        if ($named <= 0 || MethodState::of(kind: $kind->value, methodId: $named) !== MethodState::MISSING) {
+            return false;
+        }
+
+        $this->refuseOrderItem(Text::sprintf($kind->textKey('COM_ALFA_ORDER_{KIND}_METHOD_UNKNOWN'), $named));
+
+        return true;
     }
 
     /**
@@ -2205,7 +2235,8 @@ class OrderModel extends AlfaAdminModel
      * Delete an order payment record.
      *
      * Delegates to PaymentLedger::delete() which handles
-     * pre-delete snapshot and activity logging.
+     * pre-delete snapshot and activity logging, once the payment's
+     * plugin has no objection (onAdminPaymentCancel).
      *
      * @param int $id Payment row PK
      * @param int $id_order Order PK
@@ -2260,8 +2291,7 @@ class OrderModel extends AlfaAdminModel
         $shipment = $db->loadObject();
 
         if ($shipment) {
-            $shipmentModel = $this->getRelatedModel('Shipment');
-            $shipment->params = $shipmentModel->getItem($shipment->id_shipment_method);
+            $shipment->params = MethodRecord::of(kind: MethodState::SHIPMENT, methodId: (int) $shipment->id_shipment_method, for: 'Shipment #' . (int) $shipment->id);
 
             // A shipping cost is money in its order's currency, and in no other;
             // the popup shows the costs as stored (see getPaymentData()).
@@ -2337,6 +2367,10 @@ class OrderModel extends AlfaAdminModel
         $saveData = $data;
         if (isset($saveData['shipment'])) {
             unset($saveData['shipment']);
+        }
+
+        if ($this->refusesUnknownMethod(kind: MethodKind::Shipment, data: $saveData)) {
+            return false;
         }
 
         $isNew = empty($saveData['id']) || (int) $saveData['id'] === 0;
@@ -2466,7 +2500,7 @@ class OrderModel extends AlfaAdminModel
         $deletes = $save === null;
         $newMethod = $deletes ? 0 : self::newMethod(shipment: $shipment, save: $save);
         $unasked = null;
-        $refusal = $this->askPluginOfRecord(
+        $refusal = PluginOfRecord::ask(
             group: 'alfa-shipments',
             type: $type,
             event: new AdminShipmentCancelEvent('onAdminShipmentCancel', [
@@ -4266,66 +4300,6 @@ class OrderModel extends AlfaAdminModel
     }
 
     /**
-     * Ask a row's plugin of record whether its order may be deleted, or its shipment deleted, cancelled or moved to
-     * another shipping method (targeted): its declared handler of the event decides; a plugin that declares none has no
-     * objection. While the plugin is disabled, missing or cannot be loaded its veto cannot be asked, which is a refusal
-     * too, and told apart in $unasked.
-     *
-     * @param string $group The plugin group.
-     * @param string $type The row's own method type.
-     * @param PaymentBeforeDeleteEvent|ShipmentBeforeDeleteEvent $event The veto event.
-     * @param int $id The order or the shipment, as the sentences name it.
-     * @param array{unavailable: string, notLoaded: string, refused: string, noReason: string} $words The language keys.
-     * @param string|null $unasked The sentence, when the plugin is disabled, missing or unloadable; else null.
-     *
-     * @return string|null Why it is refused, plain text: the order or the shipment, the plugin, and its reason or what to
-     *                     restore. Null when the plugin has no objection.
-     *
-     * @throws Throwable What the plugin threw: its own failure, which the caller hears.
-     *
-     * @since  2.2.0
-     */
-    private function askPluginOfRecord(string $group, string $type, PaymentBeforeDeleteEvent|ShipmentBeforeDeleteEvent $event, int $id, array $words, ?string &$unasked = null): ?string
-    {
-        $plugins = AlfaPluginHelper::get();
-        $unasked = null;
-
-        try {
-            $plugin = $plugins->bootSingle(PluginId::from($group, $type));
-        } catch (PluginUnavailable|InvalidArgumentException $e) {
-            Log::add($event->getName() . ' of #' . $id . ': the plugin of record cannot be asked (' . ErrorText::of($e) . ').', Log::WARNING, 'com_alfa.orders');
-            // The plugin by the name Extensions: Plugins shows, and why it cannot be asked.
-            $name = $plugins->storedName($group, $type);
-
-            if ($e instanceof PluginUnavailable && $e->reason === PluginUnavailable::NOT_LOADED) {
-                return Text::sprintf($words['notLoaded'], $id, $name);
-            }
-
-            $unasked = Text::sprintf($words['unavailable'], $id, $name, AlfaPluginHelper::statePhrase($e instanceof PluginUnavailable ? $e->reason : PluginUnavailable::UNLOADABLE));
-
-            return $unasked;
-        }
-
-        // A plugin with no veto handler has no objection.
-        if (!$plugins->declares($plugin, $event->getName())) {
-            return null;
-        }
-
-        $plugins->dispatchTo($plugin, $event);
-
-        if ($event->getResult()) {
-            return null;
-        }
-
-        $name = $plugins->storedName($group, $type);
-        $reason = ErrorText::of($event->getError());
-
-        return $reason !== ''
-            ? Text::sprintf($words['refused'], $id, $name, $reason)
-            : Text::sprintf($words['noReason'], $id, $name);
-    }
-
-    /**
      * Ask the plugins of record of each order's payments, then of its shipments, whether it may be deleted. The first
      * that refuses keeps its order; the others are asked all the same.
      *
@@ -4361,7 +4335,7 @@ class OrderModel extends AlfaAdminModel
                 }
 
                 $event = new PaymentBeforeDeleteEvent('onAdminOrderDelete', ['subject' => $order, 'method' => $payment]);
-                $refusal = $this->askPluginOfRecord(group: 'alfa-payments', type: $type, event: $event, id: $pk, words: self::ORDER_DELETE_WORDS);
+                $refusal = PluginOfRecord::ask(group: 'alfa-payments', type: $type, event: $event, id: $pk, words: self::ORDER_DELETE_WORDS);
 
                 if ($refusal !== null) {
                     $kept[$pk] = $refusal;
@@ -4378,7 +4352,7 @@ class OrderModel extends AlfaAdminModel
                 }
 
                 $event = new ShipmentBeforeDeleteEvent('onAdminOrderDelete', ['subject' => $order, 'method' => $shipment]);
-                $refusal = $this->askPluginOfRecord(group: 'alfa-shipments', type: $type, event: $event, id: $pk, words: self::ORDER_DELETE_WORDS);
+                $refusal = PluginOfRecord::ask(group: 'alfa-shipments', type: $type, event: $event, id: $pk, words: self::ORDER_DELETE_WORDS);
 
                 if ($refusal !== null) {
                     $kept[$pk] = $refusal;
@@ -6834,20 +6808,6 @@ class OrderModel extends AlfaAdminModel
     //
     // Shared utilities used across payments, shipments, items, and orders.
     // Every method here exists to eliminate duplication.
-
-    /**
-     * Get a related admin model (Payment, Shipment, etc.)
-     *
-     * Wraps the verbose Joomla bootComponent -> getMVCFactory -> createModel chain
-     * into a single reusable call.
-     *
-     * @param string $name Model name: 'Payment', 'Shipment', etc.
-     * @since  1.0.0
-     */
-    protected function getRelatedModel(string $name): AdminModel
-    {
-        return Models::of(Models::factory()->createModel($name, 'Administrator', ['ignore_request' => true]), AdminModel::class);
-    }
 
     /**
      * Wrap a raw database value as a Money object

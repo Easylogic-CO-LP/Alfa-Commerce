@@ -51,6 +51,9 @@
  *         303 to the order's confirmation page with the reason, forgets the order, and asks no gateway; the refund
  *         released or the dispute won, the gateway is asked again. It is asked, as before, for an order that owes
  *         nothing and for one a failed payment set to a cancelled status, which its pay again address refuses.
+ *   [PA13] ★ the same payment page for an order in the trash: it answers 303 to the order's confirmation page, says
+ *         that the order can no longer be paid, forgets the order, and asks no gateway (the gateway was asked
+ *         before); taken out of the trash, the gateway is asked again. Pay now refuses an order in the trash as before.
  *   [X2]  ★ the shop is as it was: every table of the shop holds the rows it held, counted on a second connection
  *         under the site's prefix (harness BackgroundTables for the rows the shop writes on its own), no statement of
  *         the run or of a page process named a table of the shop's (IsolatedRun::refused()), and no PHP warning or
@@ -242,6 +245,7 @@ if (($argv[1] ?? '') === 'child') {
                 'login' => \Joomla\CMS\Language\Text::_('COM_ALFA_PAY_AGAIN_LOGIN_REQUIRED'),
                 'gateway' => \Alfa\Component\Alfa\Site\Service\Order\PayAgain::sentence(\Alfa\Component\Alfa\Site\Service\Order\PayAgain::GATEWAY),
                 'refund' => \Alfa\Component\Alfa\Site\Service\Order\PayAgain::sentence(\Alfa\Component\Alfa\Site\Service\Order\PayAgain::REFUND),
+                'closed' => \Alfa\Component\Alfa\Site\Service\Order\PayAgain::sentence(\Alfa\Component\Alfa\Site\Service\Order\PayAgain::CLOSED),
             ];
         } catch (\Throwable $e) {
             $made = ['error' => $e::class . ': ' . \Alfa\Component\Alfa\Administrator\Helper\ErrorText::of($e)];
@@ -797,7 +801,7 @@ try {
     ]);
     $part = $pays(10.0);
     $dispute = static fn (): DisputeLedger => DisputeLedger::for(paymentId: $part, reference: 'dp-' . $run, writer: DisputeWriter::gateway(element: PA_OPEN));
-    $visit = static function (string $origin = SessionOrder::PLACED) use ($site, $run, $placedId, $paid, &$problems): array {
+    $visit = static function (string $origin = SessionOrder::PLACED, string $said = 'refund') use ($site, $run, $placedId, $paid, &$problems): array {
         $page = pa_page($site, pa_target($site, (string) ($paid['location'] ?? '')), 0, $run, $placedId, [SessionOrder::ID => $placedId, SessionOrder::ORIGIN => $placedId . ':' . $origin], $problems);
         $location = (string) ($page['location'] ?? '');
 
@@ -808,7 +812,7 @@ try {
                 str_ends_with($location, (string) ($page['made']['completedAt'] ?? "\0")) => 'the order\'s page',
                 default => $location,
             },
-            \in_array((string) ($page['made']['refund'] ?? ''), (array) ($page['messages'] ?? []), true),
+            \in_array((string) ($page['made'][$said] ?? ''), (array) ($page['messages'] ?? []), true),
             $page['session']['id'] ?? null,
             $page['asked'] ?? null,
         ];
@@ -828,6 +832,16 @@ try {
     $check('[PA12] ★ the payment page of the visitor who placed the order asks no gateway while the order owes money and a refund of it is not settled or a dispute of it not decided, says why on the order\'s page and forgets the order', $got, [
         'nothing going back' => $asked, 'a refund not settled' => $refused, 'the same, back from the provider' => $refused, 'the refund released' => $asked,
         'a dispute not decided' => $refused, 'the dispute won' => $asked,
+    ]);
+
+    // [PA13] The order put in the trash while it owes money, nothing of it going back.
+    $stateWas = (int) $db->setQuery("SELECT state FROM `{$p}alfa_orders` WHERE id = {$placedId}")->loadResult();
+    $db->setQuery("UPDATE `{$p}alfa_orders` SET state = -2 WHERE id = {$placedId}")->execute();
+    $got = ['in the trash' => [PayAgain::verdict(orderId: $placedId), $visit(said: 'closed')], 'the same, back from the provider' => $visit(SessionOrder::AUTHENTICATED_RETURN, 'closed')];
+    $db->setQuery("UPDATE `{$p}alfa_orders` SET state = {$stateWas} WHERE id = {$placedId}")->execute();
+    $got['taken out of the trash'] = $visit();
+    $check('[PA13] ★ the payment page of the visitor who placed the order asks no gateway for an order in the trash, says on the order\'s page that it can no longer be paid and forgets the order; taken out of the trash, the gateway is asked again', $got, [
+        'in the trash' => [PayAgain::NOT_AVAILABLE, $refused], 'the same, back from the provider' => $refused, 'taken out of the trash' => $asked,
     ]);
 
     // A cancelled status, as a failed payment may have set it, and an order that owes nothing: the gateway's own to answer.

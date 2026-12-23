@@ -235,7 +235,7 @@ const LEFT_IN_ENGLISH = [
     'the program that sent a REST request reads it: a field or a value that is not formed right' => [
         'PaymentLedger.php' => ['staffSettle'],
         'OrderopsController.php' => [
-            'lineConfiguration', 'lineQuantity', 'addPayment', 'addShipment', 'refuseParcelNote', 'updatePayment', 'paymentMethodId', 'changeStatus', 'recordDispute', 'changeDispute',
+            'lineConfiguration', 'lineQuantity', 'addPayment', 'addShipment', 'refuseParcelNote', 'updatePayment', 'methodId', 'changeStatus', 'recordDispute', 'changeDispute',
             'disputeEvidence', 'closeDispute', 'reconcileDispute', 'addCoupon', 'payFromCredit', 'issueDocument', 'issueCorrection', 'disputeBody', 'disputeValues', 'decimalField',
             'utcField', 'documentLines', 'documentCharges', 'runRowAction', 'refundAmount', 'parcelCost', 'newLineData', 'changedLineData',
             'refundPayment: refund_type is derived from the amount',

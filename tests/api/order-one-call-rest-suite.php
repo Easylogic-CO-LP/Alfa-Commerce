@@ -145,6 +145,7 @@ use Alfa\Component\Alfa\Administrator\Helper\UserInfoHelper;
 use Alfa\Component\Alfa\Site\Service\Pricing\Currency;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\LanguageHelper;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Session\Session;
 use Joomla\Session\SessionInterface;
 
@@ -512,6 +513,10 @@ try {
         'a combination not the product\'s' => [['lines' => [['id_item' => $one, 'quantity' => 1, 'id_combination' => 2000000000]]], 409, '/lines/0: '],
         'a payment beyond what the order owes' => [['lines' => [['id_item' => $one, 'quantity' => 1, 'custom_unit_price_tax_incl' => '5.00']],
             'payment' => ['id_payment_method' => $payOne, 'amount' => '900000.00']], 409, '/payment: '],
+        'a shipping method the shop does not have' => [['lines' => [['id_item' => $one, 'quantity' => 1]], 'shipment' => ['id_shipment_method' => 2000000001]],
+            409, '/shipment: ' . sprintf(Text::_('COM_ALFA_ORDER_SHIPMENT_METHOD_UNKNOWN'), 2000000001)],
+        'a payment method the shop does not have' => [['lines' => [['id_item' => $one, 'quantity' => 1]], 'payment' => ['id_payment_method' => 2000000001, 'amount' => '1.00']],
+            409, '/payment: ' . sprintf(Text::_('COM_ALFA_ORDER_PAYMENT_METHOD_UNKNOWN'), 2000000001)],
     ];
     $got = [];
 
@@ -521,10 +526,12 @@ try {
         $got[$what] = [$answer['status'], str_starts_with($title($answer), $pointer), $madeWith($note)];
     }
 
-    $check('[OC3] ★ (changelog: an order is created in one call) a part not in its shape 422 at its pointer, a part refused 409 at its pointer; no order left', $got, [
+    $check('[OC3] ★ (changelog: an order is created in one call; a payment or a parcel entered by hand names a method the shop has) a part not in its shape 422 at its pointer, a part refused 409 at its pointer, a method the shop does not have with its sentence; no order left', $got, [
         'a quantity of 0' => [422, true, 0],
         'a combination not the product\'s' => [409, true, 0],
         'a payment beyond what the order owes' => [409, true, 0],
+        'a shipping method the shop does not have' => [409, true, 0],
+        'a payment method the shop does not have' => [409, true, 0],
     ]);
 
     $line = ['lines' => [['id_item' => $one, 'quantity' => 1]]];

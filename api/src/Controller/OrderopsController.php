@@ -24,6 +24,7 @@ use Alfa\Component\Alfa\Administrator\Model\DisputeModel;
 use Alfa\Component\Alfa\Administrator\Model\OrderModel as AdminOrderModel;
 use Alfa\Component\Alfa\Administrator\Rule\DecimalRule;
 use Alfa\Component\Alfa\Administrator\Service\Api\ApiTaskAccess;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CustomerCreditLedger;
 use Alfa\Component\Alfa\Administrator\Service\Document\IncrementalCorrection;
@@ -35,6 +36,7 @@ use Alfa\Component\Alfa\Administrator\Service\Order\DisputeVerdict;
 use Alfa\Component\Alfa\Administrator\Service\Order\LedgerFailures;
 use Alfa\Component\Alfa\Administrator\Service\Order\LinePricing;
 use Alfa\Component\Alfa\Administrator\Service\Order\ManualDiscountScope;
+use Alfa\Component\Alfa\Administrator\Service\Order\MethodState;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCoupons;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCreateParts;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderCurrency;
@@ -398,7 +400,10 @@ class OrderopsController extends OrdersController
      * Record a payment against an order.
      *
      * POST v1/alfa/orders/:id/payments
-     * {amount, id_payment_method?, transaction_status?, payment_type?, transaction_id?, note?}
+     * {amount, id_payment_method, transaction_status?, payment_type?, transaction_id?, note?}
+     *
+     * id_payment_method names a payment method of the shop: left out, or an id
+     * that is none, is refused (422 at the key).
      *
      * Goes through PaymentLedger, which caps the amount at the order's
      * outstanding balance under a row lock. A refund is NOT created here; use
@@ -427,7 +432,6 @@ class OrderopsController extends OrdersController
         $data = [
             'id_order' => $orderId,
             'amount' => $amount,
-            'id_payment_method' => (int) ($body['id_payment_method'] ?? 0),
             'payment_type' => (string) ($body['payment_type'] ?? 'payment'),
             'transaction_status' => (string) ($body['transaction_status'] ?? 'pending'),
             'transaction_id' => $body['transaction_id'] ?? null,
@@ -441,6 +445,13 @@ class OrderopsController extends OrdersController
         if (\in_array($data['payment_type'], PaymentLedger::FACT_TYPES, true)) {
             throw new Save('A reversal or chargeback is recorded from the provider\'s report, never added as a payment', 409);
         }
+
+        // A payment is on a payment method of the shop, as the order screen's payment form requires.
+        if (!isset($body['id_payment_method'])) {
+            throw RefusedException::invalid(code: 'invalid', sentence: 'id_payment_method is required', pointer: '/id_payment_method');
+        }
+
+        $data['id_payment_method'] = $this->methodId(kind: MethodKind::Payment, value: $body['id_payment_method']);
 
         $this->runOrderWrite('saveOrderPayment', $data);
 
@@ -494,13 +505,12 @@ class OrderopsController extends OrdersController
         $this->refuseParcelNote(body: $body);
 
         // A parcel is on a shipping method, as the order screen's parcel form requires.
-        if ((int) ($body['id_shipment_method'] ?? 0) <= 0) {
+        if (!isset($body['id_shipment_method'])) {
             throw RefusedException::invalid(code: 'invalid', sentence: 'id_shipment_method is required', pointer: '/id_shipment_method');
         }
 
         $data = [
             'id_order' => $orderId,
-            'id_shipment_method' => (int) $body['id_shipment_method'],
             'tracking_number' => $body['tracking_number'] ?? '',
             'status' => (string) ($body['status'] ?? 'pending'),
         ];
@@ -527,6 +537,9 @@ class OrderopsController extends OrdersController
         if (isset($body['items']) && \is_array($body['items'])) {
             $data['items'] = $body['items'];
         }
+
+        // One of the shop's shipping methods: looked up once the body's own figures are read, as addPayment() does.
+        $data['id_shipment_method'] = $this->methodId(kind: MethodKind::Shipment, value: $body['id_shipment_method']);
 
         $this->runOrderWrite('saveOrderShipment', $data);
 
@@ -612,7 +625,7 @@ class OrderopsController extends OrdersController
         }
 
         if (isset($body['id_shipment_method'])) {
-            $data['id_shipment_method'] = (int) $body['id_shipment_method'];
+            $data['id_shipment_method'] = $this->methodId(kind: MethodKind::Shipment, value: $body['id_shipment_method']);
         }
 
         // Only forwarded when the caller actually said something about it.
@@ -677,7 +690,7 @@ class OrderopsController extends OrdersController
         $data = ['id' => (int) $payment->id, 'id_order' => $orderId];
 
         if (\array_key_exists('id_payment_method', $body)) {
-            $data['id_payment_method'] = $this->paymentMethodId(value: $body['id_payment_method']);
+            $data['id_payment_method'] = $this->methodId(kind: MethodKind::Payment, value: $body['id_payment_method']);
         }
 
         foreach (['transaction_id', 'note'] as $key) {
@@ -703,7 +716,9 @@ class OrderopsController extends OrdersController
      * Through the order model's deleteOrderPayment(), the screen's own delete: only a payment or refund that never
      * moved money goes (pending, failed or cancelled, and never completed before); an authorized payment, an open
      * refund, a provider's report and a payment one of them names are refused with 409 and the ledger's sentence.
-     * The order's history records the removal, and the answer is the order as it now stands.
+     * The plugin of a payment or an authorization is asked first (onAdminPaymentCancel) and may refuse, 409 with its
+     * reason; what it says when it allows is in meta.warnings (gateway_notice). The order's history records the
+     * removal, and the answer is the order as it now stands.
      *
      * @return static
      *
@@ -743,28 +758,25 @@ class OrderopsController extends OrdersController
     }
 
     /**
-     * A payment method's id from the body: a whole number that names a payment method of the shop.
+     * A method's id from the body: a whole number that names a payment method, or a shipping method, of the shop,
+     * whatever its state ({@see MethodState::of()}, the reader the order model asks).
      *
-     * @param mixed $value The body's id_payment_method.
+     * @param MethodKind $kind The kind of method the key names.
+     * @param mixed $value The body's id_payment_method or id_shipment_method.
      *
-     * @throws Save When it names no payment method (422).
+     * @throws RefusedException When it names no method of the kind (422, at the key).
      *
-     * @since  3.0.0
+     * @since  3.0.1
      */
-    private function paymentMethodId(mixed $value): int
+    private function methodId(MethodKind $kind, mixed $value): int
     {
         $id = \is_int($value) ? $value : (\is_string($value) && preg_match('/^[1-9][0-9]{0,9}$/D', $value) === 1 ? (int) $value : 0);
-        $db = Factory::getContainer()->get('DatabaseDriver');
-        $found = $id > 0 && $id <= 2147483647 && (int) $db->setQuery(
-            $db->getQuery(true)
-                ->select('COUNT(*)')
-                ->from($db->quoteName('#__alfa_payments'))
-                ->where($db->quoteName('id') . ' = :id')
-                ->bind(':id', $id, ParameterType::INTEGER),
-        )->loadResult() > 0;
 
-        if (!$found) {
-            throw RefusedException::invalid(code: 'invalid', sentence: 'id_payment_method must be the id of a payment method of the shop. Nothing was saved.', pointer: '/id_payment_method');
+        if ($id <= 0 || $id > 2147483647 || MethodState::of(kind: $kind->value, methodId: $id) === MethodState::MISSING) {
+            throw RefusedException::invalid(code: 'invalid', sentence: match ($kind) {
+                MethodKind::Payment => 'id_payment_method must be the id of a payment method of the shop. Nothing was saved.',
+                MethodKind::Shipment => 'id_shipment_method must be the id of a shipping method of the shop. Nothing was saved.',
+            }, pointer: '/id_' . $kind->value . '_method');
         }
 
         return $id;
@@ -914,6 +926,11 @@ class OrderopsController extends OrdersController
      * block's reason (PaymentLedger::staffRefundRefusal()); nor beyond what the
      * order may still refund once its pending provider refunds are reserved:
      * 409 naming them (PaymentLedger::staffRefundReservedRefusal()).
+     *
+     * A payment or an authorization set to cancelled or failed is asked of its plugin first (onAdminPaymentCancel): a
+     * refusal answers 409 with the plugin's reason, and what the plugin says when it allows is in meta.warnings
+     * (gateway_notice). While that plugin is disabled or not installed the change is written, and meta.warnings says
+     * that it was not asked (gateway_not_asked).
      *
      * A to_status that is no payment status answers 422 at its pointer. A write that failed answers 500, its reason in
      * the log.
