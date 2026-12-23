@@ -11,6 +11,7 @@ namespace Alfa\Component\Alfa\Administrator\Model;
 
 defined('_JEXEC') or die;
 
+use Alfa\Component\Alfa\Administrator\Field\CartruleGroupsField;
 use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\KeptPost;
 use Alfa\Component\Alfa\Administrator\Helper\MultilingualHelper;
@@ -241,15 +242,20 @@ class CartruleModel extends AlfaAdminModel
     }
 
     /**
-     * Reject a submitted tree carrying a group that resolves to no condition.
+     * Reject a submitted tree carrying a group that resolves to no condition, or a condition of a type that is none
+     * of the match types.
      *
      * A condition row counts only when it actually selected values: an empty
      * row matches nothing and is skipped downstream, so a group made only of
      * empty rows is indistinguishable from a group with none at all.
      *
+     * A condition that is stored names one of the match types ({@see CartruleGroupsField::TYPES}), letter for letter:
+     * the engine matches by the exact word and the database finds it in any letter case, so a type in another case
+     * was a condition that matched no line while the checks of its values passed it by.
+     *
      * @param array $groups The `groups` subform rows as submitted.
      *
-     * @return bool True when every group carries at least one usable condition.
+     * @return bool True when every group carries at least one usable condition and every condition a match type.
      *
      * @since  2.0.0
      */
@@ -261,15 +267,28 @@ class CartruleModel extends AlfaAdminModel
             $group = (array) $group;
             $position++;
             $usable = false;
+            $row = 0;
 
             foreach ((array) ($group['conditions'] ?? []) as $condition) {
                 $condition = (array) $condition;
+                $row++;
                 $values = array_filter(array_map('intval', (array) ($condition['values'] ?? [])));
 
-                if ($values !== []) {
-                    $usable = true;
-                    break;
+                // A row without values is dropped by the save, whatever its type.
+                if ($values === []) {
+                    continue;
                 }
+
+                $type = $condition['type'] ?? 'categories';
+
+                if (!\is_string($type) || !\array_key_exists($type, CartruleGroupsField::TYPES)) {
+                    return $this->refuseField(
+                        pointer:  '/groups/' . ($position - 1) . '/conditions/' . ($row - 1) . '/type',
+                        sentence: Text::sprintf('COM_ALFA_CARTRULE_ERR_CONDITION_TYPE', $position, \is_scalar($type) ? (string) $type : ''),
+                    );
+                }
+
+                $usable = true;
             }
 
             if (!$usable) {

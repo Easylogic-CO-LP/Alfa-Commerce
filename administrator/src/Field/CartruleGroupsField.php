@@ -90,13 +90,14 @@ class CartruleGroupsField extends FormField
     private const FIRST_PAGE = 30;
 
     /**
-     * The match types a condition row may use.
+     * The match types a condition row may use, each with its label. The one list of them: the rule's save refuses a
+     * condition of any other type ({@see \Alfa\Component\Alfa\Administrator\Model\CartruleModel::validateConditionGroups()}).
      *
      * @var array<string, string>
      *
      * @since  2.0.0
      */
-    private const TYPES = [
+    public const TYPES = [
         'items' => 'COM_ALFA_CARTRULE_CONDITION_ITEMS',
         'categories' => 'COM_ALFA_CARTRULE_CONDITION_CATEGORIES',
         'manufacturers' => 'COM_ALFA_CARTRULE_CONDITION_MANUFACTURERS',
