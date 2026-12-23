@@ -52,7 +52,8 @@ document.addEventListener("DOMContentLoaded", () => {
     // THE PLACE ORDER BUTTON IS OFF WHILE THE CHOSEN PAYMENT METHOD SAYS SO. A method whose plugin cannot take an
     // order now marks its radio (data-cart-place-order-off, the cart view event's disablePlaceOrder()) and says why
     // in its panel. The server draws the button off for the method the cart has chosen; this keeps it in step the
-    // moment the buyer chooses another method, and whenever the server draws the methods again.
+    // moment the buyer chooses another method, and each time the server's answer draws the methods again
+    // (applyMethodsResponse()).
     function syncPlaceOrder() {
         const button = cartContainer.querySelector('[data-cart-place-order]');
 
@@ -66,8 +67,6 @@ document.addEventListener("DOMContentLoaded", () => {
             syncPlaceOrder();
         }
     });
-    new MutationObserver(syncPlaceOrder).observe(cartContainer, { childList: true, subtree: true });
-    syncPlaceOrder();
 
     // Another surface changed the cart: the server's sections replace this page's.
     // The page's own changes are already on screen from their answer, so its own
@@ -628,6 +627,9 @@ document.addEventListener("DOMContentLoaded", () => {
         if (cartPayment && responseData.data.payments) {
             Alfa.cartRedraw(cartPayment, responseData.data.payments.tmpl);
         }
+
+        // The methods are drawn again: the Place Order button follows the chosen one's mark.
+        syncPlaceOrder();
     }
 
     /**

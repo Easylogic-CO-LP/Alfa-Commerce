@@ -15,7 +15,8 @@
  *   [PO3] ★ a plugin that turns the button off and draws no panel: the button stays on, no radio is marked, and the
  *         cart's log names the plugin and the method.
  *   [PO4] ★ a plugin that only draws its panel turns nothing off.
- *   [PO5] the page's script, in both its forms, turns the button off while a checked method's radio carries the mark.
+ *   [PO5] the page's script, in both its forms, turns the button off while a checked method's radio carries the mark,
+ *         and reads the mark again where the server's answer draws the methods again, with no watcher of the page.
  *   [T1]  every table of the schema holds exactly the rows it held, read on a second connection, but those the shop
  *         writes on its own meanwhile (harness BackgroundTables); the sealed work ended clean (InventoryFixtures::end()).
  *
@@ -256,14 +257,19 @@ try {
         'chosen' => $a, 'off' => false, 'button' => $on, 'a' => $plain(true), 'b' => $plain(false),
     ]);
 
-    // [PO5] The page's script: the rule in the source and in the minified form the page loads with debug off.
+    // [PO5] The page's script: the rule in the source and in the minified form the page loads with debug off, and
+    // the rule read again where the server's answer draws the methods again (no watcher of the page does it).
     $rule = 'input[type="radio"][data-cart-place-order-off]:checked';
     $script = (string) file_get_contents(JPATH_ROOT . '/media/com_alfa/js/site/cart/cart.js');
     $minified = (string) file_get_contents(JPATH_ROOT . '/media/com_alfa/js/site/cart/cart.min.js');
-    $check('[PO5] the page\'s script, in both its forms, reads the button and the mark of a checked method', [
+    $redraw = (string) strstr($script, 'function applyMethodsResponse(');
+    $redraw = substr($redraw, 0, (int) strpos($redraw, "\n    }\n"));
+    $check('[PO5] the page\'s script, in both its forms, reads the button and the mark of a checked method, and reads them again after the methods are drawn again', [
         str_contains($script, "querySelector('[data-cart-place-order]')"), str_contains($script, $rule),
         str_contains($minified, 'data-cart-place-order]'), str_contains($minified, $rule),
-    ], [true, true, true, true]);
+        str_contains($redraw, 'Alfa.cartRedraw(cartPayment,') && str_contains($redraw, 'syncPlaceOrder();'),
+        str_contains($script, 'MutationObserver'),
+    ], [true, true, true, true, true, false]);
 } catch (\Throwable $e) {
     $check('the run reached its arms', \get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine(), 'no Throwable');
 } finally {
