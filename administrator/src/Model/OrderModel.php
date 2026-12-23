@@ -1533,7 +1533,8 @@ class OrderModel extends AlfaAdminModel
      *
      * @param int $orderId The order being saved.
      * @param array $data The validated submission (mutated: the resolved id).
-     * @param int $customerId The order's customer (0 = guest -> always a fresh row).
+     * @param int $customerId The order's customer (0 = guest: the order's own invoice record is kept when the details
+     *                        say exactly what it holds, else a fresh row).
      * @param int $previousInvoiceId The invoice id before this save.
      *
      * @return bool True when the order points at its invoice record; false when billing details were submitted and no
@@ -1554,7 +1555,8 @@ class OrderModel extends AlfaAdminModel
         } else {
             // Reuse the order's own invoice record as the edit target so a
             // correction updates it instead of piling up rows; insertData still
-            // snapshots it to a new row when an order has frozen it.
+            // snapshots it to a new row when an order has frozen it, and keeps
+            // a guest's record that says exactly these details already.
             $invoiceId = UserInfoHelper::insertData(
                 userId: $customerId,
                 data: $billing,
@@ -1594,10 +1596,10 @@ class OrderModel extends AlfaAdminModel
      *
      * WHOSE ROW IT IS has to be said, because `id_user` is NOT NULL DEFAULT 0
      * and 0 is not "unset"; it is the value UserInfoHelper reads as GUEST.
-     * It stamps `$row->id_user = $userId` when it writes, documents "Guests
-     * (id_user = 0) always INSERT", and EXCLUDES guest rows from a customer's
-     * address book. So a registered customer whose address was typed in by an
-     * admin used to end up with an address that customer could never see.
+     * It stamps `$row->id_user = $userId` when it writes, keeps a guest's row
+     * (id_user = 0) apart from every account, and EXCLUDES guest rows from a
+     * customer's address book. So a registered customer whose address was typed
+     * in by an admin used to end up with an address that customer could never see.
      *
      * @param array $fields Dynamic field values (field name => value).
      * @param int $userId The customer the row belongs to; 0 for a guest.
@@ -5686,7 +5688,8 @@ class OrderModel extends AlfaAdminModel
                 $newId = UserInfoHelper::insertData(
                     // id_user is filter="unset" on edit, so $data never carries it there;
                     // read the customer from the authoritative record, not the form; else
-                    // every save runs the guest (userId 0) path and duplicates the address.
+                    // every save runs the guest (userId 0) path. A guest's details that
+                    // say exactly what the order's record holds keep that record.
                     userId: (int) ($prevOrder->id_user ?? 0),
                     data: $userInfoData,
                     existingId: $currentId ?: null,
@@ -6047,10 +6050,10 @@ class OrderModel extends AlfaAdminModel
      * Drop the address rows this save re-pointed away from, when nothing is
      * left holding them.
      *
-     * WHY THIS EXISTS. `UserInfoHelper::insertData()` short-circuits on
-     * `$userId <= 0` and always INSERTs: a guest order forks a new address row
-     * on every full-form save, even one that changes nothing, and the order
-     * re-points to it. The row it left behind is then unreachable BY
+     * WHY THIS EXISTS. A guest's details are never written over
+     * (`UserInfoHelper::insertData()`): details that changed land on a NEW row
+     * and the order re-points to it, while details saved as they stand keep
+     * their row. The row a correction left behind is then unreachable BY
      * CONSTRUCTION, not by oversight: `getRow()` returns null on its first line
      * for a guest, `getRowsByUser(0)` returns [], and `deleteRow()` gates on
      * `getRow()`, so no surface in the product can ever select it again. It
@@ -6058,10 +6061,9 @@ class OrderModel extends AlfaAdminModel
      * it to delete it.
      *
      * The product already says what should happen. `deleteRelatedData()` purges
-     * the order's `id_user = 0` rows when the order goes, and the API's
-     * `restoreInvoiceAddress()` deletes the row its own PATCH minted for the
-     * same reason. A guest address row lives exactly as long as something
-     * points at it; this closes the one path that broke that.
+     * the order's `id_user = 0` rows when the order goes. A guest address row
+     * lives exactly as long as something points at it; this closes the one
+     * path that broke that.
      *
      * What uses a row is said once ({@see UnusedGuestDetails}): a registered
      * customer's superseded row is an entry of their address book and is kept,

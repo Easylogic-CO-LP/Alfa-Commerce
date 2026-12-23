@@ -107,7 +107,7 @@ class UserInfoHelper
      * The writable columns of #__alfa_user_info (everything except the
      * identity columns), memoised for the request.
      *
-     * @return array<string, true> Column name => true.
+     * @return array<string, string> Column name => its type, as the database names it.
      *
      * @since  2.0.0
      */
@@ -122,13 +122,69 @@ class UserInfoHelper
         $db = Factory::getContainer()->get('DatabaseDriver');
         $columns = [];
 
-        foreach (array_keys($db->getTableColumns('#__alfa_user_info')) as $name) {
+        foreach ($db->getTableColumns('#__alfa_user_info') as $name => $type) {
             if ($name !== 'id' && $name !== 'id_user') {
-                $columns[$name] = true;
+                $columns[$name] = (string) $type;
             }
         }
 
         return $columns;
+    }
+
+    /**
+     * Whether a stored value and a submitted one are the same value of their column.
+     *
+     * Both are read as texts with their edges trimmed, and no value is the empty text. In a number column two numbers
+     * are compared as numbers, because the database hands a decimal back in its own form (12.5 as 12.50000). In every
+     * other column the two texts must be the same letter for letter: a postcode 01234 is not 1234, and a phone
+     * +302101234567 is not 302101234567.
+     *
+     * @param string $column The column of #__alfa_user_info.
+     * @param mixed $stored The value the row holds.
+     * @param mixed $submitted The value sent.
+     *
+     * @return bool True when the row already says the value sent.
+     *
+     * @since  3.0.1
+     */
+    private static function sameValue(string $column, mixed $stored, mixed $submitted): bool
+    {
+        $stored = trim((string) ($stored ?? ''));
+        $submitted = trim((string) ($submitted ?? ''));
+
+        if ($stored === $submitted) {
+            return true;
+        }
+
+        // Two numbers of a number column: PHP compares two numeric texts as numbers (whole ones exactly).
+        return is_numeric($stored)
+            && is_numeric($submitted)
+            && preg_match('/^(tinyint|smallint|mediumint|int|bigint|decimal|numeric|float|double)/i', self::writableColumns()[$column] ?? '') === 1
+            && $stored == $submitted;
+    }
+
+    /**
+     * Whether a stored row says exactly the values given: every column of the row but its identity, and every value
+     * given ({@see sameValue()}). A column the values leave out counts as no value.
+     *
+     * @param object $row A row of #__alfa_user_info.
+     * @param array $data The values, as normalizeFieldValues() leaves them.
+     *
+     * @return bool True when writing the values would change nothing of the row.
+     *
+     * @since  3.0.1
+     */
+    private static function says(object $row, array $data): bool
+    {
+        $columns = array_diff(array_keys(get_object_vars($row)), ['id', 'id_user']);
+
+        foreach (array_unique(array_merge($columns, array_keys($data))) as $key) {
+            if (!self::sameValue(column: (string) $key, stored: $row->$key ?? null, submitted: $data[$key] ?? null)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -171,9 +227,8 @@ class UserInfoHelper
 
             foreach ($data as $key => $value) {
                 $stored = isset($row->$key) ? trim((string) $row->$key) : '';
-                $submitted = trim((string) $value);
 
-                if ($submitted == $stored) { // loose: "12.5" == "12.50000"
+                if (self::sameValue(column: (string) $key, stored: $stored, submitted: $value)) {
                     continue;
                 }
 
@@ -285,10 +340,15 @@ class UserInfoHelper
      *      combination at checkout becomes another one). Rows referenced by
      *      orders are never touched; history stays exact.
      *
-     * Guests (id_user = 0) always INSERT.
+     * A guest's details (id_user = 0) belong to no account, so only the caller can say which row they are. The row
+     * it names ($existingId, a guest's own) is the answer when it says exactly these values already, and nothing is
+     * written: an order saved with its details untouched keeps its record. Anything else is a NEW row; a guest's row is
+     * never written over.
      *
      * @param int $userId Owner id (0 for guests).
      * @param array $data Raw field values keyed by field_name.
+     * @param int|null $existingId The row the values were entered for: an account's own row to edit, or the guest's
+     *                             row an order holds.
      *
      * @return int The id to reference (e.g. as id_address_delivery).
      *
@@ -299,8 +359,14 @@ class UserInfoHelper
         $db = Factory::getContainer()->get('DatabaseDriver');
         $data = self::normalizeFieldValues($data, $userId);
 
-        // Guests always get a fresh row.
+        // A guest's details: the named row when it says exactly this, else a fresh row.
         if ($userId <= 0) {
+            $named = self::getRowById(id: (int) $existingId);
+
+            if ($named !== null && (int) $named->id_user === 0 && self::says(row: $named, data: $data)) {
+                return (int) $named->id;
+            }
+
             $row = (object) $data;
             $row->id_user = 0;
             $db->insertObject('#__alfa_user_info', $row, 'id');
@@ -310,20 +376,7 @@ class UserInfoHelper
 
         // 1) Content dedup: identical row already saved -> reuse it.
         foreach (self::getRowsByUser(userId: $userId) as $row) {
-            $cols = array_diff(array_keys(get_object_vars($row)), ['id', 'id_user']);
-            $same = true;
-
-            foreach (array_unique(array_merge($cols, array_keys($data))) as $key) {
-                $stored = isset($row->$key) ? trim((string) $row->$key) : '';
-                $submitted = isset($data[$key]) ? trim((string) $data[$key]) : '';
-
-                if ($stored != $submitted) { // loose: "12.5" == "12.50000", ""/null equal
-                    $same = false;
-                    break;
-                }
-            }
-
-            if ($same) {
+            if (self::says(row: $row, data: $data)) {
                 return (int) $row->id;
             }
         }
