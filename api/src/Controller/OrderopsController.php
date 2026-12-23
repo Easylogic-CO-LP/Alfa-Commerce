@@ -404,7 +404,8 @@ class OrderopsController extends OrdersController
      * {amount, id_payment_method, transaction_status?, payment_type?, transaction_id?, note?}
      *
      * id_payment_method names a payment method of the shop: left out, or an id
-     * that is none, is refused (422 at the key). payment_type is payment or
+     * that is none, is refused (422 at the key), and so is an archived method or
+     * one in the trash that the order itself is not on. payment_type is payment or
      * authorization and transaction_status one of the payment's statuses,
      * letter for letter: another value is refused (422 at the key).
      *
@@ -453,12 +454,13 @@ class OrderopsController extends OrdersController
         $this->requireWord(field: 'payment_type', value: $data['payment_type'], words: [PaymentLedger::TYPE_PAYMENT, PaymentLedger::TYPE_AUTHORIZATION]);
         $this->requireWord(field: 'transaction_status', value: $data['transaction_status'], words: PaymentLedger::allStatuses());
 
-        // A payment is on a payment method of the shop, as the order screen's payment form requires.
+        // A payment is on a payment method of the shop that a new payment may take, as the order screen's payment form
+        // requires and offers.
         if (!isset($body['id_payment_method'])) {
             throw RefusedException::invalid(code: 'invalid', sentence: 'id_payment_method is required', pointer: '/id_payment_method');
         }
 
-        $data['id_payment_method'] = $this->methodId(kind: MethodKind::Payment, value: $body['id_payment_method']);
+        $data['id_payment_method'] = $this->methodId(kind: MethodKind::Payment, value: $body['id_payment_method'], orderId: $orderId);
 
         $this->runOrderWrite('saveOrderPayment', $data);
 
@@ -474,6 +476,9 @@ class OrderopsController extends OrdersController
      *
      * `carrier` is the carrier company's name (the parcel's carrier_name). A parcel keeps no note: a `note` is refused
      * (422).
+     *
+     * id_shipment_method names a shipping method of the shop: left out, or an id that is none, is refused (422 at the
+     * key), and so is an archived method or one in the trash that the order itself is not on.
      *
      * A parcel with no charge (no figures, or both at 0.00) states no rate: it takes the shipping tax that applies.
      * The order is charged shipping once: a second open parcel's charge is set to 0 and meta.warnings says
@@ -551,7 +556,7 @@ class OrderopsController extends OrdersController
         }
 
         // One of the shop's shipping methods: looked up once the body's own figures are read, as addPayment() does.
-        $data['id_shipment_method'] = $this->methodId(kind: MethodKind::Shipment, value: $body['id_shipment_method']);
+        $data['id_shipment_method'] = $this->methodId(kind: MethodKind::Shipment, value: $body['id_shipment_method'], orderId: $orderId);
 
         $this->runOrderWrite('saveOrderShipment', $data);
 
@@ -565,7 +570,10 @@ class OrderopsController extends OrdersController
      * {status?, tracking_number?, carrier?, id_shipment_method?, weight?, shipping_cost_tax_incl?, shipping_cost_tax_excl?,
      *  shipping_tax_rate?, items?}
      *
-     * `carrier` writes the parcel's carrier_name; a `note` is refused (422), a parcel keeps none.
+     * `carrier` writes the parcel's carrier_name; a `note` is refused (422), a parcel keeps none. Another
+     * id_shipment_method is a shipping method of the shop, published or unpublished: an id that is none, an archived
+     * method and one in the trash are refused (422 at the key); the method the parcel is on is kept whatever its
+     * state.
      *
      * The charge follows the rules of addShipment(), on the entry mode the
      * parcel kept: a figure the body does not carry is the parcel's own, and the
@@ -643,7 +651,7 @@ class OrderopsController extends OrdersController
         }
 
         if (isset($body['id_shipment_method'])) {
-            $data['id_shipment_method'] = $this->methodId(kind: MethodKind::Shipment, value: $body['id_shipment_method']);
+            $data['id_shipment_method'] = $this->methodId(kind: MethodKind::Shipment, value: $body['id_shipment_method'], orderId: $orderId, rowId: (int) $shipment->id);
         }
 
         // Only forwarded when the caller actually said something about it.
@@ -686,7 +694,10 @@ class OrderopsController extends OrdersController
      * method and the provider's transaction id of a payment its gateway collected, a payment that live refunds or
      * provider facts name keeps its method, and the order's payment method follows its latest live payment. The amount
      * and the status are not changed here: a payment is settled with POST .../settle and money is returned with POST
-     * .../refund; any other key is refused with 422. A refusal answers 409 with the ledger's sentence.
+     * .../refund; any other key is refused with 422. A refusal answers 409 with the ledger's sentence. Another
+     * id_payment_method is a payment method of the shop, published or unpublished: an id that is none, an archived
+     * method and one in the trash are refused (422 at the key); the method the payment is on is kept whatever its
+     * state.
      *
      * @return static
      *
@@ -708,7 +719,7 @@ class OrderopsController extends OrdersController
         $data = ['id' => (int) $payment->id, 'id_order' => $orderId];
 
         if (\array_key_exists('id_payment_method', $body)) {
-            $data['id_payment_method'] = $this->methodId(kind: MethodKind::Payment, value: $body['id_payment_method']);
+            $data['id_payment_method'] = $this->methodId(kind: MethodKind::Payment, value: $body['id_payment_method'], orderId: $orderId, rowId: (int) $payment->id);
         }
 
         foreach (['transaction_id', 'note'] as $key) {
@@ -796,25 +807,39 @@ class OrderopsController extends OrdersController
     }
 
     /**
-     * A method's id from the body: a whole number that names a payment method, or a shipping method, of the shop,
-     * whatever its state ({@see MethodState::of()}, the reader the order model asks).
+     * A method's id from the body: a whole number that names a payment method, or a shipping method, of the shop that
+     * the payment or the shipment may name ({@see MethodState::refusing()}, the reader the order model asks): a
+     * published or an unpublished one, an archived one or one in the trash only where it is in use already (the row is
+     * on it, or a new row's order is).
      *
      * @param MethodKind $kind The kind of method the key names.
      * @param mixed $value The body's id_payment_method or id_shipment_method.
+     * @param int $orderId The order of the route.
+     * @param int $rowId The payment's or the shipment's id, 0 for a new one.
      *
-     * @throws RefusedException When it names no method of the kind (422, at the key).
+     * @throws RefusedException When it names no method of the kind, or one the row may not take (422, at the key).
      *
      * @since  3.0.1
      */
-    private function methodId(MethodKind $kind, mixed $value): int
+    private function methodId(MethodKind $kind, mixed $value, int $orderId, int $rowId = 0): int
     {
         $id = \is_int($value) ? $value : (\is_string($value) && preg_match('/^[1-9][0-9]{0,9}$/D', $value) === 1 ? (int) $value : 0);
+        $stops = $id <= 0 || $id > 2147483647
+            ? MethodState::MISSING
+            : MethodState::refusing(kind: $kind->value, methodId: $id, rowId: $rowId, orderId: $orderId);
 
-        if ($id <= 0 || $id > 2147483647 || MethodState::of(kind: $kind->value, methodId: $id) === MethodState::MISSING) {
-            throw RefusedException::invalid(code: 'invalid', sentence: match ($kind) {
-                MethodKind::Payment => 'id_payment_method must be the id of a payment method of the shop. Nothing was saved.',
-                MethodKind::Shipment => 'id_shipment_method must be the id of a shipping method of the shop. Nothing was saved.',
-            }, pointer: '/id_' . $kind->value . '_method');
+        if ($stops !== null) {
+            $key = 'id_' . $kind->value . '_method';
+            [$method, $row] = match ($kind) {
+                MethodKind::Payment => ['payment method', 'payment'],
+                MethodKind::Shipment => ['shipping method', 'shipment'],
+            };
+
+            throw RefusedException::invalid(code: 'invalid', sentence: match ($stops) {
+                MethodState::MISSING => $key . ' must be the id of a ' . $method . ' of the shop. Nothing was saved.',
+                MethodState::ARCHIVED => $key . ' names an archived ' . $method . ': only a ' . $row . ' that is on it already keeps it. Nothing was saved.',
+                default => $key . ' names a ' . $method . ' in the trash: only a ' . $row . ' that is on it already keeps it. Nothing was saved.',
+            }, pointer: '/' . $key);
         }
 
         return $id;

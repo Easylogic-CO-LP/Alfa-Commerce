@@ -29,10 +29,13 @@
 
         <!-- CORE FIELDS                                             -->
 
-        <!-- Shipment method (dropdown from shipments table) -->
+        <!-- Shipping method: the shop's methods by the one rule of the record pickers (picker="states"), the
+             published and the unpublished ones, an archived one or one in the trash only on the shipment that holds
+             it. The save holds every write to the same choice (OrderModel::methodRefusal()). -->
         <field
                 name="id_shipment_method" type="model"
                 model="shipments"
+                picker="states"
                 column_value="id"
                 column_text="name"
                 input_type="list"

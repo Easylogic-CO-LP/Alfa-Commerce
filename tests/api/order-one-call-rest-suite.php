@@ -38,9 +38,10 @@
  *          line refuses the create 409 at /shipment, the reason naming the method and the product; no order is left
  *   [OC3]  ★ (changelog: an order is created in one call; the order's methods follow its payments and parcels) a part
  *          not in its shape 422 (/lines/0/quantity), a part refused 409 (a combination that is not the product's at
- *          /lines/0, a payment beyond what the order owes at /payment), the top-level method keys and the read's lists
- *          422 naming them; a line, a parcel or a payment the database does not take 500, with none of its words; no
- *          order is left. On an update, lines, shipment and payment are refused 422
+ *          /lines/0, a payment beyond what the order owes at /payment, an archived shipping method at /shipment and
+ *          a payment method in the trash at /payment, each named with its state), the top-level method keys and the
+ *          read's lists 422 naming them; a line, a parcel or a payment the database does not take 500, with none of
+ *          its words; no order is left. On an update, lines, shipment and payment are refused 422
  *   [OC4]  ★ (changelog: an order is created in one call; an order placed in the currency its id_currency names; the
  *          client names where an order comes from) a create sent twice makes two orders; an id_currency the shop
  *          publishes places the order in it at the rate the checkout uses (1); no source reads api
@@ -358,6 +359,8 @@ try {
     $payTwo = OwnMethods::payment(['type' => 'standard', 'name' => $run . ' pay two', 'params' => [], 'state' => 0]);
     $methodB = OwnMethods::shipment(['type' => 'standard', 'name' => $run . ' method B', 'params' => [], 'categories' => []]);
     $methodT = OwnMethods::shipment(['type' => 'standard', 'name' => $run . ' method T', 'params' => [], 'taxes' => [$taxId]]);
+    $methodOld = OwnMethods::shipment(['type' => 'standard', 'name' => $run . ' method old', 'params' => [], 'state' => 2]);
+    $payBin = OwnMethods::payment(['type' => 'standard', 'name' => $run . ' pay bin', 'params' => [], 'state' => -2]);
     // Two currencies of the run's own (OwnCurrencies), with codes the shop does not use: one published, one not.
     $published = OwnCurrencies::make($db, name: $run . ' money 1');
     $unpublished = OwnCurrencies::make($db, name: $run . ' money 0', published: false);
@@ -518,6 +521,11 @@ try {
             409, '/shipment: ' . sprintf(Text::_('COM_ALFA_ORDER_SHIPMENT_METHOD_UNKNOWN'), 2000000001)],
         'a payment method the shop does not have' => [['lines' => [['id_item' => $one, 'quantity' => 1]], 'payment' => ['id_payment_method' => 2000000001, 'amount' => '1.00']],
             409, '/payment: ' . sprintf(Text::_('COM_ALFA_ORDER_PAYMENT_METHOD_UNKNOWN'), 2000000001)],
+        // A new order is on no method yet: an archived one, or one in the trash, is no choice of its shipment or its payment.
+        'an archived shipping method' => [['lines' => [['id_item' => $one, 'quantity' => 1]], 'shipment' => ['id_shipment_method' => $methodOld]],
+            409, '/shipment: ' . Text::sprintf('COM_ALFA_PICKER_NEW_REFUSED', Text::_('COM_ALFA_SHIPMENT_METHOD'), $run . ' method old (' . Text::_('COM_ALFA_PICKER_MARK_ARCHIVED') . ')')],
+        'a payment method in the trash' => [['lines' => [['id_item' => $one, 'quantity' => 1]], 'payment' => ['id_payment_method' => $payBin, 'amount' => '1.00']],
+            409, '/payment: ' . Text::sprintf('COM_ALFA_PICKER_NEW_REFUSED', Text::_('COM_ALFA_PAYMENT_METHOD'), $run . ' pay bin (' . Text::_('COM_ALFA_PICKER_MARK_TRASHED') . ')')],
     ];
     $got = [];
 
@@ -533,6 +541,8 @@ try {
         'a payment beyond what the order owes' => [409, true, 0],
         'a shipping method the shop does not have' => [409, true, 0],
         'a payment method the shop does not have' => [409, true, 0],
+        'an archived shipping method' => [409, true, 0],
+        'a payment method in the trash' => [409, true, 0],
     ]);
 
     // The sentence names the method, never the order: it is kept when the id sent is the number the new order is given.

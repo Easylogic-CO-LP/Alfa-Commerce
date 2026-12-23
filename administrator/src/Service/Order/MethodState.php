@@ -9,6 +9,7 @@
 
 namespace Alfa\Component\Alfa\Administrator\Service\Order;
 
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use InvalidArgumentException;
 use Joomla\CMS\Factory;
 use UnexpectedValueException;
@@ -112,5 +113,69 @@ enum MethodState
     public function isPublished(): bool
     {
         return $this === self::PUBLISHED;
+    }
+
+    /**
+     * The state as the record pickers name it ({@see RecordPickerPolicy}'s reasons): null for a method in service.
+     *
+     * @since  3.0.1
+     */
+    public function pickerReason(): ?string
+    {
+        return match ($this) {
+            self::PUBLISHED => null,
+            self::UNPUBLISHED => RecordPickerPolicy::UNPUBLISHED,
+            self::ARCHIVED => RecordPickerPolicy::ARCHIVED,
+            self::TRASHED => RecordPickerPolicy::TRASHED,
+            self::MISSING => RecordPickerPolicy::MISSING,
+        };
+    }
+
+    /**
+     * The state that keeps a payment or a shipment recorded by hand from naming a method, or null when it may name it.
+     * A method that does not exist is never named. An archived method, or one in the trash, is named only where it is
+     * in use already: by the row that is on it, and by a new row of an order that is on it itself. The one rule of the
+     * record pickers ({@see RecordPickerPolicy::offered()}), by which the order screen's two forms list the methods; a
+     * write that names an id itself (the REST API's, a post made by hand) is held to the same choice.
+     *
+     * @param string $kind self::PAYMENT or self::SHIPMENT.
+     * @param int $methodId The method the write names.
+     * @param int $rowId The payment's or the shipment's id, 0 for a new one.
+     * @param int $orderId The order a new row is recorded on; not read for a row that exists.
+     *
+     * @return self|null MISSING, ARCHIVED or TRASHED, the state that refuses it; null when the write may name it.
+     *
+     * @throws InvalidArgumentException When the kind is neither.
+     * @throws UnexpectedValueException When the stored state is none of Joomla's four (a damaged row).
+     *
+     * @since  3.0.1
+     */
+    public static function refusing(string $kind, int $methodId, int $rowId = 0, int $orderId = 0): ?self
+    {
+        $state = self::of(kind: $kind, methodId: $methodId);
+
+        if ($state === self::MISSING) {
+            return $state;
+        }
+
+        if (RecordPickerPolicy::offered($state->pickerReason())) {
+            return null;
+        }
+
+        [$table, $id] = $rowId > 0 ? ['#__alfa_order_' . $kind . 's', $rowId] : ['#__alfa_orders', $orderId];
+
+        if ($id < 1) {
+            return $state;
+        }
+
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $held = (int) $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('id_' . $kind . '_method'))
+                ->from($db->quoteName($table))
+                ->where($db->quoteName('id') . ' = ' . $id),
+        )->loadResult();
+
+        return $held === $methodId ? null : $state;
     }
 }

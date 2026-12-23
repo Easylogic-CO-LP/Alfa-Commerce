@@ -226,7 +226,7 @@ $stated = [
     // The API's own checks.
     'api: a document\'s void reason' => [$apiRoot . '/src/Controller/DocumentsController.php', ["sentence: 'reason is required to void a document', pointer: '/reason'", "sentence: 'reason must be 500 characters or fewer', pointer: '/reason'"]],
     'api: a media row\'s description' => [$apiRoot . '/src/Controller/HasApiGuards.php', ["pointer: \$at . '/alt'"]],
-    'api: an order operation\'s fields' => [$apiRoot . '/src/Controller/OrderopsController.php', ["pointer: '/quantity'", "pointer: '/amount'", "pointer: '/id_shipment_method'", "pointer: '/id_order_status'", "pointer: '/shipping_tax_rate'", "pointer: '/id_item'", "pointer: '/' . \$field", "pointer: '/id_payment_method'"]],
+    'api: an order operation\'s fields' => [$apiRoot . '/src/Controller/OrderopsController.php', ["pointer: '/quantity'", "pointer: '/amount'", "pointer: '/id_shipment_method'", "pointer: '/id_order_status'", "pointer: '/shipping_tax_rate'", "pointer: '/id_item'", "pointer: '/' . \$field", "pointer: '/id_payment_method'", "pointer: '/' . \$key"]],
     'api: an order\'s details sections' => [$apiRoot . '/src/Controller/OrdersController.php', ["pointer: '/' . \$section", "pointer: '/invoice_differs'", "pointer: '/alfa_form_fields_billing'"]],
     'api: a product copy\'s form' => [$apiRoot . '/src/Controller/ItemsController.php', ['$refusals = FormRefusals::of(form: $form, data: $data);']],
     // A model's validate().

@@ -42,7 +42,8 @@ class ModelField extends ListField
      * picker="states": the records by the one rule of the record pickers
      * (RecordPickerPolicy), the published ones plainly, the unpublished ones
      * marked, the archived and trashed ones only while the field holds them,
-     * marked. The product form's manufacturers and shipping methods.
+     * marked. The product form's manufacturers, shipping methods and payment
+     * methods, and the method of the order screen's payment and shipment forms.
      *
      * @return array The option set keyed by '<model>-<value>'
      * @since  1.0.0

@@ -25,10 +25,13 @@
 
         <!-- CORE FIELDS                                             -->
 
-        <!-- Payment method (dropdown from payments table) -->
+        <!-- Payment method: the shop's methods by the one rule of the record pickers (picker="states"), the
+             published and the unpublished ones, an archived one or one in the trash only on the payment that holds
+             it. The save holds every write to the same choice (OrderModel::methodRefusal()). -->
         <field
                 name="id_payment_method" type="model"
                 model="payments"
+                picker="states"
                 column_value="id"
                 column_text="name"
                 input_type="list"

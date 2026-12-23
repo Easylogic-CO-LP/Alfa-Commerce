@@ -40,6 +40,7 @@ use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\DeleteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Catalog\MethodKind;
+use Alfa\Component\Alfa\Administrator\Service\Catalog\RecordPickerPolicy;
 use Alfa\Component\Alfa\Administrator\Service\Credit\CreditNoteRefusedException;
 use Alfa\Component\Alfa\Administrator\Service\Customer\UnusedGuestDetails;
 use Alfa\Component\Alfa\Administrator\Service\Document\DocumentWords;
@@ -2083,7 +2084,7 @@ class OrderModel extends AlfaAdminModel
             unset($saveData['payment']);
         }
 
-        if ($this->refusesUnknownMethod(kind: MethodKind::Payment, data: $saveData)) {
+        if ($this->refusesMethod(kind: MethodKind::Payment, data: $saveData)) {
             return false;
         }
 
@@ -2149,8 +2150,8 @@ class OrderModel extends AlfaAdminModel
     }
 
     /**
-     * Refuse a payment or a parcel that names a method the shop does not have ({@see self::unknownMethod()}), and tell
-     * the operator.
+     * Refuse a payment or a parcel that names a method it may not name ({@see self::methodRefusal()}), and tell the
+     * operator.
      *
      * @param MethodKind $kind The kind of method the write names.
      * @param array $data The write's data.
@@ -2159,34 +2160,37 @@ class OrderModel extends AlfaAdminModel
      *
      * @since  3.0.1
      */
-    private function refusesUnknownMethod(MethodKind $kind, array $data): bool
+    private function refusesMethod(MethodKind $kind, array $data): bool
     {
-        $unknown = $this->unknownMethod(kind: $kind, data: $data);
+        $refusal = $this->methodRefusal(kind: $kind, data: $data);
 
-        if ($unknown === null) {
+        if ($refusal === null) {
             return false;
         }
 
-        $this->refuseOrderItem($unknown);
+        $this->refuseOrderItem($refusal);
 
         return true;
     }
 
     /**
-     * Why a payment or a parcel names no method of the shop, for the operator, or null when it names one or none.
+     * Why a payment or a parcel may not name the method it names, for the operator, or null when it may or names none.
      *
-     * The forms list the shop's methods, whatever their state; a write that names an id itself (the REST API's, a form
-     * sent after its method was deleted, a post made by hand) is held to the same choice, since a row on an id that is
-     * no method would record no plugin: the id is a whole number above zero of a method the shop has
-     * ({@see MethodState::MISSING} is none). A write that names no method (the key left out, null or empty) is judged
-     * by its own rules.
+     * The two forms list the shop's methods by the one rule of the record pickers: the published and the unpublished
+     * ones, an archived one or one in the trash only where it is in use already (on the row that is on it, and on a
+     * new payment of an order that is on it, whose method is the form's default). A write that names an id itself
+     * (the REST API's, a form sent after its method was deleted or put in the trash, a post made by hand) is held to
+     * the same choice ({@see MethodState::refusing()}): the id is a whole number above zero of a method the shop has,
+     * since a row on an id that is no method would record no plugin, and of an archived method or one in the trash
+     * only when the row, or a new row's order, is on it already. A write that names no method (the key left out, null
+     * or empty) is judged by its own rules.
      *
      * @param MethodKind $kind The kind of method the write names.
-     * @param array $data The write's data.
+     * @param array $data The write's data: the row's id for a row that exists, the order's for a new one.
      *
      * @since  3.0.1
      */
-    private function unknownMethod(MethodKind $kind, array $data): ?string
+    private function methodRefusal(MethodKind $kind, array $data): ?string
     {
         $value = $data['id_' . $kind->value . '_method'] ?? null;
 
@@ -2199,10 +2203,45 @@ class OrderModel extends AlfaAdminModel
             \is_string($value) && preg_match('/^-?[0-9]{1,10}$/D', $value) === 1 => (int) $value,
             default => 0,
         };
+        $stops = MethodState::refusing(
+            kind:     $kind->value,
+            methodId: $named,
+            rowId:    (int) ($data['id'] ?? 0),
+            orderId:  (int) ($data['id_order'] ?? 0),
+        );
 
-        return $named > 0 && MethodState::of(kind: $kind->value, methodId: $named) !== MethodState::MISSING
-            ? null
-            : Text::sprintf($kind->textKey('COM_ALFA_ORDER_{KIND}_METHOD_UNKNOWN'), $named);
+        return match ($stops) {
+            null => null,
+            MethodState::MISSING => Text::sprintf($kind->textKey('COM_ALFA_ORDER_{KIND}_METHOD_UNKNOWN'), $named),
+            default => RecordPickerPolicy::refusalOf(
+                field:   Text::_($kind->textKey('COM_ALFA_{KIND}_METHOD')),
+                refused: [$named => (string) $stops->pickerReason()],
+                names:   array_filter([$named => $this->methodName(kind: $kind, methodId: $named)]),
+            ),
+        };
+    }
+
+    /**
+     * A method's name in the operator's language, for a sentence that names it; '' when it has none or it cannot be
+     * read, and the sentence then names the method by its number.
+     *
+     * @param MethodKind $kind The kind of method.
+     * @param int $methodId The method.
+     *
+     * @since  3.0.1
+     */
+    private function methodName(MethodKind $kind, int $methodId): string
+    {
+        try {
+            return (string) MultilingualHelper::getTranslatedValue(
+                id:                $methodId,
+                tableName:         $kind->methodTable(),
+                primaryColumnName: $kind->languageKey(),
+                field:             'name',
+            );
+        } catch (RuntimeException) {
+            return '';
+        }
     }
 
     /**
@@ -2398,7 +2437,7 @@ class OrderModel extends AlfaAdminModel
             unset($saveData['shipment']);
         }
 
-        if ($this->refusesUnknownMethod(kind: MethodKind::Shipment, data: $saveData)) {
+        if ($this->refusesMethod(kind: MethodKind::Shipment, data: $saveData)) {
             return false;
         }
 
@@ -5277,11 +5316,11 @@ class OrderModel extends AlfaAdminModel
             if (!$this->saveOrderPayment($paymentData)) {
                 $stopped = $this->getError(null, false);
 
-                // The sentence of a method the shop does not have names the method, never the order: it is kept as it
-                // is, whatever number the new order was given.
+                // The sentence of a method the payment may not name names the method, never the order: it is kept as
+                // it is, whatever number the new order was given.
                 throw $stopped instanceof FailedException ? $stopped : new OrderPartRefusedException(
                     '/payment',
-                    $this->unknownMethod(kind: MethodKind::Payment, data: $paymentData) ?? $this->createdPaymentRefusal(
+                    $this->methodRefusal(kind: MethodKind::Payment, data: $paymentData) ?? $this->createdPaymentRefusal(
                         orderId: $orderId,
                         amount: $paymentData['amount'],
                         sentence: PaymentLedger::queuedRefusal(app: $app, told: $told),
