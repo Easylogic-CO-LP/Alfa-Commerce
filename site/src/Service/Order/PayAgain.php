@@ -17,8 +17,10 @@ use Alfa\Component\Alfa\Administrator\Helper\PaymentToken;
 use Alfa\Component\Alfa\Administrator\Plugin\AlfaPluginHelper;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginId;
 use Alfa\Component\Alfa\Administrator\Plugin\PluginUnavailable;
+use Alfa\Component\Alfa\Administrator\Service\Order\EmailService;
 use Alfa\Component\Alfa\Administrator\Service\Order\OrderLanguage;
 use Alfa\Component\Alfa\Administrator\Service\Order\PaymentLedger;
+use Alfa\Component\Alfa\Administrator\Service\Order\Transition;
 use Alfa\Component\Alfa\Site\Helper\ShopMode;
 use InvalidArgumentException;
 use Joomla\CMS\Factory;
@@ -55,7 +57,7 @@ use Throwable;
  *   does not answer, or fails to, is refused; core's Standard method, paid outside the shop, keeps the default.
  *
  * The visitor who placed the order reaches its payment step without this address, from their own session: there only the
- * trash and the money that may still go back are asked ({@see self::checkoutVerdict()}).
+ * trash, a cancel a person made and the money that may still go back are asked ({@see self::checkoutVerdict()}).
  *
  * @since  3.0.0
  */
@@ -121,12 +123,14 @@ final class PayAgain
 
     /**
      * Whether the payment page may ask the order's gateway for a visitor who did not open its pay again address: the one
-     * who placed the order, or who a gateway's return brought back. Refused for an order in the trash, which can no
-     * longer be paid (CLOSED, the sentence its buyer reads), and, as {@see self::verdict()} refuses it, while the order
-     * owes money and money of it may still go back ({@see PaymentLedger::returnOpen()}).
+     * who placed the order, or who a gateway's return brought back. Refused for an order in the trash and for one a
+     * person cancelled (staff, or the customer from their account), which can no longer be paid (CLOSED, the sentence
+     * its buyer reads), and, as {@see self::verdict()} refuses it, while the order owes money and money of it may still
+     * go back ({@see PaymentLedger::returnOpen()}).
      *
      * Nothing else is asked: a first visit pays by any method, or owes nothing, and goes on from there; and a payment
-     * that failed may have set the order to a cancelled status, which its buyer tries again from the same page. An
+     * that failed may have set the order to a cancelled status, which its buyer tries again from the same page: an
+     * order plugins alone put in the cancelled family stays open ({@see Transition::cancelledByPluginsAlone()}). An
      * order that is not there is the page's to answer.
      *
      * @param int $orderId The order.
@@ -144,6 +148,11 @@ final class PayAgain
         }
 
         if (self::inTrash(order: $order)) {
+            return self::CLOSED;
+        }
+
+        // A cancelled order is tried again only when plugins alone put it there, as a failed payment's status map does.
+        if (OrderStatusHelper::isCancelled((int) ($order->id_order_status ?? 0)) && !Transition::cancelledByPluginsAlone(orderId: $orderId)) {
             return self::CLOSED;
         }
 
@@ -246,6 +255,21 @@ final class PayAgain
             self::GATEWAY => 'COM_ALFA_PAY_AGAIN_GATEWAY',
             default => 'COM_ALFA_PAY_AGAIN_NOT_AVAILABLE',
         });
+    }
+
+    /**
+     * What a visitor reads, after the page's own sentence, when one of the checkout's pages cannot go on with the order
+     * their session names: what to do if they have just paid for it, with the order's number. The page cannot tell
+     * whether they paid: a payment made at the provider reaches the shop by the provider's own message, whatever this
+     * page shows.
+     *
+     * @param int $orderId The order the session names.
+     *
+     * @since  3.0.1
+     */
+    public static function justPaidSentence(int $orderId): string
+    {
+        return Text::sprintf('COM_ALFA_PAY_AGAIN_JUST_PAID', EmailService::orderNumber(order: (object) ['id' => $orderId]));
     }
 
     /**

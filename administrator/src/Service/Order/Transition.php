@@ -406,6 +406,56 @@ class Transition
     }
 
     /**
+     * Whether plugins alone put the order in the cancelled family it stands in. Read from the order's timeline, newest
+     * status change first, through the changes made since the order last entered the family: true when there is at
+     * least one and each was a plugin's (a payment's or a shipment's status map, a gateway's own move). False when a
+     * person made one of them (staff, through the order screen or REST, or the customer from their account), and
+     * false when the timeline holds none, as for an order created in a cancelled status.
+     *
+     * The storefront's payment page asks it: an order a failed payment cancelled is tried again there, one a person
+     * cancelled is not.
+     *
+     * @param int $orderId The order, in a status of the cancelled family.
+     *
+     * @since  3.0.1
+     */
+    public static function cancelledByPluginsAlone(int $orderId): bool
+    {
+        $db = Factory::getContainer()->get('DatabaseDriver');
+        $contexts = $db->setQuery(
+            $db->getQuery(true)
+                ->select($db->quoteName('context'))
+                ->from($db->quoteName('#__alfa_order_activity_log'))
+                ->where($db->quoteName('id_order') . ' = ' . $orderId)
+                ->where($db->quoteName('event') . ' = ' . $db->quote('order.status_changed'))
+                ->order($db->quoteName('id') . ' DESC'),
+        )->loadColumn();
+
+        $changes = 0;
+
+        foreach ($contexts as $context) {
+            $change = \is_string($context) ? json_decode($context, true) : null;
+
+            if (!\is_array($change) || !OrderStatusHelper::isCancelled((int) ($change['new_status'] ?? 0))) {
+                break;
+            }
+
+            if (!str_starts_with((string) ($change['actor'] ?? ''), 'plugin:')) {
+                return false;
+            }
+
+            $changes++;
+
+            // The change that entered the family: what came before it is another matter.
+            if (!OrderStatusHelper::isCancelled((int) ($change['old_status'] ?? 0))) {
+                break;
+            }
+        }
+
+        return $changes > 0;
+    }
+
+    /**
      * Permit leaving the is_cancelled family. Automation must never pass
      * this: reinstating a cancelled order is an admin decision.
      *

@@ -315,15 +315,18 @@ class HtmlView extends BaseHtmlView
             }
 
             // MAY IT BE PAID NOW, asked right before its gateway is: an order the buyer came back to pay, whether it may
-            // still be paid; any other, whether money of it may still go back. Refused, the session forgets it and the
-            // buyer reads why on its confirmation page.
-            $verdict = SessionOrder::isPayAgain($app, $orderId)
+            // still be paid; any other, whether it is in the trash, a person cancelled it, or money of it may still go
+            // back. Refused, the session forgets it and the buyer reads why on its confirmation page. The visitor who
+            // placed the order, or whom a gateway's return brought back, may have paid at the provider a moment ago:
+            // they also read what to do then, with the order's number.
+            $payAgain = SessionOrder::isPayAgain($app, $orderId);
+            $verdict = $payAgain
                 ? PayAgain::verdict(orderId: $orderId)
                 : PayAgain::checkoutVerdict(orderId: $orderId);
 
             if ($verdict !== PayAgain::OPEN) {
                 SessionOrder::clear($app);
-                $app->enqueueMessage(PayAgain::sentence($verdict), 'notice');
+                $app->enqueueMessage(PayAgain::sentence($verdict) . ($payAgain ? '' : ' ' . PayAgain::justPaidSentence(orderId: $orderId)), 'notice');
                 $key = Models::of($this->getModel(), CartModel::class)->getCompletedOrderKey(id: $orderId);
                 $app->redirect(Route::_($key === ''
                     ? 'index.php?option=com_alfa&view=cart'
@@ -553,6 +556,13 @@ class HtmlView extends BaseHtmlView
         SessionOrder::clear($app);
 
         $key = Models::of($this->getModel(), CartModel::class)->getCompletedOrderKey(id: $orderId);
+
+        // The page the visitor lands on will say only that the order cannot be displayed: it is in the trash or gone, or
+        // another account's. A gateway sends a buyer who paid to this address, so what to do then goes with it, with
+        // the order's number.
+        if ($key === '' || OrderConfirmation::access(orderId: $orderId, key: $key, viewerId: (int) $app->getIdentity()?->id) === OrderConfirmation::REFUSED) {
+            $app->enqueueMessage(PayAgain::justPaidSentence(orderId: $orderId), 'notice');
+        }
 
         if ($key === '') {
             $this->displayOrderNotAvailable($tpl);

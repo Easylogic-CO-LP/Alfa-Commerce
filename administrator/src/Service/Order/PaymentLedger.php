@@ -126,6 +126,7 @@ use Alfa\Component\Alfa\Administrator\Helper\AlfaHelper;
 use Alfa\Component\Alfa\Administrator\Helper\ErrorText;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationHelper;
 use Alfa\Component\Alfa\Administrator\Helper\NotificationText;
+use Alfa\Component\Alfa\Administrator\Helper\OrderStatusHelper;
 use Alfa\Component\Alfa\Administrator\Helper\OrderTotalHelper;
 use Alfa\Component\Alfa\Administrator\Helper\PostCommit;
 use Alfa\Component\Alfa\Administrator\Helper\StaffWords;
@@ -2369,6 +2370,12 @@ final class PaymentLedger
 
             // The row's timeline entry commits with it, as a status change's records do.
             self::logCreatedRow($newId, $orderId, $byHand);
+
+            // Money that came in on an order that is cancelled or in the trash is told to staff, unless a person wrote
+            // the row.
+            if (!$byHand && !self::byHand(staff: false, writer: $writer)) {
+                self::tellMoneyOnClosedOrder(paymentId: $newId, orderId: $orderId);
+            }
 
             // A linked refund born settled (a plugin's builder ->refund()->...->completed()->save(), or a part split off
             // a reservation): its payment is refunded once its settled refunds cover it, as on every settle path.
@@ -11058,6 +11065,12 @@ final class PaymentLedger
                     'order_status' => self::lockedOrderStatus(orderId: $orderId),
                 ])->enqueue();
             }
+
+            // Money that came in on an order that is cancelled or in the trash is told to staff, unless a person wrote
+            // it: the status map above never takes the order out of the cancelled family.
+            if (!$byHand && \in_array($to, [self::STATUS_COMPLETED, self::STATUS_AUTHORIZED], true)) {
+                self::tellMoneyOnClosedOrder(paymentId: $id, orderId: $orderId);
+            }
         }
 
         // NEVER suppressed: a linked refund settled (or re-amounted while
@@ -11072,6 +11085,80 @@ final class PaymentLedger
         // The order's payment method follows its latest live payment (OrderMethods): a payment cancelled, failed
         // or moved to another method moves the order's, a bookkeeping write too, since it changes which rows are live.
         OrderMethods::followPayments(orderId: $orderId);
+    }
+
+    /**
+     * Tell staff that money came in on an order that is cancelled or in the trash: a row that takes the customer's
+     * money in (a payment or an authorization) stands completed or authorized on it after a write that was no
+     * person's. Nothing else tells them: a payment's status map never takes an order out of the cancelled family
+     * ({@see self::applyStatusAutomation()}), and an order in the trash is on no list. Called inside the write's
+     * transaction, so the notice is written with the row or not at all; one notice per payment row, and a row that
+     * stands otherwise, or an order that is neither, raises none.
+     *
+     * Never fatal: the row stands without its notice, which is then a WARNING line of the payments log, unless the
+     * failure ended the transaction.
+     *
+     * @param int $paymentId The payment row, as the write left it.
+     * @param int $orderId Its order, locked by the write.
+     *
+     * @since  3.0.1
+     */
+    private static function tellMoneyOnClosedOrder(int $paymentId, int $orderId): void
+    {
+        try {
+            $db = self::db();
+            $row = $db->setQuery(
+                $db->getQuery(true)
+                    ->select($db->quoteName(['p.payment_type', 'p.transaction_status', 'p.amount', 'o.state', 'o.id_order_status']))
+                    ->from($db->quoteName(self::TABLE, 'p'))
+                    ->join('INNER', $db->quoteName('#__alfa_orders', 'o'), $db->quoteName('o.id') . ' = ' . $db->quoteName('p.id_order'))
+                    ->where($db->quoteName('p.' . self::PK) . ' = ' . $paymentId),
+            )->loadObject();
+
+            if (!\is_object($row)
+                || !\in_array((string) $row->payment_type, [self::TYPE_PAYMENT, self::TYPE_AUTHORIZATION], true)
+                || !\in_array((string) $row->transaction_status, [self::STATUS_COMPLETED, self::STATUS_AUTHORIZED], true)) {
+                return;
+            }
+
+            $inTrash = (int) $row->state === -2;
+
+            if (!$inTrash && !OrderStatusHelper::isCancelled((int) $row->id_order_status)) {
+                return;
+            }
+
+            NotificationHelper::push(
+                dedupKey: 'payments.closed_order.' . $paymentId,
+                title:    NotificationText::of($inTrash ? 'COM_ALFA_NOTIFY_PAYMENT_ORDER_TRASHED_TITLE' : 'COM_ALFA_NOTIFY_PAYMENT_ORDER_CANCELLED_TITLE', $orderId),
+                options:  [
+                    'severity' => 'warning',
+                    'group' => NotificationHelper::GROUP_PAYMENTS,
+                    'message' => NotificationText::of(
+                        $inTrash ? 'COM_ALFA_NOTIFY_PAYMENT_ORDER_TRASHED_MSG' : 'COM_ALFA_NOTIFY_PAYMENT_ORDER_CANCELLED_MSG',
+                        self::money($row->amount, $orderId)->format(),
+                        $paymentId,
+                    ),
+                    'url' => 'index.php?option=com_alfa&task=order.edit&id=' . $orderId,
+                    'view' => ['action' => 'alfa.orders.view', 'asset' => 'com_alfa'],
+                    'link' => ['action' => 'alfa.orders.edit', 'asset' => 'com_alfa'],
+                ],
+            );
+        } catch (Throwable $e) {
+            if (TransactionState::endedBy(self::db(), $e)) {
+                throw $e;
+            }
+
+            try {
+                self::ensureLogger();
+                Log::add(
+                    sprintf('Payment #%d is recorded on order #%d, which is cancelled or in the trash, but staff could not be told: %s', $paymentId, $orderId, ErrorText::of($e)),
+                    Log::WARNING,
+                    'com_alfa.payments',
+                );
+            } catch (Throwable) {
+                // The payment row is the record that matters.
+            }
+        }
     }
 
     /**
